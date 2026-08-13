@@ -25,6 +25,7 @@ pub struct App {
     message: String,
     running: bool,
     prime: bool,
+    welcome: bool,
 }
 
 #[derive(Debug)]
@@ -43,12 +44,14 @@ pub enum TreeItem {
 
 impl App {
     pub fn new(config: Config, prime: bool) -> Self {
+        let welcome = config.addons.is_empty();
         App {
             config,
             selected_item: 0,
             message: String::new(),
             running: true,
             prime,
+            welcome,
         }
     }
 
@@ -125,15 +128,12 @@ impl App {
     }
 
     pub fn handle_key(&mut self, key: KeyCode) {
-        let items = self.get_tree_items();
-        if items.is_empty() {
-            return;
-        }
-
+        // Handle quit/exit first (always available)
         match key {
             KeyCode::Char('q') => {
                 self.running = false;
                 self.message = "Exiting...".to_string();
+                return;
             }
             KeyCode::Esc => {
                 if !self.message.is_empty() {
@@ -142,7 +142,28 @@ impl App {
                     self.running = false;
                     self.message = "Exiting...".to_string();
                 }
+                return;
             }
+            KeyCode::Char('r') => {
+                if self.welcome {
+                    self.message = "No addons loaded. Import some via CLI first:".to_string();
+                } else {
+                    self.running = false;
+                    self.message = "Running Uzdoom...".to_string();
+                    self.run_uzdoom();
+                }
+                return;
+            }
+            _ => {}
+        }
+
+        // Remaining keys need tree items
+        let items = self.get_tree_items();
+        if items.is_empty() {
+            return;
+        }
+
+        match key {
             KeyCode::Up | KeyCode::Char('k') => {
                 if self.selected_item > 0 {
                     self.selected_item -= 1;
@@ -195,11 +216,6 @@ impl App {
                 for key in keys {
                     self.config.addons.insert(key, false);
                 }
-            }
-            KeyCode::Char('r') => {
-                self.running = false;
-                self.message = "Running Uzdoom...".to_string();
-                self.run_uzdoom();
             }
             _ => {}
         }
@@ -289,26 +305,53 @@ impl App {
         ])
         .split(f.area());
 
-        let header = Paragraph::new(Line::from(vec![
-            Span::styled(
-                " Uzdoom Loader ",
-                Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Blue)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(" [R]un ", Style::default().fg(Color::Yellow)),
+        let mut header_spans = vec![Span::styled(
+            " Uzdoom Loader ",
+            Style::default()
+                .fg(Color::White)
+                .bg(Color::Blue)
+                .add_modifier(Modifier::BOLD),
+        )];
+
+        if !self.welcome {
+            header_spans.push(Span::styled(" [R]un ", Style::default().fg(Color::Yellow)));
+        }
+
+        header_spans.extend(vec![
             Span::styled(" [↑↓] Navigate ", Style::default().fg(Color::Gray)),
             Span::styled(" [Space/Enter] Toggle ", Style::default().fg(Color::Gray)),
             Span::styled(" [+-] Expand/Collapse ", Style::default().fg(Color::Gray)),
             Span::styled(" [A/D] Select All/Deselect All ", Style::default().fg(Color::Gray)),
             Span::styled(" [Q]uit ", Style::default().fg(Color::Red)),
-        ]))
-        .block(Block::default().borders(Borders::ALL));
+        ]);
+
+        let header = Paragraph::new(Line::from(header_spans))
+            .block(Block::default().borders(Borders::ALL));
         f.render_widget(header, chunks[0]);
 
         let tree_block = Block::default().borders(Borders::ALL).title(" Addons ");
         let mut tree_lines: Vec<Line> = Vec::new();
+
+        if self.welcome && items.is_empty() {
+            tree_lines.push(Line::from(Span::styled(
+                " No addons loaded yet. Import some with:",
+                Style::default().fg(Color::Yellow),
+            )));
+            tree_lines.push(Line::from(Span::styled(
+                " uzdoom-loader /path/to/addon1.pk3 /path/to/addon2.pk3",
+                Style::default().fg(Color::Green),
+            )));
+            tree_lines.push(Line::from(Span::styled(
+                " ",
+                Style::default(),
+            )));
+            tree_lines.push(Line::from(Span::styled(
+                " Then re-run the app to see the tree.",
+                Style::default().fg(Color::Yellow),
+            )));
+        } else {
+            tree_lines.push(Line::from(Span::styled(" ".repeat(60), Style::default())));
+        }
 
         for (idx, item) in items.iter().enumerate() {
             let is_selected = idx == self.selected_item;
@@ -368,11 +411,15 @@ impl App {
         let tree = Paragraph::new(tree_lines).block(tree_block);
         f.render_widget(tree, chunks[1]);
 
-        let footer_text = format!(
-            " Selected: {}/{} addons  |  Press R to run or Q to quit",
-            self.config.selected_count(),
-            self.config.total_count()
-        );
+        let footer_text = if self.welcome {
+            " No addons loaded - use CLI to import addons, then re-run".to_string()
+        } else {
+            format!(
+                " Selected: {}/{} addons  |  Press R to run or Q to quit",
+                self.config.selected_count(),
+                self.config.total_count()
+            )
+        };
         let footer = Paragraph::new(footer_text).block(Block::default().borders(Borders::ALL));
         f.render_widget(footer, chunks[2]);
 

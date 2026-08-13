@@ -44,11 +44,15 @@ fn main() -> std::io::Result<()> {
         Config::default()
     };
 
-    if config.addons.is_empty() {
-        error!("No addons configured");
+    if config.addons.is_empty() && args.prime {
+        error!("No addons configured, cannot launch uzdoom");
         eprintln!("No addons configured. Import some first:");
         eprintln!("  uzdoom-loader /path/to/addon1.pk3 /path/to/addon2.pk3");
         return Ok(());
+    }
+
+    if config.addons.is_empty() {
+        warn!("No addons configured, starting in empty mode");
     }
 
     if args.prime {

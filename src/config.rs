@@ -7,7 +7,7 @@ use std::{
 };
 use tracing::{info, warn};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Config {
     pub folders: BTreeMap<String, FolderInfo>,
     pub addons: BTreeMap<String, bool>,
