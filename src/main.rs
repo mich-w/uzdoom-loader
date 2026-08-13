@@ -1,5 +1,6 @@
 mod cli;
 mod config;
+mod log;
 mod run;
 mod scan;
 mod ui;
@@ -9,6 +10,7 @@ use tracing::{error, info, warn};
 
 use crate::cli::AppArgs;
 use crate::config::Config;
+use crate::log::init_log_file;
 use crate::run::{config_path, launch_uzdoom};
 use crate::scan::import_files;
 use crate::ui::run_tui;
@@ -17,22 +19,48 @@ fn is_tty() -> bool {
     atty::is(atty::Stream::Stdout)
 }
 
-fn main() -> std::io::Result<()> {
+fn init_logging(logging: bool) {
+    if logging {
+        if let Some((path, log_file)) = init_log_file() {
+            let path_str = path.display();
+            eprintln!("Logging to {}", path_str);
+            tracing_subscriber::fmt()
+                .with_env_filter(
+                    tracing_subscriber::EnvFilter::try_from_default_env()
+                        .unwrap_or_else(|_| "debug".into()),
+                )
+                .with_target(false)
+                .with_ansi(false)
+                .with_timer(tracing_subscriber::fmt::time::Uptime::default())
+                .with_writer(log_file)
+                .init();
+            return;
+        }
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
+        .with_target(false)
+        .with_ansi(false)
+        .without_time()
+        .with_writer(std::io::stderr)
         .init();
+}
 
+fn main() -> std::io::Result<()> {
     let args = AppArgs::parse();
-    let config_file = config_path(&args);
+    init_logging(args.logging);
 
     info!(
-        "Starting uzdoom-loader (prime={}, files={})",
+        "Starting uzdoom-loader (prime={}, files={}, logging={})",
         args.prime,
-        args.files.len()
+        args.files.len(),
+        args.logging
     );
+
+    let config_file = config_path(&args);
 
     let config = if !args.files.is_empty() {
         let new_config = import_files(&args);

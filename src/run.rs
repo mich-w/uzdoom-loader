@@ -38,11 +38,20 @@ pub fn launch_uzdoom(config: &Config, prime: bool) {
         .collect();
 
     cmd.arg("-file");
-    for name in file_names {
-        cmd.arg(&name);
+    for name in &file_names {
+        cmd.arg(name);
     }
 
-    info!("Launching: {:?}", cmd);
+    let cmd_string = if prime {
+        format!("prime-run uzdoom {} -file {}",
+            selected.join(" "),
+            file_names.join(" "))
+    } else {
+        format!("uzdoom {} -file {}",
+            selected.join(" "),
+            file_names.join(" "))
+    };
+    info!("Executing: {}", cmd_string);
 
     let mut child = cmd.spawn().expect("Failed to start Uzdoom");
     let status = child.wait().expect("Failed to wait for Uzdoom");

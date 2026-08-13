@@ -14,8 +14,12 @@ use ratatui::{
 use std::{
     io,
     path::Path,
+    process::Stdio,
 };
-use tracing::{debug, error, info};
+
+
+
+use tracing::info;
 
 use crate::config::Config;
 
@@ -166,8 +170,8 @@ impl App {
                 if self.welcome {
                     self.message = "No addons loaded. Import some via CLI first:".to_string();
                 } else {
-                    self.running = false;
-                    self.message = "Running Uzdoom...".to_string();
+                    let selected = self.config.addons.iter().filter(|(_, &s)| s).count();
+                    self.message = format!("Launching uzdoom with {} addons...", selected);
                     self.run_uzdoom();
                 }
                 return;
@@ -265,11 +269,8 @@ impl App {
             .map(|(path, _)| path.clone())
             .collect();
 
-        info!("Running uzdoom with {} selected addons", selected.len());
-
         if selected.is_empty() {
             self.message = "No addons selected!".to_string();
-            error!("No addons selected for uzdoom");
             return;
         }
 
@@ -297,36 +298,32 @@ impl App {
             .collect();
 
         cmd.arg("-file");
-        for name in file_names {
-            cmd.arg(&name);
+        for name in &file_names {
+            cmd.arg(name);
         }
 
-        debug!("Executing: {:?}", cmd);
+        let cmd_string = if self.prime {
+            format!("prime-run uzdoom {} -file {}",
+                selected.join(" "),
+                file_names.join(" "))
+        } else {
+            format!("uzdoom {} -file {}",
+                selected.join(" "),
+                file_names.join(" "))
+        };
 
-        let output = cmd.output();
+        info!("Executing: {}", cmd_string);
 
-        match output {
-            Ok(output) => {
-                if !output.status.success() {
-                    self.message = format!(
-                        "Uzdoom exited with code: {}",
-                        output.status.code().unwrap_or(-1)
-                    );
-                    error!("Uzdoom exited with code: {}", output.status.code().unwrap_or(-1));
-                    if !output.stdout.is_empty() {
-                        debug!("stdout: {}", String::from_utf8_lossy(&output.stdout));
-                    }
-                    if !output.stderr.is_empty() {
-                        debug!("stderr: {}", String::from_utf8_lossy(&output.stderr));
-                    }
-                } else {
-                    self.message = "Uzdoom exited successfully!".to_string();
-                    info!("Uzdoom exited successfully");
-                }
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+
+        match cmd.spawn() {
+            Ok(_child) => {
+                self.message = format!("Uzdoom launched with {} addons (detached)", selected.len());
             }
             Err(e) => {
                 self.message = format!("Failed to start Uzdoom: {}", e);
-                error!("Failed to start Uzdoom: {}", e);
             }
         }
     }
@@ -334,11 +331,17 @@ impl App {
     pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
         self.sync_selection(items);
 
+        let footer_and_msg_height = if self.welcome {
+            3
+        } else {
+            3
+        };
+
         let chunks = Layout::vertical([
             Constraint::Length(3),
+            Constraint::Length(if self.message.is_empty() { 0 } else { 3 }),
             Constraint::Min(0),
-            Constraint::Length(3),
-            Constraint::Length(2),
+            Constraint::Length(footer_and_msg_height),
         ])
         .split(f.area());
 
@@ -366,6 +369,13 @@ impl App {
         let header = Paragraph::new(Line::from(header_spans))
             .block(Block::default().borders(Borders::ALL));
         f.render_widget(header, chunks[0]);
+
+        if !self.message.is_empty() {
+            let msg = Paragraph::new(self.message.as_str())
+                .block(Block::default().borders(Borders::ALL).title(" Message "))
+                .style(Style::default().fg(Color::Yellow));
+            f.render_widget(msg, chunks[1]);
+        }
 
         let tree_block = Block::default().borders(Borders::ALL).title(" Addons ");
 
@@ -436,7 +446,7 @@ impl App {
         };
 
         let list = List::new(list_items).block(tree_block);
-        f.render_stateful_widget(list, chunks[1], &mut self.list_state);
+        f.render_stateful_widget(list, chunks[2], &mut self.list_state);
 
         let footer_text = if self.welcome {
             " No addons loaded - use CLI to import addons, then re-run".to_string()
@@ -448,14 +458,7 @@ impl App {
             )
         };
         let footer = Paragraph::new(footer_text).block(Block::default().borders(Borders::ALL));
-        f.render_widget(footer, chunks[2]);
-
-        if !self.message.is_empty() {
-            let msg = Paragraph::new(self.message.as_str())
-                .block(Block::default().borders(Borders::ALL).title(" Message "))
-                .style(Style::default().fg(Color::Yellow));
-            f.render_widget(msg, chunks[3]);
-        }
+        f.render_widget(footer, chunks[3]);
     }
 }
 
@@ -486,10 +489,6 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
 
                 if key.code == KeyCode::Enter && !app.message.is_empty() {
                     app.message.clear();
-                    continue;
-                }
-
-                if !app.message.is_empty() {
                     continue;
                 }
 

@@ -15,4 +15,8 @@ pub struct AppArgs {
     /// Config file path (default: ./uzdoom-loader.json)
     #[arg(long, short)]
     pub config: Option<PathBuf>,
+
+    /// Enable logging to a file next to the executable
+    #[arg(long)]
+    pub logging: bool,
 }
