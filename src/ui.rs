@@ -8,7 +8,7 @@ use ratatui::{
     layout::{Constraint, Layout},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
     Frame, Terminal,
 };
 use std::{
@@ -18,15 +18,6 @@ use std::{
 use tracing::{debug, error, info};
 
 use crate::config::Config;
-
-pub struct App {
-    config: Config,
-    selected_item: usize,
-    message: String,
-    running: bool,
-    prime: bool,
-    welcome: bool,
-}
 
 #[derive(Debug)]
 pub enum TreeItem {
@@ -42,16 +33,43 @@ pub enum TreeItem {
     Separator,
 }
 
+pub struct App {
+    config: Config,
+    list_state: ListState,
+    selected_item: usize,
+    message: String,
+    running: bool,
+    prime: bool,
+    welcome: bool,
+}
+
 impl App {
     pub fn new(config: Config, prime: bool) -> Self {
         let welcome = config.addons.is_empty();
+        let mut list_state = ListState::default();
+        if !welcome {
+            list_state.select(Some(0));
+        }
         App {
             config,
+            list_state,
             selected_item: 0,
             message: String::new(),
             running: true,
             prime,
             welcome,
+        }
+    }
+
+    fn sync_selection(&mut self, items: &[TreeItem]) {
+        if items.is_empty() {
+            self.selected_item = 0;
+            self.list_state.select(None);
+        } else if self.selected_item >= items.len() {
+            self.selected_item = items.len().saturating_sub(1);
+            self.list_state.select(Some(self.selected_item));
+        } else {
+            self.list_state.select(Some(self.selected_item));
         }
     }
 
@@ -168,42 +186,59 @@ impl App {
                 if self.selected_item > 0 {
                     self.selected_item -= 1;
                 }
+                self.list_state.select(Some(self.selected_item));
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 if self.selected_item < items.len().saturating_sub(1) {
                     self.selected_item += 1;
                 }
+                self.list_state.select(Some(self.selected_item));
+            }
+            KeyCode::Left => {
+                if let Some(item) = items.get(self.selected_item) {
+                    if let TreeItem::Folder { name, .. } = item {
+                        self.config.folders.entry(name.clone())
+                            .and_modify(|f| f.expanded = false);
+                    }
+                }
+                self.list_state.select(Some(self.selected_item));
+            }
+            KeyCode::Right => {
+                if let Some(item) = items.get(self.selected_item) {
+                    if let TreeItem::Folder { name, expanded, .. } = item {
+                        if !*expanded {
+                            self.config.folders.entry(name.clone())
+                                .and_modify(|f| f.expanded = true);
+                        }
+                    }
+                }
+                self.list_state.select(Some(self.selected_item));
             }
             KeyCode::Enter | KeyCode::Char(' ') => {
                 let item = &items[self.selected_item];
                 match item {
-                    TreeItem::Folder { expanded, .. } => {
-                        let folder_name = match item {
-                            TreeItem::Folder { name, .. } => name.clone(),
-                            _ => unreachable!(),
-                        };
-                        self.config.folders.entry(folder_name)
+                    TreeItem::Folder { expanded, name, .. } => {
+                        self.config.folders.entry(name.clone())
                             .and_modify(|f| f.expanded = !*expanded);
                     }
-                    TreeItem::File { selected, .. } => {
-                        let name = match item {
-                            TreeItem::File { name, .. } => name.clone(),
-                            _ => unreachable!(),
-                        };
+                    TreeItem::File { selected, name, .. } => {
                         self.config.addons.insert(name.clone(), !*selected);
                     }
                     _ => {}
                 }
+                self.list_state.select(Some(self.selected_item));
             }
             KeyCode::Char('+') | KeyCode::Char('=') => {
                 for (_, folder) in self.config.folders.iter_mut() {
                     folder.expanded = true;
                 }
+                self.list_state.select(Some(self.selected_item));
             }
             KeyCode::Char('-') => {
                 for (_, folder) in self.config.folders.iter_mut() {
                     folder.expanded = false;
                 }
+                self.list_state.select(Some(self.selected_item));
             }
             KeyCode::Char('a') => {
                 let keys: Vec<String> = self.config.addons.keys().cloned().collect();
@@ -296,7 +331,9 @@ impl App {
         }
     }
 
-    pub fn draw(&self, f: &mut Frame, items: &[TreeItem]) {
+    pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
+        self.sync_selection(items);
+
         let chunks = Layout::vertical([
             Constraint::Length(3),
             Constraint::Min(0),
@@ -320,7 +357,8 @@ impl App {
         header_spans.extend(vec![
             Span::styled(" [↑↓] Navigate ", Style::default().fg(Color::Gray)),
             Span::styled(" [Space/Enter] Toggle ", Style::default().fg(Color::Gray)),
-            Span::styled(" [+-] Expand/Collapse ", Style::default().fg(Color::Gray)),
+            Span::styled(" [←→] Expand/Collapse Folder ", Style::default().fg(Color::Gray)),
+            Span::styled(" [+/-] All Expand/Collapse ", Style::default().fg(Color::Gray)),
             Span::styled(" [A/D] Select All/Deselect All ", Style::default().fg(Color::Gray)),
             Span::styled(" [Q]uit ", Style::default().fg(Color::Red)),
         ]);
@@ -330,86 +368,75 @@ impl App {
         f.render_widget(header, chunks[0]);
 
         let tree_block = Block::default().borders(Borders::ALL).title(" Addons ");
-        let mut tree_lines: Vec<Line> = Vec::new();
 
-        if self.welcome && items.is_empty() {
-            tree_lines.push(Line::from(Span::styled(
-                " No addons loaded yet. Import some with:",
-                Style::default().fg(Color::Yellow),
-            )));
-            tree_lines.push(Line::from(Span::styled(
-                " uzdoom-loader /path/to/addon1.pk3 /path/to/addon2.pk3",
-                Style::default().fg(Color::Green),
-            )));
-            tree_lines.push(Line::from(Span::styled(
-                " ",
-                Style::default(),
-            )));
-            tree_lines.push(Line::from(Span::styled(
-                " Then re-run the app to see the tree.",
-                Style::default().fg(Color::Yellow),
-            )));
+        let list_items: Vec<ListItem> = if self.welcome && items.is_empty() {
+            vec![
+                ListItem::new(Span::styled(
+                    " No addons loaded yet. Import some with:",
+                    Style::default().fg(Color::Yellow),
+                )),
+                ListItem::new(Span::styled(
+                    " uzdoom-loader /path/to/addon1.pk3 /path/to/addon2.pk3",
+                    Style::default().fg(Color::Green),
+                )),
+                ListItem::new(Span::styled("", Style::default())),
+                ListItem::new(Span::styled(
+                    " Then re-run the app to see the tree.",
+                    Style::default().fg(Color::Yellow),
+                )),
+            ]
         } else {
-            tree_lines.push(Line::from(Span::styled(" ".repeat(60), Style::default())));
-        }
+            items
+                .iter()
+                .enumerate()
+                .map(|(idx, item)| {
+                    let is_selected = idx == self.selected_item;
+                    let prefix = if is_selected { "▸ " } else { "  " };
 
-        for (idx, item) in items.iter().enumerate() {
-            let is_selected = idx == self.selected_item;
-            let prefix = if is_selected { "▸ " } else { "  " };
-
-            match item {
-                TreeItem::Folder {
-                    name,
-                    expanded,
-                    child_count,
-                } => {
-                    let icon = if *expanded { "▼" } else { "▶" };
-                    let text = format!("{} {} ({})", icon, name, child_count);
-                    let style = if is_selected {
-                        Style::default()
-                            .fg(Color::Yellow)
-                            .add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default().fg(Color::Cyan)
-                    };
-                    tree_lines.push(Line::from(Span::styled(
-                        format!("{}{}", prefix, text),
-                        style,
-                    )));
-                }
-                TreeItem::File { name, selected } => {
-                    let checkbox = if *selected { "[x]" } else { "[ ]" };
-                    let style = if is_selected {
-                        if *selected {
-                            Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::default()
-                                .fg(Color::Red)
-                                .add_modifier(Modifier::BOLD)
+                    let (text, style) = match item {
+                        TreeItem::Folder { name, expanded, child_count, .. } => {
+                            let icon = if *expanded { "▼" } else { "▶" };
+                            let text = format!("{} {} ({})", icon, name, child_count);
+                            let style = if is_selected {
+                                Style::default()
+                                    .fg(Color::Yellow)
+                                    .add_modifier(Modifier::BOLD)
+                            } else {
+                                Style::default().fg(Color::Cyan)
+                            };
+                            (format!("{}{}", prefix, text), style)
                         }
-                    } else if *selected {
-                        Style::default().fg(Color::Green)
-                    } else {
-                        Style::default().fg(Color::DarkGray)
+                        TreeItem::File { name, selected, .. } => {
+                            let checkbox = if *selected { "[x]" } else { "[ ]" };
+                            let text = format!("{} {} {}", prefix, checkbox, name);
+                            let style = if is_selected {
+                                if *selected {
+                                    Style::default()
+                                        .fg(Color::Yellow)
+                                        .add_modifier(Modifier::BOLD)
+                                } else {
+                                    Style::default()
+                                        .fg(Color::Red)
+                                        .add_modifier(Modifier::BOLD)
+                                }
+                            } else if *selected {
+                                Style::default().fg(Color::Green)
+                            } else {
+                                Style::default().fg(Color::DarkGray)
+                            };
+                            (text, style)
+                        }
+                        TreeItem::Separator => {
+                            (format!("{}───────────", prefix), Style::default().fg(Color::DarkGray))
+                        }
                     };
-                    tree_lines.push(Line::from(Span::styled(
-                        format!("{} {} {}", prefix, checkbox, name),
-                        style,
-                    )));
-                }
-                TreeItem::Separator => {
-                    tree_lines.push(Line::from(Span::styled(
-                        "───────────",
-                        Style::default().fg(Color::DarkGray),
-                    )));
-                }
-            }
-        }
+                    ListItem::new(Span::styled(text, style))
+                })
+                .collect()
+        };
 
-        let tree = Paragraph::new(tree_lines).block(tree_block);
-        f.render_widget(tree, chunks[1]);
+        let list = List::new(list_items).block(tree_block);
+        f.render_stateful_widget(list, chunks[1], &mut self.list_state);
 
         let footer_text = if self.welcome {
             " No addons loaded - use CLI to import addons, then re-run".to_string()
