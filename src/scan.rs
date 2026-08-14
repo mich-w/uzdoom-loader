@@ -20,12 +20,13 @@ pub fn import_from_files(file_paths: &[PathBuf]) -> crate::config::Config {
         }
 
         config.addons.insert(
-            filename,
+            filename.clone(),
             AddonInfo {
                 path: resolved_path,
                 enabled: true,
             },
         );
+        config.addon_order.push(filename);
     }
 
     info!("Import complete: {} addons from files", config.total_count());

@@ -123,6 +123,8 @@ impl App {
         items
     }
 
+
+
     pub fn handle_key(&mut self, key: KeyCode) {
         match key {
             KeyCode::Char('q') => {
@@ -191,8 +193,17 @@ impl App {
             KeyCode::Enter | KeyCode::Char(' ') => {
                 let item = &items[self.selected_item];
                 match item {
-                    TreeItem::Folder { expanded, name, .. } => {
-                        self.config.set_folder_expanded(name, !*expanded);
+                    TreeItem::Folder { name, .. } => {
+                        let addons = self.config.get_folder_addons(name);
+                        let all_enabled = addons.iter().all(|(_, enabled)| *enabled);
+                        let target_enabled = !all_enabled;
+                        for (addon_name, _) in addons {
+                            if let Some(info) = self.config.addons.get_mut(&addon_name) {
+                                info.enabled = target_enabled;
+                            }
+                        }
+                        let expanded = self.config.get_folder_expanded(name);
+                        self.config.set_folder_expanded(name, !expanded);
                     }
                     TreeItem::File { name, .. } => {
                         self.config.toggle_addon_by_name(name);
@@ -235,18 +246,70 @@ impl App {
                     }
                 }
             }
+            KeyCode::Char('w') | KeyCode::Char('W') => {
+                if items.is_empty() {
+                    return;
+                }
+                let item = &items[self.selected_item];
+                let name = match item {
+                    TreeItem::Folder { name, .. } => {
+                        self.config.move_folder_up(name);
+                        self.message = format!("Moved folder {} up", name);
+                        name.clone()
+                    }
+                    TreeItem::File { name, .. } => {
+                        self.config.move_up(name);
+                        self.message = format!("Moved {} up", name);
+                        name.clone()
+                    }
+                    TreeItem::Separator => return,
+                };
+                let new_items = self.get_tree_items();
+                if let Some(new_idx) = new_items.iter().position(|i| {
+                    match (i, &name) {
+                        (TreeItem::Folder { name: n, .. }, _) if n == &name => true,
+                        (TreeItem::File { name: n, .. }, _) if n == &name => true,
+                        _ => false,
+                    }
+                }) {
+                    self.selected_item = new_idx;
+                }
+            }
+            KeyCode::Char('s') | KeyCode::Char('S') => {
+                if items.is_empty() {
+                    return;
+                }
+                let item = &items[self.selected_item];
+                let name = match item {
+                    TreeItem::Folder { name, .. } => {
+                        self.config.move_folder_down(name);
+                        self.message = format!("Moved folder {} down", name);
+                        name.clone()
+                    }
+                    TreeItem::File { name, .. } => {
+                        self.config.move_down(name);
+                        self.message = format!("Moved {} down", name);
+                        name.clone()
+                    }
+                    TreeItem::Separator => return,
+                };
+                let new_items = self.get_tree_items();
+                if let Some(new_idx) = new_items.iter().position(|i| {
+                    match (i, &name) {
+                        (TreeItem::Folder { name: n, .. }, _) if n == &name => true,
+                        (TreeItem::File { name: n, .. }, _) if n == &name => true,
+                        _ => false,
+                    }
+                }) {
+                    self.selected_item = new_idx;
+                }
+            }
             _ => {}
         }
     }
 
     pub fn run_uzdoom(&mut self) {
-        let selected: Vec<PathBuf> = self
-            .config
-            .addons
-            .iter()
-            .filter(|(_, addon)| addon.enabled)
-            .filter_map(|(name, _)| self.config.get_path_by_name(name))
-            .collect();
+        let selected: Vec<(String, PathBuf)> = self.config.get_ordered_enabled();
 
         if selected.is_empty() {
             self.message = "No addons selected!".to_string();
@@ -261,13 +324,14 @@ impl App {
             std::process::Command::new("uzdoom")
         };
 
-        for addon_path in &selected {
+        let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
+        for addon_path in &paths {
             cmd.arg(addon_path);
         }
 
         let file_names: Vec<String> = selected
             .iter()
-            .map(|p| {
+            .map(|(_, p)| {
                 p.file_name()
                     .unwrap_or_default()
                     .to_string_lossy()
@@ -282,11 +346,11 @@ impl App {
 
         let cmd_string = if self.prime {
             format!("prime-run uzdoom {} -file {}",
-                selected.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
+                paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
                 file_names.join(" "))
         } else {
             format!("uzdoom {} -file {}",
-                selected.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
+                paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
                 file_names.join(" "))
         };
 
@@ -339,6 +403,7 @@ impl App {
             Span::styled(" [↑↓] Navigate ", Style::default().fg(Color::Gray)),
             Span::styled(" [Space/Enter] Toggle ", Style::default().fg(Color::Gray)),
             Span::styled(" [←→] Expand/Collapse Folder ", Style::default().fg(Color::Gray)),
+            Span::styled(" [W/S] Move Up/Down ", Style::default().fg(Color::Gray)),
             Span::styled(" [+/-] All Expand/Collapse ", Style::default().fg(Color::Gray)),
             Span::styled(" [A/D] Select All/Deselect All ", Style::default().fg(Color::Gray)),
             Span::styled(" [Q]uit ", Style::default().fg(Color::Red)),

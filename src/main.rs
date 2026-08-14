@@ -73,6 +73,11 @@ fn main() -> std::io::Result<()> {
             for (name, addon) in file_config.addons {
                 new_config.addons.entry(name).or_insert(addon);
             }
+            for name in file_config.addon_order {
+                if !new_config.addon_order.contains(&name) {
+                    new_config.addon_order.push(name);
+                }
+            }
         }
         new_config.save(&config_file)?;
         new_config
@@ -103,30 +108,25 @@ fn main() -> std::io::Result<()> {
     if !is_tty() {
         warn!("Not running in a TTY, printing config instead of starting TUI");
         info!("Config contents:");
-        let selected: Vec<_> = config
-            .addons
+        let ordered_enabled: Vec<_> = config.get_ordered_enabled();
+        let selected_names: Vec<&String> = ordered_enabled.iter().map(|(n, _)| n).collect();
+        let deselected_names: Vec<&String> = config
+            .addon_order
             .iter()
-            .filter(|(_, a)| a.enabled)
-            .map(|(k, _)| k)
+            .filter(|n| {
+                !selected_names.contains(n)
+                && config.addons.contains_key(*n)
+            })
             .collect();
+
         eprintln!("\nSelected addons:");
-        for addon_name in &selected {
-            if let Some(path) = config.get_path_by_name(addon_name) {
-                eprintln!("  [x] {}", path.display());
-            }
+        for (name, path) in &ordered_enabled {
+            eprintln!("  [x] {} ({})", path.display(), name);
         }
-        let deselected: Vec<_> = config
-            .addons
-            .iter()
-            .filter(|(_, a)| !a.enabled)
-            .map(|(k, _)| k)
-            .collect();
-        if !deselected.is_empty() {
-            eprintln!("\nDeselected addons:");
-            for addon_name in &deselected {
-                if let Some(path) = config.get_path_by_name(addon_name) {
-                    eprintln!("  [ ] {}", path.display());
-                }
+        eprintln!("\nDeselected addons:");
+        for addon_name in &deselected_names {
+            if let Some(path) = config.get_path_by_name(addon_name) {
+                eprintln!("  [ ] {} ({})", path.display(), addon_name);
             }
         }
         eprintln!("\nUse --prime to launch uzdoom");
