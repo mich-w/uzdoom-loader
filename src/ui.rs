@@ -38,6 +38,7 @@ pub enum TreeItem {
 
 pub struct App {
     config: Config,
+    config_file: PathBuf,
     list_state: ListState,
     selected_item: usize,
     message: String,
@@ -49,10 +50,27 @@ pub struct App {
     last_click_item: Option<usize>,
     list_rect: Option<ratatui::layout::Rect>,
     scroll_offset: usize,
+    add_mode: Option<AddMode>,
+    sug_list_state: ListState,
+}
+
+#[derive(Debug)]
+pub struct AddMode {
+    pub input: String,
+    pub suggestions: Vec<AddSuggestion>,
+    pub selected_suggestion: Option<usize>,
+    pub show_suggestions: bool,
+    pub source_folder: Option<PathBuf>,
+}
+
+#[derive(Debug)]
+pub struct AddSuggestion {
+    pub path: String,
+    pub is_folder: bool,
 }
 
 impl App {
-    pub fn new(config: Config, prime: bool) -> Self {
+    pub fn new(config: Config, prime: bool, config_file: PathBuf) -> Self {
         let welcome = config.addons.is_empty();
         let mut list_state = ListState::default();
         if !welcome {
@@ -60,6 +78,7 @@ impl App {
         }
         App {
             config,
+            config_file,
             list_state,
             selected_item: 0,
             message: String::new(),
@@ -71,7 +90,278 @@ impl App {
             last_click_item: None,
             list_rect: None,
             scroll_offset: 0,
+            add_mode: None,
+            sug_list_state: ListState::default(),
         }
+    }
+
+    pub fn enter_add_mode(&mut self) {
+        self.add_mode = Some(AddMode {
+            input: String::new(),
+            suggestions: Vec::new(),
+            selected_suggestion: None,
+            show_suggestions: self.config.settings.show_suggestions,
+            source_folder: None,
+        });
+    }
+
+    // pub fn exit_add_mode(&mut self) {
+    //     self.add_mode = None;
+    // }
+
+    pub fn is_add_mode(&self) -> bool {
+        self.add_mode.is_some()
+    }
+
+    pub fn add_mode_input(&self) -> &str {
+        self.add_mode.as_ref().map(|a| a.input.as_str()).unwrap_or("")
+    }
+
+    pub fn add_mode_selected(&self) -> Option<usize> {
+        self.add_mode.as_ref().and_then(|a| a.selected_suggestion)
+    }
+
+    pub fn update_suggestions(&mut self) {
+        let input_str: String = match &self.add_mode { Some(m) => m.input.clone(), None => String::new() };
+        let input = input_str.as_str();
+        if input.is_empty() {
+            if self.add_mode.is_some() {
+                let mode = self.add_mode.take().unwrap();
+                self.add_mode = Some(AddMode {
+                    input: mode.input,
+                    suggestions: Vec::new(),
+                    selected_suggestion: None,
+                    show_suggestions: false,
+                    source_folder: mode.source_folder,
+                });
+            }
+            return;
+        }
+
+        let mut suggestions: Vec<AddSuggestion> = Vec::new();
+
+        let home_dir = std::env::var("HOME").ok().unwrap_or_else(|| "/".to_string());
+
+        let search_base = if input.starts_with('/') {
+            if input.ends_with(std::path::MAIN_SEPARATOR) {
+                Path::new(input.trim_end_matches(std::path::MAIN_SEPARATOR)).to_path_buf()
+            } else {
+                Path::new(input).parent().unwrap_or(Path::new("/")).to_path_buf()
+            }
+        } else if input.starts_with('~') {
+            let expanded = input.replace("~", &home_dir);
+            if expanded.ends_with(std::path::MAIN_SEPARATOR) {
+                Path::new(expanded.trim_end_matches(std::path::MAIN_SEPARATOR)).to_path_buf()
+            } else {
+                Path::new(&expanded).parent().unwrap_or(Path::new(&home_dir)).to_path_buf()
+            }
+        } else {
+            Path::new(input).to_path_buf()
+        };
+
+        let pattern = if input.starts_with('/') || input.starts_with('~') {
+            let expanded = if input.starts_with('~') {
+                input.replace("~", &home_dir)
+            } else {
+                input.to_string()
+            };
+            if expanded.ends_with(std::path::MAIN_SEPARATOR) {
+                String::new()
+            } else {
+                let last_comp = Path::new(&expanded).file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                last_comp
+            }
+        } else {
+            Path::new(input)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default()
+        };
+
+        let fd_cmd = std::process::Command::new("fd")
+            .args([
+                "-i",
+                "--no-ignore",
+                "--hidden",
+                "--exclude", "target",
+                "--exclude", ".git",
+                "--exclude", ".cache",
+                "--exclude", "npm",
+                "--max-depth", "1",
+                &pattern,
+            ])
+            .current_dir(&search_base)
+            .output();
+
+        if let Ok(output) = fd_cmd {
+            if output.status.success() {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                for line in stdout.lines().take(50) {
+                    let line = line.trim_end_matches('/').trim_end_matches(std::path::MAIN_SEPARATOR);
+                    if line.is_empty() {
+                        continue;
+                    }
+                    let full_path = search_base.join(line).to_string_lossy().to_string();
+                    let is_dir = Path::new(&full_path).is_dir();
+                    let suggestion_path = if is_dir {
+                        let mut p = full_path.clone();
+                        p.push('/');
+                        p
+                    } else {
+                        full_path
+                    };
+                    suggestions.push(AddSuggestion {
+                        path: suggestion_path,
+                        is_folder: is_dir,
+                    });
+                }
+            }
+        }
+
+        let sel = if self.add_mode.is_some() {
+            self.add_mode.as_ref().and_then(|m| m.selected_suggestion)
+        } else {
+            None
+        };
+        let sel = if let Some(sel) = sel {
+            if sel < suggestions.len() {
+                Some(sel)
+            } else if !suggestions.is_empty() {
+                Some(0)
+            } else {
+                None
+            }
+        } else if !suggestions.is_empty() {
+            Some(0)
+        } else {
+            None
+        };
+
+        if self.add_mode.is_some() {
+            let mode = self.add_mode.take().unwrap();
+            self.add_mode = Some(AddMode {
+                input: mode.input,
+                suggestions,
+                selected_suggestion: sel,
+                show_suggestions: mode.show_suggestions,
+                source_folder: mode.source_folder,
+            });
+        }
+    }
+
+    pub fn type_in_add_mode(&mut self, key: KeyCode) {
+        if let Some(mode) = self.add_mode.as_mut() {
+            let old_len = mode.input.len();
+            match key {
+                KeyCode::Char(c) => {
+                    mode.input.push(c);
+                }
+                KeyCode::Backspace => {
+                    mode.input.pop();
+                }
+                _ => {}
+            }
+            let ends_with_sep = mode.input.ends_with(std::path::MAIN_SEPARATOR);
+            let input_changed = mode.input.len() != old_len;
+            
+            if input_changed && self.config.settings.show_suggestions {
+                if ends_with_sep || !mode.show_suggestions {
+                    mode.show_suggestions = true;
+                    mode.selected_suggestion = Some(0);
+                }
+            }
+            
+            if input_changed && (mode.show_suggestions || ends_with_sep) {
+                self.update_suggestions();
+            }
+        }
+    }
+
+    pub fn toggle_suggestions(&mut self) {
+        self.config.toggle_show_suggestions(&self.config_file).ok();
+        if let Some(mode) = self.add_mode.as_mut() {
+            mode.show_suggestions = !mode.show_suggestions;
+            if mode.show_suggestions {
+                mode.selected_suggestion = Some(0);
+            } else {
+                mode.selected_suggestion = None;
+            }
+            self.update_suggestions();
+        }
+    }
+
+    pub fn select_suggestion(&mut self, direction: i32) {
+        if let Some(mode) = self.add_mode.as_mut() {
+            let count = mode.suggestions.len();
+            if count == 0 {
+                return;
+            }
+            let current = mode.selected_suggestion.unwrap_or(0) as i32;
+            let new_pos = current + direction;
+            if new_pos >= 0 && (new_pos as usize) < count {
+                mode.selected_suggestion = Some(new_pos as usize);
+            }
+        }
+    }
+
+    pub fn fill_suggestion(&mut self) {
+        if let Some(mode) = self.add_mode.as_mut() {
+            if let Some(idx) = mode.selected_suggestion {
+                if let Some(suggestion) = mode.suggestions.get(idx) {
+                    mode.input = suggestion.path.clone();
+                    mode.selected_suggestion = None;
+                    self.update_suggestions();
+                }
+            }
+        }
+    }
+
+    pub fn confirm_add(&mut self) {
+        if let Some(mode) = self.add_mode.take() {
+            let path = mode.input.trim().to_string();
+            if path.is_empty() {
+                return;
+            }
+
+            let pathbuf = PathBuf::from(&path);
+            if pathbuf.exists() {
+                if pathbuf.is_dir() {
+                    self.config.add_folders(&[pathbuf]);
+                    self.message = format!("Added folder: {}", path);
+                    info!("Added folder: {}", path);
+                } else if matches!(
+                    pathbuf.extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref(),
+                    Some("wad" | "pk3")
+                ) {
+                    let file_config = crate::scan::import_from_files(&[pathbuf]);
+                    for (name, addon) in file_config.addons {
+                        self.config.addons.entry(name).or_insert(addon);
+                    }
+                    for name in file_config.addon_order {
+                        if !self.config.addon_order.contains(&name) {
+                            self.config.addon_order.push(name);
+                        }
+                    }
+                    for (folder, info) in file_config.folders {
+                        self.config.folders.entry(folder).or_insert(info);
+                    }
+                    self.message = format!("Added addon: {}", path);
+                    info!("Added addon: {}", path);
+                } else {
+                    self.message = "Only .pk3 and .wad files supported".to_string();
+                    return;
+                }
+            } else {
+                self.message = format!("Path not found: {}", path);
+                return;
+            }
+        }
+    }
+
+    pub fn cancel_add(&mut self) {
+        self.add_mode = None;
     }
 
     fn sync_selection(&mut self, items: &[TreeItem]) {
@@ -142,6 +432,47 @@ impl App {
 
 
     pub fn handle_key(&mut self, key: KeyCode) {
+        if self.add_mode.is_some() {
+            match key {
+                KeyCode::Char('q') | KeyCode::Esc => {
+                    self.cancel_add();
+                    return;
+                }
+                KeyCode::Tab => {
+                    self.toggle_suggestions();
+                    return;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    if self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
+                        self.select_suggestion(-1);
+                    }
+                    return;
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
+                        self.select_suggestion(1);
+                    }
+                    return;
+                }
+                KeyCode::Enter => {
+                    if self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
+                        let selected = self.add_mode.as_ref().and_then(|m| m.selected_suggestion).unwrap_or(0);
+                        let count = self.add_mode.as_ref().map(|m| m.suggestions.len()).unwrap_or(0);
+                        if selected < count {
+                            self.fill_suggestion();
+                        }
+                    } else {
+                        self.confirm_add();
+                    }
+                    return;
+                }
+                _ => {
+                    self.type_in_add_mode(key);
+                }
+            }
+            return;
+        }
+
         match key {
             KeyCode::Char('q') => {
                 self.running = false;
@@ -164,6 +495,12 @@ impl App {
                     let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
                     self.message = format!("Launching uzdoom with {} addons...", selected);
                     self.run_uzdoom();
+                }
+                return;
+            }
+            KeyCode::Char('p') | KeyCode::Char('P') => {
+                if !self.welcome {
+                    self.enter_add_mode();
                 }
                 return;
             }
@@ -453,19 +790,27 @@ impl App {
     pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
         self.sync_selection(items);
 
-        let footer_and_msg_height = if self.welcome {
-            3
-        } else {
-            3
-        };
+        let is_add_mode = self.is_add_mode();
+        let msg_height = if self.message.is_empty() { 0 } else { 3 };
+        let footer_height = if self.welcome || !is_add_mode { 3 } else { 0 };
 
-        let chunks = Layout::vertical([
-            Constraint::Length(3),
-            Constraint::Length(if self.message.is_empty() { 0 } else { 3 }),
-            Constraint::Min(0),
-            Constraint::Length(footer_and_msg_height),
-        ])
-        .split(f.area());
+        let chunks = if is_add_mode {
+            Layout::vertical([
+                Constraint::Length(3),
+                Constraint::Length(msg_height),
+                Constraint::Min(0),
+            ])
+            .split(f.area())
+        } else {
+            Layout::vertical([
+                Constraint::Length(3),
+                Constraint::Length(msg_height),
+                Constraint::Min(0),
+                Constraint::Length(0),
+                Constraint::Length(footer_height),
+            ])
+            .split(f.area())
+        };
 
         let tree_block = Block::default().borders(Borders::ALL).title(" Addons (in load order)");
         self.list_rect = Some(tree_block.inner(chunks[2]));
@@ -482,6 +827,13 @@ impl App {
             header_spans.push(Span::styled(" [R]un ", Style::default().fg(Color::Yellow)));
         }
 
+        if is_add_mode {
+            let sug_state = if self.config.settings.show_suggestions { "ON" } else { "OFF" };
+            header_spans.push(Span::styled(format!(" [ADD MODE] [Sug:{}] ", sug_state), Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD)));
+        } else {
+            header_spans.push(Span::styled(" [P]ath ", Style::default().fg(Color::Yellow)));
+        }
+
         header_spans.extend(vec![
             Span::styled(" [↑↓] Navigate ", Style::default().fg(Color::Gray)),
             Span::styled(" [Space/Enter] Toggle ", Style::default().fg(Color::Gray)),
@@ -490,6 +842,7 @@ impl App {
             Span::styled(" [+/-] All Expand/Collapse ", Style::default().fg(Color::Gray)),
             Span::styled(" [A/D] Select All/Deselect All ", Style::default().fg(Color::Gray)),
             Span::styled(" [Del] Delete ", Style::default().fg(Color::Red)),
+            Span::styled(" [Tab] Tgl Suggestions ", Style::default().fg(Color::Yellow)),
             Span::styled(" [Q]uit ", Style::default().fg(Color::Red))
         ]);
 
@@ -570,20 +923,82 @@ impl App {
                 .collect()
         };
 
-        let list = List::new(list_items).block(tree_block);
-        f.render_stateful_widget(list, chunks[2], &mut self.list_state);
+        if !is_add_mode {
+            let list = List::new(list_items).block(tree_block);
+            f.render_stateful_widget(list, chunks[2], &mut self.list_state);
+        }
 
-        let footer_text = if self.welcome {
-            " No addons loaded - use CLI to import addons, then re-run".to_string()
-        } else {
-            format!(
-                " Selected: {}/{} addons  |  Press R to run, Delete to remove, Q to quit, or use mouse ",
-                self.config.selected_count(),
-                self.config.total_count()
-            )
-        };
-        let footer = Paragraph::new(footer_text).block(Block::default().borders(Borders::ALL));
-        f.render_widget(footer, chunks[3]);
+        if is_add_mode {
+            let add_chunk = chunks[2];
+            let input = self.add_mode_input();
+            let selected_idx = self.add_mode_selected();
+            let show_suggestions = self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false);
+            
+            let suggestions: Vec<&AddSuggestion> = self.add_mode.as_ref().map(|m| m.suggestions.iter().collect()).unwrap_or_default();
+
+            let input_text = format!("> {} ", input);
+            let input_block = Block::default()
+                .borders(Borders::ALL)
+                .title(" Add Addon/Folder ");
+            let input_para = Paragraph::new(input_text).block(input_block);
+            f.render_widget(input_para, add_chunk);
+
+            if show_suggestions && !suggestions.is_empty() {
+                let sug_height = (add_chunk.height as u16).saturating_sub(2);
+                if sug_height > 0 {
+                    let sug_rect = ratatui::layout::Rect {
+                        x: add_chunk.x,
+                        y: add_chunk.y + 2,
+                        width: add_chunk.width,
+                        height: sug_height,
+                    };
+
+                    let sug_items: Vec<ListItem> = suggestions
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, sug)| {
+                            let icon = if sug.is_folder { "📁" } else { "📄" };
+                            let text = format!("{} {}", icon, sug.path);
+                            let style = if sug.is_folder {
+                                Style::default().fg(Color::Cyan)
+                            } else {
+                                Style::default().fg(Color::Green)
+                            };
+                            if let Some(selected) = selected_idx {
+                                if idx == selected {
+                                    ListItem::new(Span::styled(text, style.add_modifier(Modifier::REVERSED)))
+                                } else {
+                                    ListItem::new(Span::styled(text, style))
+                                }
+                            } else {
+                                ListItem::new(Span::styled(text, style))
+                            }
+                        })
+                        .collect();
+
+                    self.sug_list_state.select(selected_idx);
+                    let sug_block = Block::default()
+                        .borders(Borders::ALL)
+                        .title(" Suggestions (↑↓ Navigate, Enter Select, Tab Close, Esc Cancel) ");
+                    let sug_list = List::new(sug_items).block(sug_block);
+                    f.render_stateful_widget(sug_list, sug_rect, &mut self.sug_list_state);
+                }
+            }
+        }
+
+        if !is_add_mode {
+            let footer_text = if self.welcome {
+                " No addons loaded - use CLI to import addons, then re-run".to_string()
+            } else {
+                format!(
+                    " Selected: {}/{} addons  |  Press R to run, Delete to remove, Q to quit, or use mouse ",
+                    self.config.selected_count(),
+                    self.config.total_count()
+                )
+            };
+            let footer = Paragraph::new(footer_text).block(Block::default().borders(Borders::ALL));
+            f.render_widget(footer, chunks[4]);
+        }
     }
 }
 
@@ -594,7 +1009,7 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let mut app = App::new(config, prime);
+    let mut app = App::new(config, prime, config_file.to_path_buf());
 
     loop {
         terminal.draw(|f| {
@@ -613,13 +1028,13 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
 
         match event::read()? {
             Event::Key(key) => {
-                if key.code == KeyCode::Esc && app.message.is_empty() {
-                    break;
-                }
-
                 if key.code == KeyCode::Enter && !app.message.is_empty() {
                     app.message.clear();
                     continue;
+                }
+
+                if key.code == KeyCode::Esc && app.message.is_empty() && !app.is_add_mode() {
+                    break;
                 }
 
                 app.handle_key(key.code);

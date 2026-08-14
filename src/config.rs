@@ -13,6 +13,21 @@ pub struct Config {
     pub addons: BTreeMap<String, AddonInfo>,
     pub addon_order: Vec<String>,
     pub folders: BTreeMap<String, FolderInfo>,
+    #[serde(default)]
+    pub settings: Settings,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Settings {
+    pub show_suggestions: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            show_suggestions: true,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -32,6 +47,7 @@ impl Default for Config {
             addons: BTreeMap::new(),
             addon_order: Vec::new(),
             folders: BTreeMap::new(),
+            settings: Settings::default(),
         }
     }
 }
@@ -462,6 +478,11 @@ impl Config {
         }
     }
 
+    pub fn toggle_show_suggestions(&mut self, path: &Path) -> io::Result<()> {
+        self.settings.show_suggestions = !self.settings.show_suggestions;
+        self.save(path)
+    }
+
     pub fn resolve_addon_path(path: &str) -> String {
         let pb = PathBuf::from(path);
         if pb.is_file() {
@@ -513,6 +534,7 @@ impl Config {
             addons: new_addons,
             addon_order: new_order,
             folders: self.folders.clone(),
+            settings: self.settings.clone(),
         }
     }
 
