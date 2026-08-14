@@ -94,6 +94,39 @@ impl Config {
         }
     }
 
+    pub fn delete_addon_by_name(&mut self, name: &str) {
+        self.addons.remove(name);
+        self.addon_order.retain(|n| n != name);
+    }
+
+    pub fn delete_folder(&mut self, folder_path: &str) {
+        let addons_in_folder: Vec<String> = self
+            .addon_order
+            .iter()
+            .filter(|name| {
+                if let Some(addon) = self.addons.get(*name) {
+                    if addon.path.is_empty() {
+                        return false;
+                    }
+                    PathBuf::from(&addon.path)
+                        .parent()
+                        .map(|p| p.to_string_lossy().to_string() == folder_path)
+                        .unwrap_or(false)
+                } else {
+                    false
+                }
+            })
+            .cloned()
+            .collect();
+
+        for name in &addons_in_folder {
+            self.addons.remove(name);
+            self.addon_order.retain(|n| n != name);
+        }
+
+        self.folders.remove(folder_path);
+    }
+
     pub fn get_path_by_name(&self, name: &str) -> Option<PathBuf> {
         self.addons.get(name).map(|a| PathBuf::from(&a.path))
     }

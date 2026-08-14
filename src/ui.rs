@@ -89,9 +89,6 @@ impl App {
         if self.scroll_offset > max_scroll {
             self.scroll_offset = max_scroll;
         }
-        if self.selected_item < self.scroll_offset {
-            self.selected_item = self.scroll_offset;
-        }
     }
 
     pub fn get_tree_items(&self) -> Vec<TreeItem> {
@@ -183,11 +180,19 @@ impl App {
                 if self.selected_item > 0 {
                     self.selected_item -= 1;
                 }
+                if self.selected_item < self.scroll_offset {
+                    self.scroll_offset = self.selected_item;
+                }
                 self.list_state.select(Some(self.selected_item));
             }
             KeyCode::Down | KeyCode::Char('j') => {
+                let visible_items = self.list_rect.map(|r| r.height as usize).unwrap_or(1);
+                let max_selected = (self.scroll_offset + visible_items).min(items.len());
                 if self.selected_item < items.len().saturating_sub(1) {
                     self.selected_item += 1;
+                }
+                if self.selected_item >= max_selected {
+                    self.scroll_offset += 1;
                 }
                 self.list_state.select(Some(self.selected_item));
             }
@@ -317,6 +322,30 @@ impl App {
                     }
                 }) {
                     self.selected_item = new_idx;
+                }
+            }
+            KeyCode::Delete => {
+                if items.is_empty() {
+                    return;
+                }
+                let item = &items[self.selected_item];
+                let message = match item {
+                    TreeItem::Folder { name, .. } => {
+                        self.config.delete_folder(name);
+                        format!("Deleted folder {}", name)
+                    }
+                    TreeItem::File { name, .. } => {
+                        self.config.delete_addon_by_name(name);
+                        format!("Deleted {}", name)
+                    }
+                    TreeItem::Separator => String::new(),
+                };
+                if !message.is_empty() {
+                    self.message = message;
+                    if self.selected_item >= items.len() {
+                        self.selected_item = items.len().saturating_sub(1);
+                    }
+                    self.list_state.select(Some(self.selected_item));
                 }
             }
             _ => {}
@@ -460,6 +489,7 @@ impl App {
             Span::styled(" [W/S] Move Up/Down ", Style::default().fg(Color::Gray)),
             Span::styled(" [+/-] All Expand/Collapse ", Style::default().fg(Color::Gray)),
             Span::styled(" [A/D] Select All/Deselect All ", Style::default().fg(Color::Gray)),
+            Span::styled(" [Del] Delete ", Style::default().fg(Color::Red)),
             Span::styled(" [Q]uit ", Style::default().fg(Color::Red))
         ]);
 
@@ -547,7 +577,7 @@ impl App {
             " No addons loaded - use CLI to import addons, then re-run".to_string()
         } else {
             format!(
-                " Selected: {}/{} addons",
+                " Selected: {}/{} addons  |  Press R to run, Delete to remove, Q to quit, or use mouse ",
                 self.config.selected_count(),
                 self.config.total_count()
             )
