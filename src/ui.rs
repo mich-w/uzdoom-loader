@@ -1,5 +1,5 @@
 use crossterm::{
-    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind},
+    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, MouseEvent, MouseEventKind},
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -15,6 +15,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::Stdio,
+    time::{Duration, Instant},
 };
 
 use tracing::info;
@@ -43,6 +44,11 @@ pub struct App {
     running: bool,
     prime: bool,
     welcome: bool,
+    last_mouse_click: Option<Instant>,
+    last_mouse_pos: Option<(u16, u16)>,
+    last_click_item: Option<usize>,
+    list_rect: Option<ratatui::layout::Rect>,
+    scroll_offset: usize,
 }
 
 impl App {
@@ -60,6 +66,11 @@ impl App {
             running: true,
             prime,
             welcome,
+            last_mouse_click: None,
+            last_mouse_pos: None,
+            last_click_item: None,
+            list_rect: None,
+            scroll_offset: 0,
         }
     }
 
@@ -72,6 +83,14 @@ impl App {
             self.list_state.select(Some(self.selected_item));
         } else {
             self.list_state.select(Some(self.selected_item));
+        }
+
+        let max_scroll = items.len().saturating_sub(self.list_rect.map(|r| r.height as usize).unwrap_or(1));
+        if self.scroll_offset > max_scroll {
+            self.scroll_offset = max_scroll;
+        }
+        if self.selected_item < self.scroll_offset {
+            self.selected_item = self.scroll_offset;
         }
     }
 
@@ -254,12 +273,10 @@ impl App {
                 let name = match item {
                     TreeItem::Folder { name, .. } => {
                         self.config.move_folder_up(name);
-                        self.message = format!("Moved folder {} up", name);
                         name.clone()
                     }
                     TreeItem::File { name, .. } => {
                         self.config.move_up(name);
-                        self.message = format!("Moved {} up", name);
                         name.clone()
                     }
                     TreeItem::Separator => return,
@@ -283,12 +300,10 @@ impl App {
                 let name = match item {
                     TreeItem::Folder { name, .. } => {
                         self.config.move_folder_down(name);
-                        self.message = format!("Moved folder {} down", name);
                         name.clone()
                     }
                     TreeItem::File { name, .. } => {
                         self.config.move_down(name);
-                        self.message = format!("Moved {} down", name);
                         name.clone()
                     }
                     TreeItem::Separator => return,
@@ -306,6 +321,58 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    pub fn handle_mouse(&mut self, event: MouseEvent, list_rect: ratatui::layout::Rect, scroll_offset: usize) {
+        let row = event.row;
+        let col = event.column;
+
+        if row < list_rect.top() || row > list_rect.bottom() {
+            return;
+        }
+
+        let items = self.get_tree_items();
+        if items.is_empty() {
+            return;
+        }
+
+        let relative_row = row.saturating_sub(list_rect.top()) as usize;
+        let actual_item = relative_row + scroll_offset;
+        let actual_item = if actual_item >= items.len() { items.len().saturating_sub(1) } else { actual_item };
+
+        let is_double_click = if let Some(last_click) = self.last_mouse_click {
+            let now = Instant::now();
+            if now.duration_since(last_click) < Duration::from_millis(500)
+                && self.last_mouse_pos == Some((row, col))
+                && self.last_click_item == Some(actual_item)
+            {
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+
+        self.last_mouse_click = Some(Instant::now());
+        self.last_mouse_pos = Some((row, col));
+        self.last_click_item = Some(actual_item);
+
+        if is_double_click {
+            match items.get(actual_item) {
+                Some(TreeItem::Folder { name, .. }) => {
+                    let expanded = self.config.get_folder_expanded(name);
+                    self.config.set_folder_expanded(name, !expanded);
+                }
+                Some(TreeItem::File { name, .. }) => {
+                    self.config.toggle_addon_by_name(name);
+                }
+                _ => {}
+            }
+        }
+
+        self.selected_item = actual_item;
+        self.list_state.select(Some(actual_item));
     }
 
     pub fn run_uzdoom(&mut self) {
@@ -371,6 +438,9 @@ impl App {
         ])
         .split(f.area());
 
+        let tree_block = Block::default().borders(Borders::ALL).title(" Addons (in load order)");
+        self.list_rect = Some(tree_block.inner(chunks[2]));
+
         let mut header_spans = vec![Span::styled(
             " Uzdoom Loader ",
             Style::default()
@@ -390,7 +460,7 @@ impl App {
             Span::styled(" [W/S] Move Up/Down ", Style::default().fg(Color::Gray)),
             Span::styled(" [+/-] All Expand/Collapse ", Style::default().fg(Color::Gray)),
             Span::styled(" [A/D] Select All/Deselect All ", Style::default().fg(Color::Gray)),
-            Span::styled(" [Q]uit ", Style::default().fg(Color::Red)),
+            Span::styled(" [Q]uit ", Style::default().fg(Color::Red))
         ]);
 
         let header = Paragraph::new(Line::from(header_spans))
@@ -403,8 +473,6 @@ impl App {
                 .style(Style::default().fg(Color::Yellow));
             f.render_widget(msg, chunks[1]);
         }
-
-        let tree_block = Block::default().borders(Borders::ALL).title(" Addons (in load order)");
 
         let list_items: Vec<ListItem> = if self.welcome && items.is_empty() {
             vec![
@@ -479,7 +547,7 @@ impl App {
             " No addons loaded - use CLI to import addons, then re-run".to_string()
         } else {
             format!(
-                " Selected: {}/{} addons  |  Press R to run or Q to quit",
+                " Selected: {}/{} addons",
                 self.config.selected_count(),
                 self.config.total_count()
             )
@@ -504,12 +572,17 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
             app.draw(f, &items);
         })?;
 
+        let list_rect = match app.list_rect {
+            Some(rect) => rect,
+            None => continue,
+        };
+
         if !event::poll(std::time::Duration::from_millis(16))? {
             continue;
         }
 
         match event::read()? {
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
+            Event::Key(key) => {
                 if key.code == KeyCode::Esc && app.message.is_empty() {
                     break;
                 }
@@ -520,6 +593,37 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
                 }
 
                 app.handle_key(key.code);
+            }
+            Event::Mouse(mouse) => {
+                match mouse.kind {
+                    MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                        let mouse_row = mouse.row as usize;
+                        if mouse_row >= list_rect.top() as usize && mouse_row <= list_rect.bottom() as usize {
+                            let visible_items = list_rect.height as usize;
+                            if mouse.kind == MouseEventKind::ScrollDown {
+                                if app.selected_item < app.get_tree_items().len() - 1 {
+                                    app.selected_item += 1;
+                                }
+                                if app.selected_item >= app.scroll_offset + visible_items {
+                                    app.scroll_offset += 1;
+                                }
+                                app.list_state.select(Some(app.selected_item));
+                            } else if mouse.kind == MouseEventKind::ScrollUp {
+                                if app.selected_item > 0 {
+                                    app.selected_item -= 1;
+                                }
+                                if app.selected_item < app.scroll_offset {
+                                    app.scroll_offset -= 1;
+                                }
+                                app.list_state.select(Some(app.selected_item));
+                            }
+                        }
+                    }
+                    MouseEventKind::Down(_) => {
+                        app.handle_mouse(mouse, list_rect, app.scroll_offset);
+                    }
+                    _ => {}
+                }
             }
             _ => {}
         }

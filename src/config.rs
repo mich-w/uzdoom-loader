@@ -251,9 +251,7 @@ impl Config {
     }
 
     pub fn set_folder_expanded(&mut self, folder_path: &str, expanded: bool) {
-        self.folders
-            .entry(folder_path.to_string())
-            .or_insert_with(|| FolderInfo { expanded });
+        self.folders.entry(folder_path.to_string()).and_modify(|f| f.expanded = expanded).or_insert_with(|| FolderInfo { expanded });
     }
 
     pub fn get_folder_expanded(&self, folder_path: &str) -> bool {
