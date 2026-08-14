@@ -82,6 +82,9 @@ fn main() -> std::io::Result<()> {
                     config.addon_order.push(name);
                 }
             }
+            for (folder, info) in file_config.folders {
+                config.folders.entry(folder).or_insert(info);
+            }
         }
         config.save(&config_file)?;
         config

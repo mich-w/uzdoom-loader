@@ -27,8 +27,20 @@ pub fn import_from_files(file_paths: &[PathBuf]) -> crate::config::Config {
             },
         );
         config.addon_order.push(filename);
+
+        if let Some(parent) = file.parent() {
+            let parent_str = parent.to_string_lossy().to_string();
+            if !parent_str.is_empty() && !config.folders.contains_key(&parent_str) {
+                config.folders.insert(parent_str.clone(), crate::config::FolderInfo { expanded: true });
+                info!("  Registered folder for rescanning: {}", parent_str);
+            }
+        }
     }
 
-    info!("Import complete: {} addons from files", config.total_count());
-    config
+    info!("Import complete: {} addons from files", config.addons.len());
+
+    let mut rescanned = config;
+    rescanned.rescan_configured_folders();
+
+    rescanned
 }
