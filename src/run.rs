@@ -1,7 +1,5 @@
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::path::PathBuf;
+use std::process::Command;
 use tracing::info;
 
 use crate::config::Config;
@@ -15,11 +13,11 @@ pub fn launch_uzdoom(config: &Config, prime: bool) {
         Command::new("uzdoom")
     };
 
-    let selected: Vec<String> = config
+    let selected: Vec<PathBuf> = config
         .addons
         .iter()
-        .filter(|(_, &selected)| selected)
-        .map(|(path, _)| path.clone())
+        .filter(|(_, addon)| addon.enabled)
+        .filter_map(|(name, _)| config.get_path_by_name(name))
         .collect();
 
     for addon_path in &selected {
@@ -29,8 +27,7 @@ pub fn launch_uzdoom(config: &Config, prime: bool) {
     let file_names: Vec<String> = selected
         .iter()
         .map(|p| {
-            Path::new(p)
-                .file_name()
+            p.file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string()
@@ -44,11 +41,11 @@ pub fn launch_uzdoom(config: &Config, prime: bool) {
 
     let cmd_string = if prime {
         format!("prime-run uzdoom {} -file {}",
-            selected.join(" "),
+            selected.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
             file_names.join(" "))
     } else {
         format!("uzdoom {} -file {}",
-            selected.join(" "),
+            selected.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
             file_names.join(" "))
     };
     info!("Executing: {}", cmd_string);

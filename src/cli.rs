@@ -4,7 +4,11 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(name = "uzdoom-loader", about = "Uzdoom addon manager")]
 pub struct AppArgs {
-    /// WAD/PK3 files to import on first run
+    /// Folders to scan for WAD/PK3 files and add to config
+    #[arg(long)]
+    pub folder: Vec<PathBuf>,
+
+    /// Individual WAD/PK3 file paths to add to config
     #[arg(num_args = 0..)]
     pub files: Vec<PathBuf>,
 

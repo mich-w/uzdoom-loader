@@ -13,11 +13,9 @@ use ratatui::{
 };
 use std::{
     io,
-    path::Path,
+    path::{Path, PathBuf},
     process::Stdio,
 };
-
-
 
 use tracing::info;
 
@@ -80,29 +78,13 @@ impl App {
     pub fn get_tree_items(&self) -> Vec<TreeItem> {
         let mut items = Vec::new();
 
-        let mut folder_names: Vec<String> = Vec::new();
-        for folder_key in self.config.folders.keys() {
-            if *folder_key != "__flat__" {
-                folder_names.push(folder_key.clone());
-            }
-        }
+        let folder_names = self.config.get_folder_names();
 
         for folder_name in &folder_names {
-            let folder_info = &self.config.folders[folder_name];
-            let is_expanded = folder_info.expanded;
-
-            let child_files: Vec<String> = self
-                .config
-                .addons
-                .keys()
-                .filter(|k| {
-                    let start = format!("{}/", folder_name);
-                    k.starts_with(&start)
-                })
-                .cloned()
-                .collect();
-
+            let is_expanded = self.config.get_folder_expanded(folder_name);
+            let child_files = self.config.get_folder_addons(folder_name);
             let child_count = child_files.len();
+
             items.push(TreeItem::Folder {
                 name: folder_name.clone(),
                 expanded: is_expanded,
@@ -110,38 +92,30 @@ impl App {
             });
 
             if is_expanded {
-                for child in &child_files {
-                    let selected = self.config.addons[child];
+                for (name, selected) in &child_files {
                     items.push(TreeItem::File {
-                        name: child.clone(),
-                        selected,
+                        name: name.clone(),
+                        selected: *selected,
                     });
                 }
             }
         }
 
-        let flat_files: Vec<String> = self
-            .config
-            .addons
-            .keys()
-            .filter(|k| !k.contains('/'))
-            .cloned()
-            .collect();
+        let flat_files = self.config.get_flat_addons();
 
         if !flat_files.is_empty() {
             if !items.is_empty() {
                 items.push(TreeItem::Separator);
             }
             items.push(TreeItem::Folder {
-                name: "__flat__".to_string(),
+                name: "Root".to_string(),
                 expanded: true,
                 child_count: flat_files.len(),
             });
-            for file in &flat_files {
-                let selected = self.config.addons[file];
+            for (name, selected) in &flat_files {
                 items.push(TreeItem::File {
-                    name: file.clone(),
-                    selected,
+                    name: name.clone(),
+                    selected: *selected,
                 });
             }
         }
@@ -150,7 +124,6 @@ impl App {
     }
 
     pub fn handle_key(&mut self, key: KeyCode) {
-        // Handle quit/exit first (always available)
         match key {
             KeyCode::Char('q') => {
                 self.running = false;
@@ -170,7 +143,7 @@ impl App {
                 if self.welcome {
                     self.message = "No addons loaded. Import some via CLI first:".to_string();
                 } else {
-                    let selected = self.config.addons.iter().filter(|(_, &s)| s).count();
+                    let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
                     self.message = format!("Launching uzdoom with {} addons...", selected);
                     self.run_uzdoom();
                 }
@@ -179,7 +152,6 @@ impl App {
             _ => {}
         }
 
-        // Remaining keys need tree items
         let items = self.get_tree_items();
         if items.is_empty() {
             return;
@@ -201,8 +173,7 @@ impl App {
             KeyCode::Left => {
                 if let Some(item) = items.get(self.selected_item) {
                     if let TreeItem::Folder { name, .. } = item {
-                        self.config.folders.entry(name.clone())
-                            .and_modify(|f| f.expanded = false);
+                        self.config.set_folder_expanded(name, false);
                     }
                 }
                 self.list_state.select(Some(self.selected_item));
@@ -211,8 +182,7 @@ impl App {
                 if let Some(item) = items.get(self.selected_item) {
                     if let TreeItem::Folder { name, expanded, .. } = item {
                         if !*expanded {
-                            self.config.folders.entry(name.clone())
-                                .and_modify(|f| f.expanded = true);
+                            self.config.set_folder_expanded(name, true);
                         }
                     }
                 }
@@ -222,38 +192,47 @@ impl App {
                 let item = &items[self.selected_item];
                 match item {
                     TreeItem::Folder { expanded, name, .. } => {
-                        self.config.folders.entry(name.clone())
-                            .and_modify(|f| f.expanded = !*expanded);
+                        self.config.set_folder_expanded(name, !*expanded);
                     }
-                    TreeItem::File { selected, name, .. } => {
-                        self.config.addons.insert(name.clone(), !*selected);
+                    TreeItem::File { name, .. } => {
+                        self.config.toggle_addon_by_name(name);
                     }
                     _ => {}
                 }
                 self.list_state.select(Some(self.selected_item));
             }
             KeyCode::Char('+') | KeyCode::Char('=') => {
-                for (_, folder) in self.config.folders.iter_mut() {
-                    folder.expanded = true;
+                let folders: Vec<String> = self.config.get_folder_names();
+                for folder in &folders {
+                    self.config.set_folder_expanded(folder, true);
                 }
-                self.list_state.select(Some(self.selected_item));
+                let items = self.get_tree_items();
+                if !items.is_empty() {
+                    self.list_state.select(Some(items.len() - 1));
+                }
             }
             KeyCode::Char('-') => {
-                for (_, folder) in self.config.folders.iter_mut() {
-                    folder.expanded = false;
+                let folders: Vec<String> = self.config.get_folder_names();
+                for folder in &folders {
+                    self.config.set_folder_expanded(folder, false);
                 }
-                self.list_state.select(Some(self.selected_item));
+                let items = self.get_tree_items();
+                if !items.is_empty() {
+                    self.list_state.select(Some(0));
+                }
             }
             KeyCode::Char('a') => {
-                let keys: Vec<String> = self.config.addons.keys().cloned().collect();
-                for key in keys {
-                    self.config.addons.insert(key, true);
+                for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
+                    self.config.toggle_addon_by_name(&name);
                 }
             }
             KeyCode::Char('d') => {
-                let keys: Vec<String> = self.config.addons.keys().cloned().collect();
-                for key in keys {
-                    self.config.addons.insert(key, false);
+                for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
+                    if let Some(info) = self.config.addons.get(&name) {
+                        if info.enabled {
+                            self.config.toggle_addon_by_name(&name);
+                        }
+                    }
                 }
             }
             _ => {}
@@ -261,12 +240,12 @@ impl App {
     }
 
     pub fn run_uzdoom(&mut self) {
-        let selected: Vec<String> = self
+        let selected: Vec<PathBuf> = self
             .config
             .addons
             .iter()
-            .filter(|(_, &selected)| selected)
-            .map(|(path, _)| path.clone())
+            .filter(|(_, addon)| addon.enabled)
+            .filter_map(|(name, _)| self.config.get_path_by_name(name))
             .collect();
 
         if selected.is_empty() {
@@ -289,8 +268,7 @@ impl App {
         let file_names: Vec<String> = selected
             .iter()
             .map(|p| {
-                std::path::Path::new(p)
-                    .file_name()
+                p.file_name()
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_string()
@@ -304,11 +282,11 @@ impl App {
 
         let cmd_string = if self.prime {
             format!("prime-run uzdoom {} -file {}",
-                selected.join(" "),
+                selected.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
                 file_names.join(" "))
         } else {
             format!("uzdoom {} -file {}",
-                selected.join(" "),
+                selected.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
                 file_names.join(" "))
         };
 

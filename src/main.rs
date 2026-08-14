@@ -12,7 +12,7 @@ use crate::cli::AppArgs;
 use crate::config::Config;
 use crate::log::init_log_file;
 use crate::run::{config_path, launch_uzdoom};
-use crate::scan::import_files;
+use crate::scan::import_from_files;
 use crate::ui::run_tui;
 
 fn is_tty() -> bool {
@@ -54,16 +54,26 @@ fn main() -> std::io::Result<()> {
     init_logging(args.logging);
 
     info!(
-        "Starting uzdoom-loader (prime={}, files={}, logging={})",
+        "Starting uzdoom-loader (prime={}, folders={}, files={}, logging={})",
         args.prime,
+        args.folder.len(),
         args.files.len(),
         args.logging
     );
 
     let config_file = config_path(&args);
 
-    let config = if !args.files.is_empty() {
-        let new_config = import_files(&args);
+    let config = if !args.files.is_empty() || !args.folder.is_empty() {
+        let mut new_config = Config::default();
+        if !args.folder.is_empty() {
+            new_config.add_folders(&args.folder);
+        }
+        if !args.files.is_empty() {
+            let file_config = import_from_files(&args.files);
+            for (name, addon) in file_config.addons {
+                new_config.addons.entry(name).or_insert(addon);
+            }
+        }
         new_config.save(&config_file)?;
         new_config
     } else if config_file.exists() {
@@ -75,7 +85,8 @@ fn main() -> std::io::Result<()> {
     if config.addons.is_empty() && args.prime {
         error!("No addons configured, cannot launch uzdoom");
         eprintln!("No addons configured. Import some first:");
-        eprintln!("  uzdoom-loader /path/to/addon1.pk3 /path/to/addon2.pk3");
+        eprintln!("  uzdoom-loader --folder /path/to/doom/pack");
+        eprintln!("  uzdoom-loader file1.pk3 file2.wad");
         return Ok(());
     }
 
@@ -85,7 +96,7 @@ fn main() -> std::io::Result<()> {
 
     if args.prime {
         info!("Running in prime mode");
-        launch_uzdoom(&config, true);
+        launch_uzdoom(&config, args.prime);
         return Ok(());
     }
 
@@ -95,34 +106,33 @@ fn main() -> std::io::Result<()> {
         let selected: Vec<_> = config
             .addons
             .iter()
-            .filter(|(_, &s)| s)
+            .filter(|(_, a)| a.enabled)
             .map(|(k, _)| k)
             .collect();
         eprintln!("\nSelected addons:");
-        for addon in &selected {
-            eprintln!("  [x] {}", addon);
+        for addon_name in &selected {
+            if let Some(path) = config.get_path_by_name(addon_name) {
+                eprintln!("  [x] {}", path.display());
+            }
         }
         let deselected: Vec<_> = config
             .addons
             .iter()
-            .filter(|(_, &s)| !s)
+            .filter(|(_, a)| !a.enabled)
             .map(|(k, _)| k)
             .collect();
         if !deselected.is_empty() {
             eprintln!("\nDeselected addons:");
-            for addon in &deselected {
-                eprintln!("  [ ] {}", addon);
+            for addon_name in &deselected {
+                if let Some(path) = config.get_path_by_name(addon_name) {
+                    eprintln!("  [ ] {}", path.display());
+                }
             }
-        }
-        eprintln!("\nFolders:");
-        for (name, info) in &config.folders {
-            eprintln!("  {} (expanded={})", name, info.expanded);
         }
         eprintln!("\nUse --prime to launch uzdoom");
         return Ok(());
     }
 
-    // TUI mode
     info!("Starting TUI");
     let result = run_tui(config, args.prime, &config_file);
     if let Err(e) = &result {
