@@ -64,23 +64,27 @@ fn main() -> std::io::Result<()> {
     let config_file = config_path(&args);
 
     let config = if !args.files.is_empty() || !args.folder.is_empty() {
-        let mut new_config = Config::default();
+        let mut config = if config_file.exists() {
+            Config::load(&config_file)
+        } else {
+            Config::default()
+        };
         if !args.folder.is_empty() {
-            new_config.add_folders(&args.folder);
+            config.add_folders(&args.folder);
         }
         if !args.files.is_empty() {
             let file_config = import_from_files(&args.files);
             for (name, addon) in file_config.addons {
-                new_config.addons.entry(name).or_insert(addon);
+                config.addons.entry(name).or_insert(addon);
             }
             for name in file_config.addon_order {
-                if !new_config.addon_order.contains(&name) {
-                    new_config.addon_order.push(name);
+                if !config.addon_order.contains(&name) {
+                    config.addon_order.push(name);
                 }
             }
         }
-        new_config.save(&config_file)?;
-        new_config
+        config.save(&config_file)?;
+        config
     } else if config_file.exists() {
         Config::load(&config_file)
     } else {

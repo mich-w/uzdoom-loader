@@ -325,33 +325,17 @@ impl App {
         };
 
         let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
-        for addon_path in &paths {
-            cmd.arg(addon_path);
-        }
-
-        let file_names: Vec<String> = selected
-            .iter()
-            .map(|(_, p)| {
-                p.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_string()
-            })
-            .collect();
-
         cmd.arg("-file");
-        for name in &file_names {
-            cmd.arg(name);
+        for path in &paths {
+            cmd.arg(path);
         }
 
         let cmd_string = if self.prime {
-            format!("prime-run uzdoom {} -file {}",
-                paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
-                file_names.join(" "))
+            format!("prime-run uzdoom -file {}",
+                paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "))
         } else {
-            format!("uzdoom {} -file {}",
-                paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
-                file_names.join(" "))
+            format!("uzdoom -file {}",
+                paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "))
         };
 
         info!("Executing: {}", cmd_string);
@@ -420,7 +404,7 @@ impl App {
             f.render_widget(msg, chunks[1]);
         }
 
-        let tree_block = Block::default().borders(Borders::ALL).title(" Addons ");
+        let tree_block = Block::default().borders(Borders::ALL).title(" Addons (in load order)");
 
         let list_items: Vec<ListItem> = if self.welcome && items.is_empty() {
             vec![
