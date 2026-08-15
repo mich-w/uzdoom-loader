@@ -326,6 +326,61 @@ impl Config {
         }
     }
 
+    pub fn swap_groups(&mut self, group_a: &[String], group_b: &[String]) {
+        if group_a.is_empty() || group_b.is_empty() {
+            return;
+        }
+
+        let a_set: std::collections::HashSet<&str> = group_a.iter().map(|s| s.as_str()).collect();
+        let b_set: std::collections::HashSet<&str> = group_b.iter().map(|s| s.as_str()).collect();
+
+        let range_start = self.addon_order.iter().enumerate()
+            .filter(|(_, n)| a_set.contains(n.as_str()) || b_set.contains(n.as_str()))
+            .map(|(i, _)| i)
+            .min()
+            .unwrap();
+        let range_end = self.addon_order.iter().enumerate()
+            .filter(|(_, n)| a_set.contains(n.as_str()) || b_set.contains(n.as_str()))
+            .map(|(i, _)| i)
+            .max()
+            .unwrap();
+
+        let mut a_items: Vec<String> = Vec::new();
+        let mut b_items: Vec<String> = Vec::new();
+        let mut other_items: Vec<String> = Vec::new();
+
+        for i in range_start..=range_end {
+            let name = &self.addon_order[i];
+            if a_set.contains(name.as_str()) {
+                a_items.push(name.clone());
+            } else if b_set.contains(name.as_str()) {
+                b_items.push(name.clone());
+            } else {
+                other_items.push(name.clone());
+            }
+        }
+
+        let a_first_pos = self.addon_order.iter()
+            .position(|n| a_set.contains(n.as_str()))
+            .unwrap();
+        let b_first_pos = self.addon_order.iter()
+            .position(|n| b_set.contains(n.as_str()))
+            .unwrap();
+
+        let mut new_order = Vec::new();
+        if a_first_pos < b_first_pos {
+            new_order.extend(b_items);
+            new_order.extend(other_items);
+            new_order.extend(a_items);
+        } else {
+            new_order.extend(a_items);
+            new_order.extend(other_items);
+            new_order.extend(b_items);
+        }
+
+        self.addon_order.splice(range_start..=range_end, new_order);
+    }
+
     pub fn move_folder_up(&mut self, folder_name: &str) {
         let folder_addons: Vec<String> = self.get_folder_addons(folder_name)
             .into_iter()

@@ -384,45 +384,63 @@ impl App {
     pub fn get_tree_items(&self) -> Vec<TreeItem> {
         let mut items = Vec::new();
 
-        let folder_names = self.config.get_folder_names();
+        for addon_name in &self.config.addon_order {
+            let addon = self.config.addons.get(addon_name);
+            let selected = addon.map(|a| a.enabled).unwrap_or(false);
 
-        for folder_name in &folder_names {
-            let is_expanded = self.config.get_folder_expanded(folder_name);
-            let child_files = self.config.get_folder_addons(folder_name);
-            let child_count = child_files.len();
+            let folder_path = addon
+                .map(|a| {
+                    PathBuf::from(&a.path)
+                        .parent()
+                        .map(|p| p.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "Root".to_string())
+                })
+                .unwrap_or_else(|| "Root".to_string());
 
-            items.push(TreeItem::Folder {
-                name: folder_name.clone(),
-                expanded: is_expanded,
-                child_count,
-            });
+            let folder_changed = match items.last() {
+                None => true,
+                Some(TreeItem::Separator) => true,
+                Some(TreeItem::Folder { name, .. }) => name != &folder_path,
+                Some(TreeItem::File { name, .. }) => {
+                    if let Some(prev_addon) = self.config.addons.get(name) {
+                        let prev_folder = PathBuf::from(&prev_addon.path)
+                            .parent()
+                            .map(|p| p.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "Root".to_string());
+                        prev_folder != folder_path
+                    } else {
+                        true
+                    }
+                }
+            };
 
-            if is_expanded {
-                for (name, selected) in &child_files {
+            let is_expanded = self.config.get_folder_expanded(&folder_path);
+
+            if folder_changed {
+                let items_in_folder = self.config.addon_order.iter()
+                    .filter(|n| {
+                        self.config.addons.get(*n).map(|a| {
+                            PathBuf::from(&a.path)
+                                .parent()
+                                .map(|p| p.to_string_lossy().to_string())
+                                .unwrap_or_else(|| "Root".to_string()) == folder_path
+                        }).unwrap_or(false)
+                    })
+                    .count();
+                items.push(TreeItem::Folder {
+                    name: folder_path.clone(),
+                    expanded: is_expanded,
+                    child_count: items_in_folder,
+                });
+            }
+
+            if let Some(_addon) = addon {
+                if is_expanded {
                     items.push(TreeItem::File {
-                        name: name.clone(),
-                        selected: *selected,
+                        name: addon_name.clone(),
+                        selected,
                     });
                 }
-            }
-        }
-
-        let flat_files = self.config.get_flat_addons();
-
-        if !flat_files.is_empty() {
-            if !items.is_empty() {
-                items.push(TreeItem::Separator);
-            }
-            items.push(TreeItem::Folder {
-                name: "Root".to_string(),
-                expanded: true,
-                child_count: flat_files.len(),
-            });
-            for (name, selected) in &flat_files {
-                items.push(TreeItem::File {
-                    name: name.clone(),
-                    selected: *selected,
-                });
             }
         }
 
@@ -555,16 +573,8 @@ impl App {
                 let item = &items[self.selected_item];
                 match item {
                     TreeItem::Folder { name, .. } => {
-                        let addons = self.config.get_folder_addons(name);
-                        let all_enabled = addons.iter().all(|(_, enabled)| *enabled);
-                        let target_enabled = !all_enabled;
-                        for (addon_name, _) in addons {
-                            if let Some(info) = self.config.addons.get_mut(&addon_name) {
-                                info.enabled = target_enabled;
-                            }
-                        }
-                        let expanded = self.config.get_folder_expanded(name);
-                        self.config.set_folder_expanded(name, !expanded);
+                        let is_expanded = self.config.get_folder_expanded(name);
+                        self.config.set_folder_expanded(name, !is_expanded);
                     }
                     TreeItem::File { name, .. } => {
                         self.config.toggle_addon_by_name(name);
@@ -574,7 +584,15 @@ impl App {
                 self.list_state.select(Some(self.selected_item));
             }
             KeyCode::Char('+') | KeyCode::Char('=') => {
-                let folders: Vec<String> = self.config.get_folder_names();
+                let folders: Vec<String> = self.config.addons.iter()
+                    .filter_map(|(_name, addon)| {
+                        PathBuf::from(&addon.path)
+                            .parent()
+                            .map(|p| p.to_string_lossy().to_string())
+                    })
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
                 for folder in &folders {
                     self.config.set_folder_expanded(folder, true);
                 }
@@ -584,7 +602,15 @@ impl App {
                 }
             }
             KeyCode::Char('-') => {
-                let folders: Vec<String> = self.config.get_folder_names();
+                let folders: Vec<String> = self.config.addons.iter()
+                    .filter_map(|(_name, addon)| {
+                        PathBuf::from(&addon.path)
+                            .parent()
+                            .map(|p| p.to_string_lossy().to_string())
+                    })
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
                 for folder in &folders {
                     self.config.set_folder_expanded(folder, false);
                 }
@@ -612,26 +638,87 @@ impl App {
                     return;
                 }
                 let item = &items[self.selected_item];
-                let name = match item {
+                let items_before = &items[..self.selected_item];
+                let items_after = &items[self.selected_item + 1..];
+                match item {
                     TreeItem::Folder { name, .. } => {
-                        self.config.move_folder_up(name);
-                        name.clone()
+                        let folder_path = name.clone();
+                        
+                        let fragment: Vec<String> = items_after.iter()
+                            .take_while(|i| matches!(i, TreeItem::File { .. }))
+                            .filter_map(|i| {
+                                if let TreeItem::File { name, .. } = i {
+                                    self.config.addons.get(name).map(|a| {
+                                        PathBuf::from(&a.path)
+                                            .parent()
+                                            .map(|p| p.to_string_lossy().to_string())
+                                            .unwrap_or_else(|| "Root".to_string()) == folder_path
+                                    }).unwrap_or(false).then(|| name.clone())
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        
+                        if !fragment.is_empty() {
+                            let other: Vec<String> = items_before.iter()
+                                .rev()
+                                .take_while(|i| matches!(i, TreeItem::File { .. }))
+                                .filter_map(|i| {
+                                    if let TreeItem::File { name, .. } = i {
+                                        self.config.addons.get(name.as_str()).map(|a| {
+                                            PathBuf::from(&a.path)
+                                                .parent()
+                                                .map(|p| p.to_string_lossy().to_string())
+                                                .unwrap_or_else(|| "Root".to_string()) != folder_path
+                                        }).unwrap_or(false).then(|| name.clone())
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .collect();
+                            
+                            if !other.is_empty() {
+                                let mut fragment_reversed = fragment.clone();
+                                fragment_reversed.reverse();
+                                self.config.swap_groups(&fragment_reversed, &other);
+                            }
+                        }
                     }
                     TreeItem::File { name, .. } => {
-                        self.config.move_up(name);
-                        name.clone()
+                        let name_clone = name.clone();
+                        self.config.move_up(&name_clone);
                     }
-                    TreeItem::Separator => return,
-                };
+                    TreeItem::Separator => {}
+                }
                 let new_items = self.get_tree_items();
-                if let Some(new_idx) = new_items.iter().position(|i| {
-                    match (i, &name) {
-                        (TreeItem::Folder { name: n, .. }, _) if n == &name => true,
-                        (TreeItem::File { name: n, .. }, _) if n == &name => true,
-                        _ => false,
+                match item {
+                    TreeItem::Folder { name: original_name, .. } => {
+                        let mut found_folder = None;
+                        for (idx, i) in new_items.iter().enumerate() {
+                            if let TreeItem::Folder { name, .. } = i {
+                                if name == original_name {
+                                    found_folder = Some(idx);
+                                    break;
+                                }
+                            }
+                        }
+                        if let Some(folder_idx) = found_folder {
+                            self.selected_item = folder_idx;
+                        }
                     }
-                }) {
-                    self.selected_item = new_idx;
+                    TreeItem::File { name, .. } => {
+                        let name_clone = name.clone();
+                        for (idx, i) in new_items.iter().enumerate() {
+                            if let TreeItem::File { name: n, .. } = i {
+                                if n == &name_clone {
+                                    self.selected_item = idx;
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    TreeItem::Separator => {}
                 }
             }
             KeyCode::Char('s') | KeyCode::Char('S') => {
@@ -639,26 +726,92 @@ impl App {
                     return;
                 }
                 let item = &items[self.selected_item];
-                let name = match item {
+                let _items_before = &items[..self.selected_item];
+                let items_after = &items[self.selected_item + 1..];
+                match item {
                     TreeItem::Folder { name, .. } => {
-                        self.config.move_folder_down(name);
-                        name.clone()
+                        let folder_path = name.clone();
+                        let fragment: Vec<String> = items_after.iter()
+                            .take_while(|i| matches!(i, TreeItem::File { .. }))
+                            .filter_map(|i| {
+                                if let TreeItem::File { name, .. } = i {
+                                    self.config.addons.get(name).map(|a| {
+                                        PathBuf::from(&a.path)
+                                            .parent()
+                                            .map(|p| p.to_string_lossy().to_string())
+                                            .unwrap_or_else(|| "Root".to_string()) == folder_path
+                                    }).unwrap_or(false).then(|| name.clone())
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        
+                        if !fragment.is_empty() {
+                            let has_folder_after = items_after.iter().any(|i| matches!(i, TreeItem::Folder { .. }));
+                            
+                            if has_folder_after {
+                                let skip_current: Vec<&TreeItem> = items_after.iter()
+                                    .skip_while(|i| matches!(i, TreeItem::File { .. }))
+                                    .skip_while(|i| matches!(i, TreeItem::Folder { .. }))
+                                    .collect();
+                                
+                                let other: Vec<String> = skip_current.iter()
+                                    .take_while(|i| matches!(i, TreeItem::File { .. }))
+                                    .filter_map(|i| {
+                                        if let TreeItem::File { name, .. } = i {
+                                            self.config.addons.get(name).map(|a| {
+                                                PathBuf::from(&a.path)
+                                                    .parent()
+                                                    .map(|p| p.to_string_lossy().to_string())
+                                                    .unwrap_or_else(|| "Root".to_string()) != folder_path
+                                            }).unwrap_or(false).then(|| name.clone())
+                                        } else {
+                                            None
+                                        }
+                                    })
+                                    .collect();
+                                
+                                if !other.is_empty() {
+                                    self.config.swap_groups(&fragment, &other);
+                                }
+                            }
+                        }
                     }
                     TreeItem::File { name, .. } => {
-                        self.config.move_down(name);
-                        name.clone()
+                        let name_clone = name.clone();
+                        self.config.move_down(&name_clone);
                     }
-                    TreeItem::Separator => return,
-                };
+                    TreeItem::Separator => {}
+                }
                 let new_items = self.get_tree_items();
-                if let Some(new_idx) = new_items.iter().position(|i| {
-                    match (i, &name) {
-                        (TreeItem::Folder { name: n, .. }, _) if n == &name => true,
-                        (TreeItem::File { name: n, .. }, _) if n == &name => true,
-                        _ => false,
+                match item {
+                    TreeItem::Folder { name: original_name, .. } => {
+                        let mut found_folder = None;
+                        for (idx, i) in new_items.iter().enumerate() {
+                            if let TreeItem::Folder { name, .. } = i {
+                                if name == original_name {
+                                    found_folder = Some(idx);
+                                    break;
+                                }
+                            }
+                        }
+                        if let Some(folder_idx) = found_folder {
+                            self.selected_item = folder_idx;
+                        }
                     }
-                }) {
-                    self.selected_item = new_idx;
+                    TreeItem::File { name, .. } => {
+                        let name_clone = name.clone();
+                        for (idx, i) in new_items.iter().enumerate() {
+                            if let TreeItem::File { name: n, .. } = i {
+                                if n == &name_clone {
+                                    self.selected_item = idx;
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    TreeItem::Separator => {}
                 }
             }
             KeyCode::Delete => {
@@ -679,8 +832,12 @@ impl App {
                 };
                 if !message.is_empty() {
                     self.message = message;
-                    if self.selected_item >= items.len() {
-                        self.selected_item = items.len().saturating_sub(1);
+                    let new_items = self.get_tree_items();
+                    if self.selected_item >= new_items.len() {
+                        self.selected_item = new_items.len().saturating_sub(1);
+                    }
+                    if new_items.is_empty() {
+                        self.selected_item = 0;
                     }
                     self.list_state.select(Some(self.selected_item));
                 }
