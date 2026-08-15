@@ -33,7 +33,6 @@ pub enum TreeItem {
         name: String,
         selected: bool,
     },
-    Separator,
 }
 
 pub struct App {
@@ -381,6 +380,26 @@ impl App {
         }
     }
 
+    fn track_moved_item(&mut self, original_item: &TreeItem, new_items: &[TreeItem]) {
+        match original_item {
+            TreeItem::Folder { name, .. } => {
+                if let Some(folder_idx) = new_items.iter().position(|i| matches!(i, TreeItem::Folder { name: n, .. } if n == name)) {
+                    self.selected_item = folder_idx;
+                }
+            }
+            TreeItem::File { name, .. } => {
+                for (idx, i) in new_items.iter().enumerate() {
+                    if let TreeItem::File { name: n, .. } = i {
+                        if n == name {
+                            self.selected_item = idx;
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     pub fn get_tree_items(&self) -> Vec<TreeItem> {
         let mut items = Vec::new();
 
@@ -399,7 +418,6 @@ impl App {
 
             let folder_changed = match items.last() {
                 None => true,
-                Some(TreeItem::Separator) => true,
                 Some(TreeItem::Folder { name, .. }) => name != &folder_path,
                 Some(TreeItem::File { name, .. }) => {
                     if let Some(prev_addon) = self.config.addons.get(name) {
@@ -579,7 +597,6 @@ impl App {
                     TreeItem::File { name, .. } => {
                         self.config.toggle_addon_by_name(name);
                     }
-                    _ => {}
                 }
                 self.list_state.select(Some(self.selected_item));
             }
@@ -689,44 +706,15 @@ impl App {
                         let name_clone = name.clone();
                         self.config.move_up(&name_clone);
                     }
-                    TreeItem::Separator => {}
                 }
                 let new_items = self.get_tree_items();
-                match item {
-                    TreeItem::Folder { name: original_name, .. } => {
-                        let mut found_folder = None;
-                        for (idx, i) in new_items.iter().enumerate() {
-                            if let TreeItem::Folder { name, .. } = i {
-                                if name == original_name {
-                                    found_folder = Some(idx);
-                                    break;
-                                }
-                            }
-                        }
-                        if let Some(folder_idx) = found_folder {
-                            self.selected_item = folder_idx;
-                        }
-                    }
-                    TreeItem::File { name, .. } => {
-                        let name_clone = name.clone();
-                        for (idx, i) in new_items.iter().enumerate() {
-                            if let TreeItem::File { name: n, .. } = i {
-                                if n == &name_clone {
-                                    self.selected_item = idx;
-                                    return;
-                                }
-                            }
-                        }
-                    }
-                    TreeItem::Separator => {}
-                }
+                self.track_moved_item(item, &new_items);
             }
             KeyCode::Char('s') | KeyCode::Char('S') => {
                 if items.is_empty() {
                     return;
                 }
                 let item = &items[self.selected_item];
-                let _items_before = &items[..self.selected_item];
                 let items_after = &items[self.selected_item + 1..];
                 match item {
                     TreeItem::Folder { name, .. } => {
@@ -782,37 +770,9 @@ impl App {
                         let name_clone = name.clone();
                         self.config.move_down(&name_clone);
                     }
-                    TreeItem::Separator => {}
                 }
                 let new_items = self.get_tree_items();
-                match item {
-                    TreeItem::Folder { name: original_name, .. } => {
-                        let mut found_folder = None;
-                        for (idx, i) in new_items.iter().enumerate() {
-                            if let TreeItem::Folder { name, .. } = i {
-                                if name == original_name {
-                                    found_folder = Some(idx);
-                                    break;
-                                }
-                            }
-                        }
-                        if let Some(folder_idx) = found_folder {
-                            self.selected_item = folder_idx;
-                        }
-                    }
-                    TreeItem::File { name, .. } => {
-                        let name_clone = name.clone();
-                        for (idx, i) in new_items.iter().enumerate() {
-                            if let TreeItem::File { name: n, .. } = i {
-                                if n == &name_clone {
-                                    self.selected_item = idx;
-                                    return;
-                                }
-                            }
-                        }
-                    }
-                    TreeItem::Separator => {}
-                }
+                self.track_moved_item(item, &new_items);
             }
             KeyCode::Delete => {
                 if items.is_empty() {
@@ -828,7 +788,6 @@ impl App {
                         self.config.delete_addon_by_name(name);
                         format!("Deleted {}", name)
                     }
-                    TreeItem::Separator => String::new(),
                 };
                 if !message.is_empty() {
                     self.message = message;
@@ -1070,9 +1029,6 @@ impl App {
                                 Style::default().fg(Color::DarkGray)
                             };
                             (text, style)
-                        }
-                        TreeItem::Separator => {
-                            (format!("{}───────────", prefix), Style::default().fg(Color::DarkGray))
                         }
                     };
                     ListItem::new(Span::styled(text, style))
