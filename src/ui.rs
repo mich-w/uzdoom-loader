@@ -58,7 +58,11 @@ pub struct App {
     sug_list_state: ListState,
     current_tab: Tab,
     folder_list_state: ListState,
+    folder_list_rect: Option<ratatui::layout::Rect>,
     folder_add_mode: Option<FolderAddMode>,
+    folder_menu_mode: bool,
+    folder_menu_list_state: ListState,
+    folder_menu_scrollbar_state: ScrollbarState,
     menu_mode: bool,
     menu_list_state: ListState,
     menu_scrollbar_state: ScrollbarState,
@@ -123,6 +127,61 @@ impl Tab {
 #[derive(Debug)]
 pub struct FolderAddMode {
     pub input: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum FolderMenuAction {
+    AddFolder,
+    RemoveFolder,
+    RescanFolders,
+    SwitchToAddons,
+    Quit,
+}
+
+impl App {
+    pub fn get_folder_menu_commands() -> Vec<(&'static str, &'static str, FolderMenuAction)> {
+        vec![
+            ("Add Folder", "A   ", FolderMenuAction::AddFolder),
+            ("Remove Folder", "Del ", FolderMenuAction::RemoveFolder),
+            ("Rescan Folders", "R   ", FolderMenuAction::RescanFolders),
+            ("Switch to Addons", "Tab  ", FolderMenuAction::SwitchToAddons),
+            ("Quit", "Q   ", FolderMenuAction::Quit),
+        ]
+    }
+
+    pub fn execute_folder_menu_action(&mut self, action: FolderMenuAction) {
+        self.folder_menu_mode = false;
+        match action {
+            FolderMenuAction::AddFolder => {
+                self.folder_add_mode = Some(FolderAddMode { input: String::new() });
+            }
+            FolderMenuAction::RemoveFolder => {
+                let folder_keys: Vec<String> = self.config.folders.keys().cloned().collect();
+                if !folder_keys.is_empty() && self.selected_item < folder_keys.len() {
+                    let path = folder_keys[self.selected_item].clone();
+                    self.config.delete_folder(&path);
+                    self.message = format!("Removed folder: {}", path);
+                    if self.selected_item >= self.config.folders.len() {
+                        self.selected_item = self.config.folders.len().saturating_sub(1);
+                    }
+                    self.folder_list_state.select(Some(self.selected_item));
+                }
+            }
+            FolderMenuAction::RescanFolders => {
+                self.config.rescan_configured_folders();
+                self.message = "Folders rescanned.".to_string();
+            }
+            FolderMenuAction::SwitchToAddons => {
+                self.current_tab = Tab::Addons;
+                self.selected_item = 0;
+                self.list_state.select(Some(self.selected_item));
+            }
+            FolderMenuAction::Quit => {
+                self.running = false;
+                self.message = "Exiting...".to_string();
+            }
+        }
+    }
 }
 
 struct ClearRect {
@@ -194,7 +253,11 @@ impl App {
             sug_list_state: ListState::default(),
             current_tab: Tab::Addons,
             folder_list_state: ListState::default(),
+            folder_list_rect: None,
             folder_add_mode: None,
+            folder_menu_mode: false,
+            folder_menu_list_state: ListState::default(),
+            folder_menu_scrollbar_state: ScrollbarState::default(),
             menu_mode: false,
             menu_list_state: ListState::default(),
             menu_scrollbar_state: ScrollbarState::default(),
@@ -872,6 +935,7 @@ impl App {
             ("Add Addon", "P"),
             ("Toggle Suggestions", "Tab"),
             ("Switch Tabs", "Tab / Shift+Tab"),
+            ("Folder Commands", "M (on Scan Paths tab)"),
             ("Toggle Menu", "M"),
             ("Toggle Help", "H"),
             ("Quit", "Q / Esc"),
@@ -1064,6 +1128,45 @@ impl App {
             return;
         }
 
+        if self.folder_menu_mode {
+            let count = Self::get_folder_menu_commands().len();
+            match key {
+                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
+                    self.folder_menu_mode = false;
+                    return;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    if self.folder_menu_list_state.selected().is_some() {
+                        let current = self.folder_menu_list_state.selected().unwrap();
+                        if current > 0 {
+                            self.folder_menu_list_state.select(Some(current - 1));
+                        }
+                    }
+                    return;
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if let Some(current) = self.folder_menu_list_state.selected() {
+                        if current < count - 1 {
+                            self.folder_menu_list_state.select(Some(current + 1));
+                        }
+                    }
+                    return;
+                }
+                KeyCode::Enter => {
+                    if let Some(selected) = self.folder_menu_list_state.selected() {
+                        let actions = Self::get_folder_menu_commands();
+                        if selected < actions.len() {
+                            self.execute_folder_menu_action(actions[selected].2);
+                        }
+                        return;
+                    }
+                }
+                _ => {
+                    return;
+                }
+            }
+        }
+
         if self.menu_mode {
             let count = Self::get_menu_commands().len();
             match key {
@@ -1198,7 +1301,7 @@ impl App {
         }
 
         if key == KeyCode::Tab || key == KeyCode::BackTab {
-            if self.menu_mode || self.help_mode {
+            if self.menu_mode || self.help_mode || self.folder_menu_mode {
                 return;
             }
             if key == KeyCode::Tab {
@@ -1214,6 +1317,17 @@ impl App {
         if self.current_tab == Tab::ScanPaths {
             let folder_keys: Vec<String> = self.config.folders.keys().cloned().collect();
             match key {
+                KeyCode::Char('m') => {
+                    if self.folder_add_mode.is_none() {
+                        self.folder_menu_mode = !self.folder_menu_mode;
+                        if self.folder_menu_mode {
+                            self.folder_menu_list_state.select(Some(0));
+                        } else {
+                            self.folder_menu_list_state.select(None);
+                        }
+                    }
+                    return;
+                }
                 KeyCode::Char('a') | KeyCode::Char('A') => {
                     self.folder_add_mode = Some(FolderAddMode { input: String::new() });
                     return;
@@ -2181,6 +2295,7 @@ impl App {
         let folder_block = Block::default()
             .borders(Borders::ALL)
             .title(format!(" Scan Paths ({} folders) ", folder_keys.len()));
+        self.folder_list_rect = Some(folder_block.inner(area));
         let folder_inner = folder_block.inner(area);
 
         let scrollbar_area = Rect {
@@ -2239,6 +2354,69 @@ impl App {
             scrollbar_area,
             &mut self.list_scrollbar_state,
         );
+
+        if self.folder_menu_mode {
+            let commands = Self::get_folder_menu_commands();
+            let menu_height = ((f.area().height as f64) * 0.4) as u16;
+            let menu_width: u16 = ACTION_MENU_WIDTH;
+
+            let menu_x = f.area().width.saturating_sub(menu_width) / 2;
+            let menu_y = f.area().height.saturating_sub(menu_height) / 2;
+
+            let menu_rect = ratatui::layout::Rect {
+                x: menu_x,
+                y: menu_y,
+                width: menu_width.min(f.area().width.saturating_sub(menu_x)),
+                height: menu_height.min(f.area().height.saturating_sub(menu_y)),
+            };
+
+            let clear = ClearRect::new(menu_rect);
+            f.render_widget(clear, menu_rect);
+
+            let menu_block = Block::default()
+                .borders(Borders::ALL)
+                .title(" Folder Commands - [M] to close ");
+            let menu_inner = menu_block.inner(menu_rect);
+
+            let scrollbar_area = Rect {
+                x: menu_inner.right(),
+                y: menu_inner.y,
+                width: 1,
+                height: menu_inner.height,
+            };
+
+            self.folder_menu_list_state.select(Some(self.folder_menu_list_state.selected().unwrap_or(0).min(commands.len().saturating_sub(1))));
+
+            self.folder_menu_scrollbar_state = ScrollbarState::new(commands.len()).position(self.folder_menu_list_state.selected().unwrap_or(0));
+
+            let visible_items = menu_inner.height as usize;
+            let mut menu_list_items: Vec<ListItem> = commands
+                .iter()
+                .enumerate()
+                .map(|(idx, (cmd, shortcut, _))| {
+                    let text = format!("{:<25} {}", cmd, shortcut);
+                    if idx == self.folder_menu_list_state.selected().unwrap_or(0) {
+                        ListItem::new(Line::from(text)).style(Style::default().add_modifier(Modifier::REVERSED))
+                    } else {
+                        ListItem::new(Line::from(text))
+                    }
+                })
+                .collect();
+
+            while menu_list_items.len() < visible_items {
+                menu_list_items.push(ListItem::new(Line::from("")));
+            }
+
+            f.render_widget(menu_block, menu_rect);
+            f.render_stateful_widget(List::new(menu_list_items), menu_inner, &mut self.folder_menu_list_state);
+            f.render_stateful_widget(
+                Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                    .begin_symbol(Some("↑"))
+                    .end_symbol(Some("↓")),
+                scrollbar_area,
+                &mut self.folder_menu_scrollbar_state,
+            );
+        }
 
         if let Some(folder_add) = self.folder_add_mode.as_ref() {
             let input_height = 1;
@@ -2304,7 +2482,7 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
                     continue;
                 }
 
-                if key.code == KeyCode::Esc && app.message.is_empty() && !app.is_add_mode() && !app.missing_report_mode {
+                if key.code == KeyCode::Esc && app.message.is_empty() && !app.is_add_mode() && !app.missing_report_mode && !app.folder_menu_mode {
                     app.cleanup_scan();
                     break;
                 }
@@ -2357,6 +2535,47 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
                                     }
                                 }
                             }
+                        } else if app.folder_menu_mode {
+                            let commands = App::get_folder_menu_commands();
+                            let count = commands.len();
+                            if mouse.kind == MouseEventKind::ScrollDown {
+                                if let Some(current) = app.folder_menu_list_state.selected() {
+                                    if current < count - 1 {
+                                        app.folder_menu_list_state.select(Some(current + 1));
+                                    }
+                                }
+                            } else if mouse.kind == MouseEventKind::ScrollUp {
+                                if let Some(current) = app.folder_menu_list_state.selected() {
+                                    if current > 0 {
+                                        app.folder_menu_list_state.select(Some(current - 1));
+                                    }
+                                }
+                            }
+                        } else if app.current_tab == Tab::ScanPaths {
+                            if let Some(folder_rect) = app.folder_list_rect {
+                                let mouse_row = mouse.row as usize;
+                                if mouse_row >= folder_rect.top() as usize && mouse_row <= folder_rect.bottom() as usize {
+                                    let folder_keys: Vec<String> = app.config.folders.keys().cloned().collect();
+                                    let visible_items = folder_rect.height as usize;
+                                    if mouse.kind == MouseEventKind::ScrollDown {
+                                        if app.selected_item < folder_keys.len().saturating_sub(1) {
+                                            app.selected_item += 1;
+                                        }
+                                        if app.selected_item >= app.scroll_offset + visible_items {
+                                            app.scroll_offset += 1;
+                                        }
+                                        app.folder_list_state.select(Some(app.selected_item));
+                                    } else if mouse.kind == MouseEventKind::ScrollUp {
+                                        if app.selected_item > 0 {
+                                            app.selected_item -= 1;
+                                        }
+                                        if app.selected_item < app.scroll_offset {
+                                            app.scroll_offset -= 1;
+                                        }
+                                        app.folder_list_state.select(Some(app.selected_item));
+                                    }
+                                }
+                            }
                         } else {
                             let mouse_row = mouse.row as usize;
                             if mouse_row >= list_rect.top() as usize && mouse_row <= list_rect.bottom() as usize {
@@ -2382,7 +2601,21 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
                         }
                     }
                     MouseEventKind::Down(_) => {
-                        app.handle_mouse(mouse, list_rect, app.scroll_offset);
+                        if app.current_tab == Tab::ScanPaths {
+                            if let Some(folder_rect) = app.folder_list_rect {
+                                let mouse_row = mouse.row as usize;
+                                if mouse_row >= folder_rect.top() as usize && mouse_row <= folder_rect.bottom() as usize {
+                                    let relative_row = mouse_row.saturating_sub(folder_rect.top() as usize);
+                                    let actual_item = relative_row + app.scroll_offset;
+                                    let folder_keys: Vec<String> = app.config.folders.keys().cloned().collect();
+                                    let actual_item = if actual_item >= folder_keys.len() { folder_keys.len().saturating_sub(1) } else { actual_item };
+                                    app.selected_item = actual_item;
+                                    app.folder_list_state.select(Some(actual_item));
+                                }
+                            }
+                        } else {
+                            app.handle_mouse(mouse, list_rect, app.scroll_offset);
+                        }
                     }
                     _ => {}
                 }
