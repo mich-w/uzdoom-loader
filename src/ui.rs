@@ -350,15 +350,15 @@ impl App {
 
     fn scroll_report_down(&mut self) {
         let total_lines = self.missing_report_text.lines().count();
-        let max_offset = total_lines.saturating_sub(REPORT_VISIBLE_ITEMS);
+        let max_offset = total_lines;
         if self.missing_report_scroll_offset < max_offset {
-            self.missing_report_scroll_offset += 1;
+            self.missing_report_scroll_offset += 2;
         }
     }
 
     fn scroll_report_up(&mut self) {
         if self.missing_report_scroll_offset > 0 {
-            self.missing_report_scroll_offset -= 1;
+            self.missing_report_scroll_offset -= 2;
         }
     }
 
@@ -2148,28 +2148,30 @@ impl App {
                 .style(Style::reset());
             let report_inner = report_block.inner(report_rect);
 
-            let text_area_height = report_inner.height.saturating_sub(4);
+            let text_area_height = report_inner.height.saturating_sub(3);
             let text_area = Rect {
-                x: report_inner.x,
-                y: report_inner.y,
-                width: report_inner.width,
+                x: report_inner.x.saturating_add(1),
+                y: report_inner.y.saturating_add(1),
+                width: report_inner.width.saturating_sub(2),
                 height: text_area_height,
             };
 
             let separator_y = text_area.bottom();
-            let options_block = Block::default()
-                .borders(Borders::TOP)
-                .title(" Actions ")
-                .style(Style::reset());
-            let options_inner = options_block.inner(Rect {
-                x: report_inner.x,
-                y: separator_y + 1,
-                width: report_inner.width,
-                height: 2,
-            });
+            let separator_line_y = separator_y;
+            let options_area = Rect {
+                x: report_inner.x.saturating_add(1),
+                y: separator_y.saturating_add(1),
+                width: report_inner.width.saturating_sub(2),
+                height: 1,
+            };
+
+            let separator_line = Line::from(Span::styled(
+                std::iter::repeat('─').take(options_area.width as usize).collect::<String>(),
+                Style::default(),
+            ));
 
             let report_scrollbar_area = Rect {
-                x: text_area.right(),
+                x: text_area.x.saturating_add(text_area.width).saturating_sub(1),
                 y: text_area.y,
                 width: 1,
                 height: text_area.height,
@@ -2196,6 +2198,12 @@ impl App {
 
             f.render_widget(report_block, report_rect);
             f.render_widget(paragraph, text_area);
+            f.render_widget(Paragraph::new(separator_line), Rect {
+                x: options_area.x,
+                y: separator_line_y,
+                width: options_area.width,
+                height: 1,
+            });
             f.render_stateful_widget(
                 Scrollbar::new(ScrollbarOrientation::VerticalRight)
                     .begin_symbol(Some("↑"))
@@ -2203,13 +2211,7 @@ impl App {
                 report_scrollbar_area,
                 &mut self.missing_report_scrollbar_state,
             );
-            f.render_widget(options_block, Rect {
-                x: report_inner.x,
-                y: separator_y + 1,
-                width: report_inner.width,
-                height: 2,
-            });
-            f.render_widget(Paragraph::new(option_line), options_inner);
+            f.render_widget(Paragraph::new(option_line), options_area);
         }
 
         if is_add_mode {

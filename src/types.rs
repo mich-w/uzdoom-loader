@@ -5,7 +5,7 @@ pub const REPORT_VISIBLE_ITEMS: usize = 15;
 
 /// Report window dimensions (as percentages of terminal size)
 pub const REPORT_WIDTH_PERCENT: f64 = 0.8;
-pub const REPORT_HEIGHT_PERCENT: f64 = 0.7;
+pub const REPORT_HEIGHT_PERCENT: f64 = 0.5;
 
 /// Menu dimensions
 pub const ACTION_MENU_WIDTH: u16 = 70;
