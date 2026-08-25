@@ -5,10 +5,10 @@ use crossterm::{
 };
 use ratatui::{
     backend::CrosstermBackend,
-    layout::{Constraint, Layout},
+    layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
+    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Widget},
     Frame, Terminal,
 };
 use std::{
@@ -51,6 +51,9 @@ pub struct App {
     scroll_offset: usize,
     add_mode: Option<AddMode>,
     sug_list_state: ListState,
+    menu_mode: bool,
+    menu_list_state: ListState,
+    menu_scrollbar_state: ScrollbarState,
 }
 
 #[derive(Debug)]
@@ -66,6 +69,47 @@ pub struct AddMode {
 pub struct AddSuggestion {
     pub path: String,
     pub is_folder: bool,
+}
+
+struct ClearRect {
+    area: Rect,
+    style: Style,
+}
+
+impl ClearRect {
+    fn new(area: Rect, style: Style) -> Self {
+        ClearRect { area, style }
+    }
+}
+
+impl Widget for ClearRect {
+    fn render(self, area: Rect, buf: &mut ratatui::buffer::Buffer) {
+        let area = area.intersection(self.area);
+        if area.is_empty() {
+            return;
+        }
+        for y in area.top()..area.bottom() {
+            buf.set_string(area.x, y, " ".repeat(area.width as usize), self.style);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum MenuAction {
+    ToggleSelection,
+    ExpandFolder,
+    CollapseFolder,
+    ExpandAll,
+    CollapseAll,
+    MoveUp,
+    MoveDown,
+    SelectAll,
+    DeselectAll,
+    Delete,
+    LaunchUzdoom,
+    AddAddon,
+    ToggleSuggestions,
+    Quit,
 }
 
 impl App {
@@ -91,6 +135,9 @@ impl App {
             scroll_offset: 0,
             add_mode: None,
             sug_list_state: ListState::default(),
+            menu_mode: false,
+            menu_list_state: ListState::default(),
+            menu_scrollbar_state: ScrollbarState::default(),
         }
     }
 
@@ -363,6 +410,268 @@ impl App {
         self.add_mode = None;
     }
 
+    pub fn toggle_menu(&mut self) {
+        self.menu_mode = !self.menu_mode;
+        if self.menu_mode {
+            let _commands = Self::get_menu_commands();
+            self.menu_list_state.select(Some(0));
+        } else {
+            self.menu_list_state.select(None);
+        }
+    }
+
+    pub fn execute_menu_action(&mut self, action: MenuAction) {
+        self.toggle_menu();
+        match action {
+            MenuAction::ToggleSelection => {
+                let items = self.get_tree_items();
+                if !items.is_empty() && self.selected_item < items.len() {
+                    let item = &items[self.selected_item];
+                    match item {
+                        TreeItem::Folder { name, .. } => {
+                            let is_expanded = self.config.get_folder_expanded(name);
+                            self.config.set_folder_expanded(name, !is_expanded);
+                        }
+                        TreeItem::File { name, .. } => {
+                            self.config.toggle_addon_by_name(name);
+                        }
+                    }
+                }
+            }
+            MenuAction::ExpandFolder => {
+                let items = self.get_tree_items();
+                if !items.is_empty() && self.selected_item < items.len() {
+                    if let Some(TreeItem::Folder { name, .. }) = items.get(self.selected_item) {
+                        self.config.set_folder_expanded(name, true);
+                    }
+                }
+            }
+            MenuAction::CollapseFolder => {
+                let items = self.get_tree_items();
+                if !items.is_empty() && self.selected_item < items.len() {
+                    if let Some(TreeItem::Folder { name, .. }) = items.get(self.selected_item) {
+                        self.config.set_folder_expanded(name, false);
+                    }
+                }
+            }
+            MenuAction::ExpandAll => {
+                let folders: Vec<String> = self.config.addons.iter()
+                    .filter_map(|(_name, addon)| {
+                        PathBuf::from(&addon.path)
+                            .parent()
+                            .map(|p| p.to_string_lossy().to_string())
+                    })
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+                for folder in &folders {
+                    self.config.set_folder_expanded(folder, true);
+                }
+            }
+            MenuAction::CollapseAll => {
+                let folders: Vec<String> = self.config.addons.iter()
+                    .filter_map(|(_name, addon)| {
+                        PathBuf::from(&addon.path)
+                            .parent()
+                            .map(|p| p.to_string_lossy().to_string())
+                    })
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+                for folder in &folders {
+                    self.config.set_folder_expanded(folder, false);
+                }
+            }
+            MenuAction::MoveUp => {
+                let items = self.get_tree_items();
+                if !items.is_empty() && self.selected_item < items.len() {
+                    let item = &items[self.selected_item];
+                    match item {
+                        TreeItem::Folder { name, .. } => {
+                            let folder_path = name.clone();
+                            let fragment: Vec<String> = items.iter()
+                                .skip(self.selected_item + 1)
+                                .take_while(|i| matches!(i, TreeItem::File { .. }))
+                                .filter_map(|i| {
+                                    if let TreeItem::File { name, .. } = i {
+                                        self.config.addons.get(name).map(|a| {
+                                            PathBuf::from(&a.path)
+                                                .parent()
+                                                .map(|p| p.to_string_lossy().to_string())
+                                                .unwrap_or_else(|| "Root".to_string()) == folder_path
+                                        }).unwrap_or(false).then(|| name.clone())
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .collect();
+                            if !fragment.is_empty() {
+                                let items_before = &items[..self.selected_item];
+                                let other: Vec<String> = items_before.iter()
+                                    .rev()
+                                    .take_while(|i| matches!(i, TreeItem::File { .. }))
+                                    .filter_map(|i| {
+                                        if let TreeItem::File { name, .. } = i {
+                                            self.config.addons.get(name.as_str()).map(|a| {
+                                                PathBuf::from(&a.path)
+                                                    .parent()
+                                                    .map(|p| p.to_string_lossy().to_string())
+                                                    .unwrap_or_else(|| "Root".to_string()) != folder_path
+                                            }).unwrap_or(false).then(|| name.clone())
+                                        } else {
+                                            None
+                                        }
+                                    })
+                                    .collect();
+                                if !other.is_empty() {
+                                    let mut fragment_reversed = fragment.clone();
+                                    fragment_reversed.reverse();
+                                    self.config.swap_groups(&fragment_reversed, &other);
+                                }
+                            }
+                        }
+                        TreeItem::File { name, .. } => {
+                            let name_clone = name.clone();
+                            self.config.move_up(&name_clone);
+                        }
+                    }
+                }
+            }
+            MenuAction::MoveDown => {
+                let items = self.get_tree_items();
+                if !items.is_empty() && self.selected_item < items.len() {
+                    let item = &items[self.selected_item];
+                    match item {
+                        TreeItem::Folder { name, .. } => {
+                            let folder_path = name.clone();
+                            let fragment: Vec<String> = items.iter()
+                                .skip(self.selected_item + 1)
+                                .take_while(|i| matches!(i, TreeItem::File { .. }))
+                                .filter_map(|i| {
+                                    if let TreeItem::File { name, .. } = i {
+                                        self.config.addons.get(name).map(|a| {
+                                            PathBuf::from(&a.path)
+                                                .parent()
+                                                .map(|p| p.to_string_lossy().to_string())
+                                                .unwrap_or_else(|| "Root".to_string()) == folder_path
+                                        }).unwrap_or(false).then(|| name.clone())
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .collect();
+                            if !fragment.is_empty() {
+                                let items_after = &items[self.selected_item + 1..];
+                                let has_folder_after = items_after.iter().any(|i| matches!(i, TreeItem::Folder { .. }));
+                                if has_folder_after {
+                                    let skip_current: Vec<&TreeItem> = items_after.iter()
+                                        .skip_while(|i| matches!(i, TreeItem::File { .. }))
+                                        .skip_while(|i| matches!(i, TreeItem::Folder { .. }))
+                                        .collect();
+                                    let other: Vec<String> = skip_current.iter()
+                                        .take_while(|i| matches!(i, TreeItem::File { .. }))
+                                        .filter_map(|i| {
+                                            if let TreeItem::File { name, .. } = i {
+                                                self.config.addons.get(name).map(|a| {
+                                                    PathBuf::from(&a.path)
+                                                        .parent()
+                                                        .map(|p| p.to_string_lossy().to_string())
+                                                        .unwrap_or_else(|| "Root".to_string()) != folder_path
+                                                }).unwrap_or(false).then(|| name.clone())
+                                            } else {
+                                                None
+                                            }
+                                        })
+                                        .collect();
+                                    if !other.is_empty() {
+                                        self.config.swap_groups(&fragment, &other);
+                                    }
+                                }
+                            }
+                        }
+                        TreeItem::File { name, .. } => {
+                            let name_clone = name.clone();
+                            self.config.move_down(&name_clone);
+                        }
+                    }
+                }
+            }
+            MenuAction::SelectAll => {
+                for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
+                    self.config.toggle_addon_by_name(&name);
+                }
+            }
+            MenuAction::DeselectAll => {
+                for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
+                    if let Some(info) = self.config.addons.get(&name) {
+                        if info.enabled {
+                            self.config.toggle_addon_by_name(&name);
+                        }
+                    }
+                }
+            }
+            MenuAction::Delete => {
+                let items = self.get_tree_items();
+                if !items.is_empty() && self.selected_item < items.len() {
+                    let item = &items[self.selected_item];
+                    let message = match item {
+                        TreeItem::Folder { name, .. } => {
+                            self.config.delete_folder(name);
+                            format!("Deleted folder {}", name)
+                        }
+                        TreeItem::File { name, .. } => {
+                            self.config.delete_addon_by_name(name);
+                            format!("Deleted {}", name)
+                        }
+                    };
+                    if !message.is_empty() {
+                        self.message = message;
+                    }
+                }
+            }
+            MenuAction::LaunchUzdoom => {
+                if self.welcome {
+                    self.message = "No addons loaded. Import some via CLI first:".to_string();
+                } else {
+                    let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
+                    self.message = format!("Launching uzdoom with {} addons...", selected);
+                    self.run_uzdoom();
+                }
+            }
+            MenuAction::AddAddon => {
+                if !self.welcome {
+                    self.enter_add_mode();
+                }
+            }
+            MenuAction::ToggleSuggestions => {
+                self.toggle_suggestions();
+            }
+            MenuAction::Quit => {
+                self.running = false;
+                self.message = "Exiting...".to_string();
+            }
+        }
+    }
+
+    pub fn get_menu_commands() -> Vec<(&'static str, &'static str, MenuAction)> {
+        vec![
+            ("Toggle Selection", "Space", MenuAction::ToggleSelection),
+            ("Expand Folder", "Enter", MenuAction::ExpandFolder),
+            ("Collapse Folder", "Left", MenuAction::CollapseFolder),
+            ("Expand All", "+/= ", MenuAction::ExpandAll),
+            ("Collapse All", "-   ", MenuAction::CollapseAll),
+            ("Move Up", "W   ", MenuAction::MoveUp),
+            ("Move Down", "S   ", MenuAction::MoveDown),
+            ("Select All", "A   ", MenuAction::SelectAll),
+            ("Deselect All", "D   ", MenuAction::DeselectAll),
+            ("Delete", "Del ", MenuAction::Delete),
+            ("Launch Uzdoom", "R   ", MenuAction::LaunchUzdoom),
+            ("Add Addon", "P   ", MenuAction::AddAddon),
+            ("Toggle Suggestions", "Tab ", MenuAction::ToggleSuggestions),
+            ("Quit", "Q   ", MenuAction::Quit),
+        ]
+    }
+
     fn sync_selection(&mut self, items: &[TreeItem]) {
         if items.is_empty() {
             self.selected_item = 0;
@@ -509,6 +818,45 @@ impl App {
             return;
         }
 
+        if self.menu_mode {
+            let count = Self::get_menu_commands().len();
+            match key {
+                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
+                    self.toggle_menu();
+                    return;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    if self.menu_list_state.selected().is_some() {
+                        let current = self.menu_list_state.selected().unwrap();
+                        if current > 0 {
+                            self.menu_list_state.select(Some(current - 1));
+                        }
+                    }
+                    return;
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if let Some(current) = self.menu_list_state.selected() {
+                        if current < count - 1 {
+                            self.menu_list_state.select(Some(current + 1));
+                        }
+                    }
+                    return;
+                }
+                KeyCode::Enter => {
+                    if let Some(selected) = self.menu_list_state.selected() {
+                        let actions = Self::get_menu_commands();
+                        if selected < actions.len() {
+                            self.execute_menu_action(actions[selected].2);
+                        }
+                        return;
+                    }
+                }
+                _ => {
+                    return;
+                }
+            }
+        }
+
         match key {
             KeyCode::Char('q') => {
                 self.running = false;
@@ -538,6 +886,10 @@ impl App {
                 if !self.welcome {
                     self.enter_add_mode();
                 }
+                return;
+            }
+            KeyCode::Char('m') => {
+                self.toggle_menu();
                 return;
             }
             _ => {}
@@ -946,6 +1298,8 @@ impl App {
         if is_add_mode {
             let sug_state = if self.config.settings.show_suggestions { "ON" } else { "OFF" };
             header_spans.push(Span::styled(format!(" [ADD MODE] [Sug:{}] ", sug_state), Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD)));
+        } else if self.menu_mode {
+            header_spans.push(Span::styled(" [MENU] ", Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD)));
         } else {
             header_spans.push(Span::styled(" [P]ath ", Style::default().fg(Color::Yellow)));
         }
@@ -1039,6 +1393,69 @@ impl App {
         if !is_add_mode {
             let list = List::new(list_items).block(tree_block);
             f.render_stateful_widget(list, chunks[2], &mut self.list_state);
+        }
+
+        if self.menu_mode && !is_add_mode {
+            let commands = Self::get_menu_commands();
+            let menu_height = ((f.area().height as f64) * 0.5) as u16;
+            let menu_width: u16 = 70;
+
+            let menu_x = f.area().width.saturating_sub(menu_width) / 2;
+            let menu_y = f.area().height.saturating_sub(menu_height) / 2;
+
+            let menu_rect = ratatui::layout::Rect {
+                x: menu_x,
+                y: menu_y,
+                width: menu_width.min(f.area().width.saturating_sub(menu_x)),
+                height: menu_height.min(f.area().height.saturating_sub(menu_y)),
+            };
+
+            let clear = ClearRect::new(menu_rect, Style::default().fg(Color::White));
+            f.render_widget(clear, menu_rect);
+
+            let menu_block = Block::default()
+                .borders(Borders::ALL)
+                .title(" Commands - [M] to close ");
+            let menu_inner = menu_block.inner(menu_rect);
+
+            let scrollbar_area = Rect {
+                x: menu_inner.right(),
+                y: menu_inner.y,
+                width: 1,
+                height: menu_inner.height,
+            };
+
+            self.menu_list_state.select(Some(self.menu_list_state.selected().unwrap_or(0).min(commands.len().saturating_sub(1))));
+
+            self.menu_scrollbar_state = ScrollbarState::new(commands.len()).position(self.menu_list_state.selected().unwrap_or(0));
+
+            let visible_items = menu_inner.height as usize;
+            let mut menu_list_items: Vec<ListItem> = commands
+                .iter()
+                .enumerate()
+                .map(|(idx, (cmd, shortcut, _))| {
+                    let text = format!("{:<25} {}", cmd, shortcut);
+                    if idx == self.menu_list_state.selected().unwrap_or(0) {
+                        ListItem::new(Line::from(text)).style(Style::default().add_modifier(Modifier::REVERSED))
+                    } else {
+                        ListItem::new(Line::from(text))
+                    }
+                })
+                .collect();
+
+            while menu_list_items.len() < visible_items {
+                menu_list_items.push(ListItem::new(Line::from("")));
+            }
+
+            f.render_widget(menu_block, menu_rect);
+            f.render_stateful_widget(List::new(menu_list_items), menu_inner, &mut self.menu_list_state);
+            f.render_stateful_widget(
+                Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                    .begin_symbol(Some("↑"))
+                    .end_symbol(Some("↓")),
+                scrollbar_area,
+                &mut self.menu_scrollbar_state,
+            );
         }
 
         if is_add_mode {

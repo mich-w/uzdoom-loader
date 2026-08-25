@@ -44,6 +44,12 @@ Folder { name, expanded, child_count }   // folder header in the tree
 File { name, selected }                  // individual addon (checkbox)
 ```
 
+### `App` (ui.rs) - Additional State
+```
+menu_mode: bool                          // help menu popup open/closed
+menu_list_state: ListState               // cursor position in help menu
+```
+
 ## Key Code Patterns
 
 ### Folder group swap (W/S keys)
@@ -77,6 +83,7 @@ Iterates `addon_order`. Tracks the current folder (derived from addon path paren
 | `w` / `W` | Move item up (folder: swap addon group up) |
 | `s` / `S` | Move item down (folder: swap addon group down) |
 | `Delete` | Delete addon or folder |
+| `m` | Toggle help menu popup |
 | Mouse scroll | Navigate |
 | Mouse click | Select item |
 | Double-click | Toggle addon/folder |
