@@ -54,6 +54,7 @@ pub struct App {
     menu_mode: bool,
     menu_list_state: ListState,
     menu_scrollbar_state: ScrollbarState,
+    list_scrollbar_state: ScrollbarState,
 }
 
 #[derive(Debug)]
@@ -138,6 +139,7 @@ impl App {
             menu_mode: false,
             menu_list_state: ListState::default(),
             menu_scrollbar_state: ScrollbarState::default(),
+            list_scrollbar_state: ScrollbarState::default(),
         }
     }
 
@@ -1391,8 +1393,25 @@ impl App {
         };
 
         if !is_add_mode {
+            let list_area = tree_block.inner(chunks[2]);
+            let list_scrollbar_area = Rect {
+                x: list_area.right(),
+                y: list_area.y,
+                width: 1,
+                height: list_area.height,
+            };
+
+            self.list_scrollbar_state = ScrollbarState::new(items.len()).position(self.selected_item);
+
             let list = List::new(list_items).block(tree_block);
-            f.render_stateful_widget(list, chunks[2], &mut self.list_state);
+            f.render_stateful_widget(list, list_area, &mut self.list_state);
+            f.render_stateful_widget(
+                Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                    .begin_symbol(Some("↑"))
+                    .end_symbol(Some("↓")),
+                list_scrollbar_area,
+                &mut self.list_scrollbar_state,
+            );
         }
 
         if self.menu_mode && !is_add_mode {
@@ -1572,25 +1591,43 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
             Event::Mouse(mouse) => {
                 match mouse.kind {
                     MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
-                        let mouse_row = mouse.row as usize;
-                        if mouse_row >= list_rect.top() as usize && mouse_row <= list_rect.bottom() as usize {
-                            let visible_items = list_rect.height as usize;
+                        if app.menu_mode {
+                            let commands = App::get_menu_commands();
+                            let count = commands.len();
                             if mouse.kind == MouseEventKind::ScrollDown {
-                                if app.selected_item < app.get_tree_items().len() - 1 {
-                                    app.selected_item += 1;
+                                if let Some(current) = app.menu_list_state.selected() {
+                                    if current < count - 1 {
+                                        app.menu_list_state.select(Some(current + 1));
+                                    }
                                 }
-                                if app.selected_item >= app.scroll_offset + visible_items {
-                                    app.scroll_offset += 1;
-                                }
-                                app.list_state.select(Some(app.selected_item));
                             } else if mouse.kind == MouseEventKind::ScrollUp {
-                                if app.selected_item > 0 {
-                                    app.selected_item -= 1;
+                                if let Some(current) = app.menu_list_state.selected() {
+                                    if current > 0 {
+                                        app.menu_list_state.select(Some(current - 1));
+                                    }
                                 }
-                                if app.selected_item < app.scroll_offset {
-                                    app.scroll_offset -= 1;
+                            }
+                        } else {
+                            let mouse_row = mouse.row as usize;
+                            if mouse_row >= list_rect.top() as usize && mouse_row <= list_rect.bottom() as usize {
+                                let visible_items = list_rect.height as usize;
+                                if mouse.kind == MouseEventKind::ScrollDown {
+                                    if app.selected_item < app.get_tree_items().len() - 1 {
+                                        app.selected_item += 1;
+                                    }
+                                    if app.selected_item >= app.scroll_offset + visible_items {
+                                        app.scroll_offset += 1;
+                                    }
+                                    app.list_state.select(Some(app.selected_item));
+                                } else if mouse.kind == MouseEventKind::ScrollUp {
+                                    if app.selected_item > 0 {
+                                        app.selected_item -= 1;
+                                    }
+                                    if app.selected_item < app.scroll_offset {
+                                        app.scroll_offset -= 1;
+                                    }
+                                    app.list_state.select(Some(app.selected_item));
                                 }
-                                app.list_state.select(Some(app.selected_item));
                             }
                         }
                     }
