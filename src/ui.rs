@@ -18,6 +18,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::types::{ACTION_MENU_WIDTH, FD_OUTPUT_LINES_MAX, HELP_MENU_WIDTH, REPORT_HEIGHT_PERCENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT, TUI_POLL_INTERVAL_MS};
+
 use tracing::info;
 
 use crate::config::Config;
@@ -162,6 +164,43 @@ impl App {
         }
     }
 
+    fn set_report_text(&mut self, text: String, autoscroll: bool) {
+        self.missing_report_text = text;
+        if autoscroll {
+            let total_lines = self.missing_report_text.lines().count();
+            self.missing_report_scroll_offset = total_lines.saturating_sub(REPORT_VISIBLE_ITEMS);
+        } else {
+            self.missing_report_scroll_offset = 0;
+        }
+    }
+
+    fn rescan_missing_in_report(&mut self) {
+        let mut text = String::new();
+        text.push_str("--- Starting rescan ---\n");
+        let result = self.config.rescan_missing_with_fd();
+        text.push_str(&result);
+        text.push_str("\n--- End of rescan ---\n");
+        self.set_report_text(text, true);
+    }
+
+    fn clear_missing_in_report(&mut self) {
+        let count = self.config.missing_addons.len();
+        self.config.clear_missing_addons();
+        let mut text = String::new();
+        text.push_str(&format!("Removed {} missing addons from config.\n", count));
+        text.push_str("Reload the view to see changes.\n");
+        self.set_report_text(text, false);
+        self.missing_report_mode = false;
+    }
+
+    fn scroll_report_down(&mut self) {
+        let total_lines = self.missing_report_text.lines().count();
+        let max_offset = total_lines.saturating_sub(REPORT_VISIBLE_ITEMS);
+        if self.missing_report_scroll_offset < max_offset {
+            self.missing_report_scroll_offset += 1;
+        }
+    }
+
     pub fn enter_add_mode(&mut self) {
         self.add_mode = Some(AddMode {
             input: String::new(),
@@ -265,7 +304,7 @@ impl App {
         if let Ok(output) = fd_cmd {
             if output.status.success() {
                 let stdout = String::from_utf8_lossy(&output.stdout);
-                for line in stdout.lines().take(50) {
+                for line in stdout.lines().take(FD_OUTPUT_LINES_MAX) {
                     let line = line.trim_end_matches('/').trim_end_matches(std::path::MAIN_SEPARATOR);
                     if line.is_empty() {
                         continue;
@@ -955,25 +994,11 @@ impl App {
                     return;
                 }
                 KeyCode::Char('c') => {
-                    let count = self.config.missing_addons.len();
-                    self.config.clear_missing_addons();
-                    self.missing_report_text.clear();
-                    self.missing_report_scroll_offset = 0;
-                    self.missing_report_text.push_str(&format!("Removed {} missing addons from config.\n", count));
-                    self.missing_report_text.push_str("Reload the view to see changes.\n");
-                    self.missing_report_mode = false;
+                    self.clear_missing_in_report();
                     return;
                 }
                 KeyCode::Char('r') => {
-                    self.missing_report_text.clear();
-                    self.missing_report_scroll_offset = 0;
-                    self.missing_report_text.push_str("--- Starting rescan ---\n");
-                    let result = self.config.rescan_missing_with_fd();
-                    self.missing_report_text.push_str(&result);
-                    self.missing_report_text.push_str("\n--- End of rescan ---\n");
-                    let total_lines = self.missing_report_text.lines().count();
-                    let visible_items = 15;
-                    self.missing_report_scroll_offset = total_lines.saturating_sub(visible_items);
+                    self.rescan_missing_in_report();
                     return;
                 }
                 KeyCode::Left | KeyCode::Char('h') => {
@@ -996,23 +1021,9 @@ impl App {
                 }
                 KeyCode::Enter => {
                     if selected_option == 0 {
-                        self.missing_report_text.clear();
-                        self.missing_report_scroll_offset = 0;
-                        self.missing_report_text.push_str("--- Starting rescan ---\n");
-                        let result = self.config.rescan_missing_with_fd();
-                        self.missing_report_text.push_str(&result);
-                        self.missing_report_text.push_str("\n--- End of rescan ---\n");
-                        let total_lines = self.missing_report_text.lines().count();
-                        let visible_items = 15;
-                        self.missing_report_scroll_offset = total_lines.saturating_sub(visible_items);
+                        self.rescan_missing_in_report();
                     } else if selected_option == 1 {
-                        let count = self.config.missing_addons.len();
-                        self.config.clear_missing_addons();
-                        self.missing_report_text.clear();
-                        self.missing_report_scroll_offset = 0;
-                        self.missing_report_text.push_str(&format!("Removed {} missing addons from config.\n", count));
-                        self.missing_report_text.push_str("Reload the view to see changes.\n");
-                        self.missing_report_mode = false;
+                        self.clear_missing_in_report();
                     } else {
                         self.missing_report_mode = false;
                     }
@@ -1025,12 +1036,7 @@ impl App {
                     return;
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
-                    let total_lines = self.missing_report_text.lines().count();
-                    let visible_items = 15;
-                    let max_offset = total_lines.saturating_sub(visible_items);
-                    if self.missing_report_scroll_offset < max_offset {
-                        self.missing_report_scroll_offset += 1;
-                    }
+                    self.scroll_report_down();
                     return;
                 }
                 _ => {
@@ -1635,7 +1641,7 @@ impl App {
         if self.menu_mode && !is_add_mode {
             let commands = Self::get_menu_commands();
             let menu_height = ((f.area().height as f64) * 0.5) as u16;
-            let menu_width: u16 = 70;
+            let menu_width: u16 = ACTION_MENU_WIDTH;
 
             let menu_x = f.area().width.saturating_sub(menu_width) / 2;
             let menu_y = f.area().height.saturating_sub(menu_height) / 2;
@@ -1698,7 +1704,7 @@ impl App {
         if self.help_mode && !is_add_mode {
             let help_items = Self::get_help_items();
             let help_height = ((f.area().height as f64) * 0.5) as u16;
-            let help_width: u16 = 60;
+            let help_width: u16 = HELP_MENU_WIDTH;
 
             let help_x = f.area().width.saturating_sub(help_width) / 2;
             let help_y = f.area().height.saturating_sub(help_height) / 2;
@@ -1759,8 +1765,8 @@ impl App {
         }
 
         if self.missing_report_mode && !is_add_mode {
-            let report_height = ((f.area().height as f64) * 0.7) as u16;
-            let report_width = (f.area().width as f64 * 0.8) as u16;
+            let report_height = ((f.area().height as f64) * REPORT_HEIGHT_PERCENT) as u16;
+            let report_width = (f.area().width as f64 * REPORT_WIDTH_PERCENT) as u16;
 
             let report_x = (f.area().width.saturating_sub(report_width)) / 2;
             let report_y = (f.area().height.saturating_sub(report_height)) / 2;
@@ -1953,7 +1959,7 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
             None => continue,
         };
 
-        if !event::poll(std::time::Duration::from_millis(16))? {
+        if !event::poll(Duration::from_millis(TUI_POLL_INTERVAL_MS))? {
             continue;
         }
 
@@ -1995,7 +2001,7 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
                             }
                         } else if app.missing_report_mode {
                             let total_lines = app.missing_report_text.lines().count();
-                            let visible_items = 15;
+                            let visible_items = REPORT_VISIBLE_ITEMS;
                             let max_offset = total_lines.saturating_sub(visible_items);
                             if mouse.kind == MouseEventKind::ScrollDown {
                                 if app.missing_report_scroll_offset < max_offset {

@@ -8,6 +8,8 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
+use crate::types::{ADDON_EXTENSIONS, FD_SEARCH_ARGS, SCAN_EXCLUDE_DIRS};
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Config {
     pub addons: BTreeMap<String, AddonInfo>,
@@ -222,14 +224,13 @@ impl Config {
                 .into_iter()
                 .filter_entry(|e| {
                     let name = e.file_name().to_str().unwrap_or("");
-                    !name.starts_with('.') && name != "target"
+                    !name.starts_with('.') && !SCAN_EXCLUDE_DIRS.contains(&name)
                 })
                 .filter_map(|e| e.ok())
                 .filter(|e| {
                     e.file_type().is_file()
-                    && matches!(
-                        e.path().extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref(),
-                        Some("wad" | "pk3")
+                    && ADDON_EXTENSIONS.contains(
+                        &e.path().extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref().unwrap_or("")
                     )
                 });
 
@@ -426,23 +427,12 @@ impl Config {
     fn search_with_fd(filename: &str) -> Option<PathBuf> {
         let home_dir = std::env::var("HOME").ok()?;
 
+        let mut args = FD_SEARCH_ARGS.to_vec();
+        args.push(filename);
+        args.push(&home_dir);
+
         let output = Command::new("fd")
-            .args([
-                "--no-ignore",
-                "--hidden",
-                "--type", "f",
-                "--exclude", "target",
-                "--exclude", ".git",
-                "--exclude", ".Trash",
-                "--exclude", ".Trash-*",
-                "--exclude", "Trash",
-                "--exclude", "trash",
-                "--exclude", "npm",
-                "--exclude", ".cache",
-                "--fixed-strings",
-                filename,
-                &home_dir,
-            ])
+            .args(&args)
             .output()
             .ok()?;
 
@@ -476,14 +466,13 @@ impl Config {
                 .into_iter()
                 .filter_entry(|e| {
                     let name = e.file_name().to_str().unwrap_or("");
-                    !name.starts_with('.') && name != "target"
+                    !name.starts_with('.') && !SCAN_EXCLUDE_DIRS.contains(&name)
                 })
                 .filter_map(|e| e.ok())
                 .filter(|e| {
                     e.file_type().is_file()
-                    && matches!(
-                        e.path().extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref(),
-                        Some("wad" | "pk3")
+                    && ADDON_EXTENSIONS.contains(
+                        &e.path().extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref().unwrap_or("")
                     )
                 });
 

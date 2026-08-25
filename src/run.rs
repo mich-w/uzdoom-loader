@@ -3,6 +3,7 @@ use std::process::Command;
 use tracing::info;
 
 use crate::config::Config;
+use crate::types::DEFAULT_CONFIG_FILE;
 
 pub fn launch_uzdoom(config: &Config, prime: bool) {
     let mut cmd = if prime {
@@ -55,6 +56,6 @@ pub fn config_path(args: &crate::cli::AppArgs) -> PathBuf {
     if let Some(path) = &args.config {
         path.clone()
     } else {
-        std::env::current_dir().unwrap_or_default().join("uzdoom-loader.json")
+        std::env::current_dir().unwrap_or_default().join(DEFAULT_CONFIG_FILE)
     }
 }

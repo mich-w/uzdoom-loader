@@ -3,6 +3,7 @@ mod config;
 mod log;
 mod run;
 mod scan;
+mod types;
 mod ui;
 
 use clap::Parser;
