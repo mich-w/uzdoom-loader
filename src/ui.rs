@@ -54,6 +54,9 @@ pub struct App {
     menu_mode: bool,
     menu_list_state: ListState,
     menu_scrollbar_state: ScrollbarState,
+    help_mode: bool,
+    help_list_state: ListState,
+    help_scrollbar_state: ScrollbarState,
     list_scrollbar_state: ScrollbarState,
 }
 
@@ -139,6 +142,9 @@ impl App {
             menu_mode: false,
             menu_list_state: ListState::default(),
             menu_scrollbar_state: ScrollbarState::default(),
+            help_mode: false,
+            help_list_state: ListState::default(),
+            help_scrollbar_state: ScrollbarState::default(),
             list_scrollbar_state: ScrollbarState::default(),
         }
     }
@@ -674,6 +680,29 @@ impl App {
         ]
     }
 
+    pub fn get_help_items() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("Navigate Up", "↑ / K"),
+            ("Navigate Down", "↓ / J"),
+            ("Toggle Selection", "Space / Enter"),
+            ("Expand Folder", "→ / Enter"),
+            ("Collapse Folder", "←"),
+            ("Move Up", "W"),
+            ("Move Down", "S"),
+            ("Select All", "A"),
+            ("Deselect All", "D"),
+            ("Expand All", "+ / ="),
+            ("Collapse All", "-"),
+            ("Delete", "Delete"),
+            ("Launch Uzdoom", "R"),
+            ("Add Addon", "P"),
+            ("Toggle Suggestions", "Tab"),
+            ("Toggle Menu", "M"),
+            ("Toggle Help", "H"),
+            ("Quit", "Q / Esc"),
+        ]
+    }
+
     fn sync_selection(&mut self, items: &[TreeItem]) {
         if items.is_empty() {
             self.selected_item = 0;
@@ -859,6 +888,36 @@ impl App {
             }
         }
 
+        if self.help_mode {
+            let count = Self::get_help_items().len();
+            match key {
+                KeyCode::Esc | KeyCode::Char('h') => {
+                    self.help_mode = false;
+                    return;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    if self.help_list_state.selected().is_some() {
+                        let current = self.help_list_state.selected().unwrap();
+                        if current > 0 {
+                            self.help_list_state.select(Some(current - 1));
+                        }
+                    }
+                    return;
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if let Some(current) = self.help_list_state.selected() {
+                        if current < count - 1 {
+                            self.help_list_state.select(Some(current + 1));
+                        }
+                    }
+                    return;
+                }
+                _ => {
+                    return;
+                }
+            }
+        }
+
         match key {
             KeyCode::Char('q') => {
                 self.running = false;
@@ -892,6 +951,10 @@ impl App {
             }
             KeyCode::Char('m') => {
                 self.toggle_menu();
+                return;
+            }
+            KeyCode::Char('h') => {
+                self.help_mode = !self.help_mode;
                 return;
             }
             _ => {}
@@ -1306,17 +1369,7 @@ impl App {
             header_spans.push(Span::styled(" [P]ath ", Style::default().fg(Color::Yellow)));
         }
 
-        header_spans.extend(vec![
-            Span::styled(" [↑↓] Navigate ", Style::default().fg(Color::Gray)),
-            Span::styled(" [Space/Enter] Toggle ", Style::default().fg(Color::Gray)),
-            Span::styled(" [←→] Expand/Collapse Folder ", Style::default().fg(Color::Gray)),
-            Span::styled(" [W/S] Move Up/Down ", Style::default().fg(Color::Gray)),
-            Span::styled(" [+/-] All Expand/Collapse ", Style::default().fg(Color::Gray)),
-            Span::styled(" [A/D] Select All/Deselect All ", Style::default().fg(Color::Gray)),
-            Span::styled(" [Del] Delete ", Style::default().fg(Color::Red)),
-            Span::styled(" [Tab] Tgl Suggestions ", Style::default().fg(Color::Yellow)),
-            Span::styled(" [Q]uit ", Style::default().fg(Color::Red))
-        ]);
+        header_spans.push(Span::styled(" [H]elp ", Style::default().fg(Color::Cyan)));
 
         let header = Paragraph::new(Line::from(header_spans))
             .block(Block::default().borders(Borders::ALL));
@@ -1477,6 +1530,69 @@ impl App {
             );
         }
 
+        if self.help_mode && !is_add_mode {
+            let help_items = Self::get_help_items();
+            let help_height = ((f.area().height as f64) * 0.5) as u16;
+            let help_width: u16 = 60;
+
+            let help_x = f.area().width.saturating_sub(help_width) / 2;
+            let help_y = f.area().height.saturating_sub(help_height) / 2;
+
+            let help_rect = ratatui::layout::Rect {
+                x: help_x,
+                y: help_y,
+                width: help_width.min(f.area().width.saturating_sub(help_x)),
+                height: help_height.min(f.area().height.saturating_sub(help_y)),
+            };
+
+            let clear = ClearRect::new(help_rect, Style::default().fg(Color::White));
+            f.render_widget(clear, help_rect);
+
+            let help_block = Block::default()
+                .borders(Borders::ALL)
+                .title(" Help - [H] to close ");
+            let help_inner = help_block.inner(help_rect);
+
+            let help_scrollbar_area = Rect {
+                x: help_inner.right(),
+                y: help_inner.y,
+                width: 1,
+                height: help_inner.height,
+            };
+
+            self.help_list_state.select(Some(self.help_list_state.selected().unwrap_or(0).min(help_items.len().saturating_sub(1))));
+
+            self.help_scrollbar_state = ScrollbarState::new(help_items.len()).position(self.help_list_state.selected().unwrap_or(0));
+
+            let visible_items = help_inner.height as usize;
+            let mut help_list_items: Vec<ListItem> = help_items
+                .iter()
+                .enumerate()
+                .map(|(idx, (cmd, shortcut))| {
+                    let text = format!("{:<25} {}", cmd, shortcut);
+                    if idx == self.help_list_state.selected().unwrap_or(0) {
+                        ListItem::new(Line::from(text)).style(Style::default().add_modifier(Modifier::REVERSED))
+                    } else {
+                        ListItem::new(Line::from(text))
+                    }
+                })
+                .collect();
+
+            while help_list_items.len() < visible_items {
+                help_list_items.push(ListItem::new(Line::from("")));
+            }
+
+            f.render_widget(help_block, help_rect);
+            f.render_stateful_widget(List::new(help_list_items), help_inner, &mut self.help_list_state);
+            f.render_stateful_widget(
+                Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                    .begin_symbol(Some("↑"))
+                    .end_symbol(Some("↓")),
+                help_scrollbar_area,
+                &mut self.help_scrollbar_state,
+            );
+        }
+
         if is_add_mode {
             let add_chunk = chunks[2];
             let input = self.add_mode_input();
@@ -1591,7 +1707,22 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
             Event::Mouse(mouse) => {
                 match mouse.kind {
                     MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
-                        if app.menu_mode {
+                        if app.help_mode {
+                            let count = App::get_help_items().len();
+                            if mouse.kind == MouseEventKind::ScrollDown {
+                                if let Some(current) = app.help_list_state.selected() {
+                                    if current < count - 1 {
+                                        app.help_list_state.select(Some(current + 1));
+                                    }
+                                }
+                            } else if mouse.kind == MouseEventKind::ScrollUp {
+                                if let Some(current) = app.help_list_state.selected() {
+                                    if current > 0 {
+                                        app.help_list_state.select(Some(current - 1));
+                                    }
+                                }
+                            }
+                        } else if app.menu_mode {
                             let commands = App::get_menu_commands();
                             let count = commands.len();
                             if mouse.kind == MouseEventKind::ScrollDown {
