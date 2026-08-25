@@ -57,6 +57,11 @@ pub struct App {
     help_mode: bool,
     help_list_state: ListState,
     help_scrollbar_state: ScrollbarState,
+    missing_report_mode: bool,
+    missing_report_list_state: ListState,
+    missing_report_scrollbar_state: ScrollbarState,
+    missing_report_scroll_offset: usize,
+    missing_report_text: String,
     list_scrollbar_state: ScrollbarState,
 }
 
@@ -77,12 +82,11 @@ pub struct AddSuggestion {
 
 struct ClearRect {
     area: Rect,
-    style: Style,
 }
 
 impl ClearRect {
-    fn new(area: Rect, style: Style) -> Self {
-        ClearRect { area, style }
+    fn new(area: Rect) -> Self {
+        ClearRect { area }
     }
 }
 
@@ -93,7 +97,10 @@ impl Widget for ClearRect {
             return;
         }
         for y in area.top()..area.bottom() {
-            buf.set_string(area.x, y, " ".repeat(area.width as usize), self.style);
+            for x in area.left()..area.right() {
+                buf[(x, y)].set_char(' ');
+                buf[(x, y)].set_style(Style::reset());
+            }
         }
     }
 }
@@ -145,6 +152,11 @@ impl App {
             help_mode: false,
             help_list_state: ListState::default(),
             help_scrollbar_state: ScrollbarState::default(),
+            missing_report_mode: false,
+            missing_report_list_state: ListState::default(),
+            missing_report_scrollbar_state: ScrollbarState::default(),
+            missing_report_scroll_offset: 0,
+            missing_report_text: String::new(),
             list_scrollbar_state: ScrollbarState::default(),
         }
     }
@@ -918,6 +930,49 @@ impl App {
             }
         }
 
+        if self.missing_report_mode {
+            let selected_option = self.missing_report_list_state.selected().unwrap_or(1);
+            match key {
+                KeyCode::Left | KeyCode::Char('h') => {
+                    self.missing_report_list_state.select(Some(0));
+                    return;
+                }
+                KeyCode::Right | KeyCode::Char('l') => {
+                    self.missing_report_list_state.select(Some(1));
+                    return;
+                }
+                KeyCode::Enter if selected_option == 0 => {
+                    self.missing_report_text.push_str("\n--- Rescan in progress ---\n");
+                    let result = self.config.rescan_missing_with_fd();
+                    self.missing_report_text.push_str(&result);
+                    self.missing_report_text.push_str("\n--- End of rescan ---\n");
+                    return;
+                }
+                KeyCode::Enter if selected_option == 1 => {
+                    self.missing_report_mode = false;
+                    return;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    if self.missing_report_scroll_offset > 0 {
+                        self.missing_report_scroll_offset -= 1;
+                    }
+                    return;
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    let total_lines = self.missing_report_text.lines().count();
+                    let visible_items = 15;
+                    let max_offset = total_lines.saturating_sub(visible_items);
+                    if self.missing_report_scroll_offset < max_offset {
+                        self.missing_report_scroll_offset += 1;
+                    }
+                    return;
+                }
+                _ => {
+                    return;
+                }
+            }
+        }
+
         match key {
             KeyCode::Char('q') => {
                 self.running = false;
@@ -968,7 +1023,21 @@ impl App {
         match key {
             KeyCode::Up | KeyCode::Char('k') => {
                 if self.selected_item > 0 {
-                    self.selected_item -= 1;
+                    loop {
+                        self.selected_item -= 1;
+                        if let Some(item) = items.get(self.selected_item) {
+                            if let TreeItem::File { name, .. } = item {
+                                if !self.config.missing_addons.contains(name) {
+                                    break;
+                                }
+                            } else {
+                                break;
+                            }
+                        } else {
+                            self.selected_item += 1;
+                            break;
+                        }
+                    }
                 }
                 if self.selected_item < self.scroll_offset {
                     self.scroll_offset = self.selected_item;
@@ -978,8 +1047,21 @@ impl App {
             KeyCode::Down | KeyCode::Char('j') => {
                 let visible_items = self.list_rect.map(|r| r.height as usize).unwrap_or(1);
                 let max_selected = (self.scroll_offset + visible_items).min(items.len());
-                if self.selected_item < items.len().saturating_sub(1) {
-                    self.selected_item += 1;
+                loop {
+                    if self.selected_item < items.len().saturating_sub(1) {
+                        self.selected_item += 1;
+                    }
+                    if let Some(item) = items.get(self.selected_item) {
+                        if let TreeItem::File { name, .. } = item {
+                            if !self.config.missing_addons.contains(name) {
+                                break;
+                            }
+                        } else {
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
                 }
                 if self.selected_item >= max_selected {
                     self.scroll_offset += 1;
@@ -1421,8 +1503,15 @@ impl App {
                         }
                         TreeItem::File { name, selected, .. } => {
                             let checkbox = if *selected { "[x]" } else { "[ ]" };
-                            let text = format!("{} {} {}", prefix, checkbox, name);
-                            let style = if is_selected {
+                            let is_missing = self.config.missing_addons.contains(name);
+                            let text = if is_missing {
+                                format!("{} {} {} (missing)", prefix, checkbox, name)
+                            } else {
+                                format!("{} {} {}", prefix, checkbox, name)
+                            };
+                            let style = if is_missing {
+                                Style::default().fg(Color::Red).add_modifier(Modifier::DIM)
+                            } else if is_selected {
                                 if *selected {
                                     Style::default()
                                         .fg(Color::Yellow)
@@ -1482,7 +1571,7 @@ impl App {
                 height: menu_height.min(f.area().height.saturating_sub(menu_y)),
             };
 
-            let clear = ClearRect::new(menu_rect, Style::default().fg(Color::White));
+            let clear = ClearRect::new(menu_rect);
             f.render_widget(clear, menu_rect);
 
             let menu_block = Block::default()
@@ -1545,7 +1634,7 @@ impl App {
                 height: help_height.min(f.area().height.saturating_sub(help_y)),
             };
 
-            let clear = ClearRect::new(help_rect, Style::default().fg(Color::White));
+            let clear = ClearRect::new(help_rect);
             f.render_widget(clear, help_rect);
 
             let help_block = Block::default()
@@ -1591,6 +1680,92 @@ impl App {
                 help_scrollbar_area,
                 &mut self.help_scrollbar_state,
             );
+        }
+
+        if self.missing_report_mode && !is_add_mode {
+            let report_height = ((f.area().height as f64) * 0.6) as u16;
+            let report_width: u16 = 80;
+
+            let report_x = f.area().width.saturating_sub(report_width) / 2;
+            let report_y = f.area().height.saturating_sub(report_height) / 2;
+
+            let report_rect = ratatui::layout::Rect {
+                x: report_x,
+                y: report_y,
+                width: report_width.min(f.area().width.saturating_sub(report_x)),
+                height: report_height.min(f.area().height.saturating_sub(report_y)),
+            };
+
+            let clear = ClearRect::new(report_rect);
+            f.render_widget(clear, report_rect);
+
+            let report_block = Block::default()
+                .borders(Borders::ALL)
+                .title(" Missing Addons Report ")
+                .style(Style::reset());
+            let report_inner = report_block.inner(report_rect);
+
+            let text_area_height = report_inner.height.saturating_sub(4);
+            let text_area = Rect {
+                x: report_inner.x,
+                y: report_inner.y,
+                width: report_inner.width,
+                height: text_area_height,
+            };
+
+            let separator_y = text_area.bottom();
+            let options_block = Block::default()
+                .borders(Borders::TOP)
+                .title(" Actions ")
+                .style(Style::reset());
+            let options_inner = options_block.inner(Rect {
+                x: report_inner.x,
+                y: separator_y + 1,
+                width: report_inner.width,
+                height: 2,
+            });
+
+            let report_scrollbar_area = Rect {
+                x: text_area.right(),
+                y: text_area.y,
+                width: 1,
+                height: text_area.height,
+            };
+
+            let total_lines = self.missing_report_text.lines().count();
+            self.missing_report_scrollbar_state = ScrollbarState::new(total_lines).position(self.missing_report_scroll_offset);
+
+            let paragraph = Paragraph::new(self.missing_report_text.as_str())
+                .style(Style::reset())
+                .scroll((self.missing_report_scroll_offset as u16, 0));
+
+            let options = vec!["[R]escan Missing", "        ", "[I]gnore & Continue"];
+            let selected_option = self.missing_report_list_state.selected().unwrap_or(1);
+            let option_spans: Vec<Span> = options.iter().enumerate().map(|(i, opt)| {
+                if i == selected_option * 2 {
+                    Span::styled(opt.to_string(), Style::default().add_modifier(Modifier::REVERSED))
+                } else {
+                    Span::raw(opt.to_string())
+                }
+            }).collect();
+            let option_line = Line::from(option_spans);
+
+            f.render_widget(report_block, report_rect);
+            f.render_widget(paragraph, text_area);
+            f.render_stateful_widget(
+                Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                    .begin_symbol(Some("↑"))
+                    .end_symbol(Some("↓")),
+                report_scrollbar_area,
+                &mut self.missing_report_scrollbar_state,
+            );
+            f.render_widget(options_block, Rect {
+                x: report_inner.x,
+                y: separator_y + 1,
+                width: report_inner.width,
+                height: 2,
+            });
+            f.render_widget(Paragraph::new(option_line), options_inner);
         }
 
         if is_add_mode {
@@ -1676,6 +1851,16 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
 
     let mut app = App::new(config, prime, config_file.to_path_buf());
 
+    if !app.config.missing_addons.is_empty() {
+        app.missing_report_mode = true;
+        let mut report = "The following addons are missing:\n\n".to_string();
+        for name in &app.config.missing_addons {
+            report.push_str(&format!("  - {}\n", name));
+        }
+        report.push_str("\nUse R to rescan or I to ignore.\n");
+        app.missing_report_text = report;
+    }
+
     loop {
         terminal.draw(|f| {
             let items = app.get_tree_items();
@@ -1720,6 +1905,19 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
                                     if current > 0 {
                                         app.help_list_state.select(Some(current - 1));
                                     }
+                                }
+                            }
+                        } else if app.missing_report_mode {
+                            let total_lines = app.missing_report_text.lines().count();
+                            let visible_items = 15;
+                            let max_offset = total_lines.saturating_sub(visible_items);
+                            if mouse.kind == MouseEventKind::ScrollDown {
+                                if app.missing_report_scroll_offset < max_offset {
+                                    app.missing_report_scroll_offset += 1;
+                                }
+                            } else if mouse.kind == MouseEventKind::ScrollUp {
+                                if app.missing_report_scroll_offset > 0 {
+                                    app.missing_report_scroll_offset -= 1;
                                 }
                             }
                         } else if app.menu_mode {

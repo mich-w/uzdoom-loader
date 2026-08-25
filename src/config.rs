@@ -15,6 +15,8 @@ pub struct Config {
     pub folders: BTreeMap<String, FolderInfo>,
     #[serde(default)]
     pub settings: Settings,
+    #[serde(default)]
+    pub missing_addons: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -48,6 +50,7 @@ impl Default for Config {
             addon_order: Vec::new(),
             folders: BTreeMap::new(),
             settings: Settings::default(),
+            missing_addons: Vec::new(),
         }
     }
 }
@@ -65,14 +68,11 @@ impl Config {
                     }
                 };
 
-                let resolved = config.resolve_paths();
-                let mut rescanned = resolved;
-                rescanned.rescan_configured_folders();
-                if let Err(e) = rescanned.save(path) {
-                    warn!("Failed to save resolved config: {}", e);
-                }
+                let mut loaded = config;
+                loaded.rescan_configured_folders();
+                loaded.check_addon_paths();
 
-                rescanned
+                loaded
             }
             Err(e) => {
                 warn!(
@@ -102,6 +102,44 @@ impl Config {
 
     pub fn total_count(&self) -> usize {
         self.addons.len()
+    }
+
+    pub fn check_addon_paths(&mut self) {
+        let mut missing = Vec::new();
+        for (name, addon) in &self.addons {
+            if !Path::new(&addon.path).exists() {
+                missing.push(name.clone());
+            }
+        }
+        self.missing_addons = missing;
+    }
+
+    pub fn rescan_missing_with_fd(&mut self) -> String {
+        let mut results = String::new();
+        let mut still_missing = Vec::new();
+
+        for name in self.missing_addons.iter() {
+            if let Some(_addon) = self.addons.get(name) {
+                results.push_str(&format!("Rescanning: {}...\n", name));
+                if let Some(new_path) = Self::search_with_fd(name) {
+                    results.push_str(&format!("  Found: {}\n", new_path.display()));
+                    if let Some(info) = self.addons.get_mut(name) {
+                        info.path = new_path.to_string_lossy().to_string();
+                    }
+                } else {
+                    results.push_str("  Not found\n");
+                    still_missing.push(name.clone());
+                }
+            }
+        }
+
+        self.missing_addons = still_missing;
+        if results.is_empty() {
+            results.push_str("No missing addons to rescan.\n");
+        } else {
+            results.push_str("\nRescan complete.\n");
+        }
+        results
     }
 
     pub fn toggle_addon_by_name(&mut self, name: &str) {
@@ -331,6 +369,7 @@ impl Config {
         path.to_string()
     }
 
+    #[allow(dead_code)]
     fn resolve_paths(&self) -> Config {
         let mut new_addons = BTreeMap::new();
         let mut new_order = Vec::new();
@@ -367,6 +406,7 @@ impl Config {
             addon_order: new_order,
             folders: self.folders.clone(),
             settings: self.settings.clone(),
+            missing_addons: self.missing_addons.clone(),
         }
     }
 
