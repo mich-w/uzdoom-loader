@@ -120,6 +120,7 @@ pub enum MenuAction {
     LaunchUzdoom,
     AddAddon,
     ToggleSuggestions,
+    RescanMissing,
     Quit,
 }
 
@@ -666,6 +667,21 @@ impl App {
             MenuAction::ToggleSuggestions => {
                 self.toggle_suggestions();
             }
+            MenuAction::RescanMissing => {
+                self.config.check_addon_paths();
+                if !self.config.missing_addons.is_empty() {
+                    self.missing_report_mode = true;
+                    let mut report = "The following addons are missing:\n\n".to_string();
+                    for name in &self.config.missing_addons {
+                        report.push_str(&format!("  - {}\n", name));
+                    }
+                    report.push_str("\nUse R to rescan or I to ignore.\n");
+                    self.missing_report_text = report;
+                    self.missing_report_scroll_offset = 0;
+                } else {
+                    self.message = "All addons are present.".to_string();
+                }
+            }
             MenuAction::Quit => {
                 self.running = false;
                 self.message = "Exiting...".to_string();
@@ -688,6 +704,7 @@ impl App {
             ("Launch Uzdoom", "R   ", MenuAction::LaunchUzdoom),
             ("Add Addon", "P   ", MenuAction::AddAddon),
             ("Toggle Suggestions", "Tab ", MenuAction::ToggleSuggestions),
+            ("Rescan Missing", "    ", MenuAction::RescanMissing),
             ("Quit", "Q   ", MenuAction::Quit),
         ]
     }
@@ -933,23 +950,72 @@ impl App {
         if self.missing_report_mode {
             let selected_option = self.missing_report_list_state.selected().unwrap_or(1);
             match key {
-                KeyCode::Left | KeyCode::Char('h') => {
-                    self.missing_report_list_state.select(Some(0));
+                KeyCode::Esc | KeyCode::Char('i') => {
+                    self.missing_report_mode = false;
                     return;
                 }
-                KeyCode::Right | KeyCode::Char('l') => {
-                    self.missing_report_list_state.select(Some(1));
+                KeyCode::Char('c') => {
+                    let count = self.config.missing_addons.len();
+                    self.config.clear_missing_addons();
+                    self.missing_report_text.clear();
+                    self.missing_report_scroll_offset = 0;
+                    self.missing_report_text.push_str(&format!("Removed {} missing addons from config.\n", count));
+                    self.missing_report_text.push_str("Reload the view to see changes.\n");
+                    self.missing_report_mode = false;
                     return;
                 }
-                KeyCode::Enter if selected_option == 0 => {
-                    self.missing_report_text.push_str("\n--- Rescan in progress ---\n");
+                KeyCode::Char('r') => {
+                    self.missing_report_text.clear();
+                    self.missing_report_scroll_offset = 0;
+                    self.missing_report_text.push_str("--- Starting rescan ---\n");
                     let result = self.config.rescan_missing_with_fd();
                     self.missing_report_text.push_str(&result);
                     self.missing_report_text.push_str("\n--- End of rescan ---\n");
+                    let total_lines = self.missing_report_text.lines().count();
+                    let visible_items = 15;
+                    self.missing_report_scroll_offset = total_lines.saturating_sub(visible_items);
                     return;
                 }
-                KeyCode::Enter if selected_option == 1 => {
-                    self.missing_report_mode = false;
+                KeyCode::Left | KeyCode::Char('h') => {
+                    let current = self.missing_report_list_state.selected().unwrap_or(1);
+                    if current > 0 {
+                        self.missing_report_list_state.select(Some(current - 1));
+                    } else {
+                        self.missing_report_list_state.select(Some(2));
+                    }
+                    return;
+                }
+                KeyCode::Right | KeyCode::Char('l') => {
+                    let current = self.missing_report_list_state.selected().unwrap_or(1);
+                    if current < 2 {
+                        self.missing_report_list_state.select(Some(current + 1));
+                    } else {
+                        self.missing_report_list_state.select(Some(0));
+                    }
+                    return;
+                }
+                KeyCode::Enter => {
+                    if selected_option == 0 {
+                        self.missing_report_text.clear();
+                        self.missing_report_scroll_offset = 0;
+                        self.missing_report_text.push_str("--- Starting rescan ---\n");
+                        let result = self.config.rescan_missing_with_fd();
+                        self.missing_report_text.push_str(&result);
+                        self.missing_report_text.push_str("\n--- End of rescan ---\n");
+                        let total_lines = self.missing_report_text.lines().count();
+                        let visible_items = 15;
+                        self.missing_report_scroll_offset = total_lines.saturating_sub(visible_items);
+                    } else if selected_option == 1 {
+                        let count = self.config.missing_addons.len();
+                        self.config.clear_missing_addons();
+                        self.missing_report_text.clear();
+                        self.missing_report_scroll_offset = 0;
+                        self.missing_report_text.push_str(&format!("Removed {} missing addons from config.\n", count));
+                        self.missing_report_text.push_str("Reload the view to see changes.\n");
+                        self.missing_report_mode = false;
+                    } else {
+                        self.missing_report_mode = false;
+                    }
                     return;
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
@@ -1060,6 +1126,9 @@ impl App {
                             break;
                         }
                     } else {
+                        break;
+                    }
+                    if self.selected_item >= items.len().saturating_sub(1) {
                         break;
                     }
                 }
@@ -1535,18 +1604,25 @@ impl App {
         };
 
         if !is_add_mode {
-            let list_area = tree_block.inner(chunks[2]);
+            let list_area = chunks[2];
             let list_scrollbar_area = Rect {
-                x: list_area.right(),
+                x: list_area.right().saturating_sub(1),
                 y: list_area.y,
                 width: 1,
                 height: list_area.height,
             };
+            let list_content_area = Rect {
+                x: list_area.x.saturating_add(1),
+                y: list_area.y.saturating_add(1),
+                width: list_area.width.saturating_sub(1),
+                height: list_area.height.saturating_sub(2),
+            };
 
             self.list_scrollbar_state = ScrollbarState::new(items.len()).position(self.selected_item);
 
-            let list = List::new(list_items).block(tree_block);
-            f.render_stateful_widget(list, list_area, &mut self.list_state);
+            let list = List::new(list_items);
+            f.render_widget(tree_block, list_area);
+            f.render_stateful_widget(list, list_content_area, &mut self.list_state);
             f.render_stateful_widget(
                 Scrollbar::new(ScrollbarOrientation::VerticalRight)
                     .begin_symbol(Some("↑"))
@@ -1683,11 +1759,11 @@ impl App {
         }
 
         if self.missing_report_mode && !is_add_mode {
-            let report_height = ((f.area().height as f64) * 0.6) as u16;
-            let report_width: u16 = 80;
+            let report_height = ((f.area().height as f64) * 0.7) as u16;
+            let report_width = (f.area().width as f64 * 0.8) as u16;
 
-            let report_x = f.area().width.saturating_sub(report_width) / 2;
-            let report_y = f.area().height.saturating_sub(report_height) / 2;
+            let report_x = (f.area().width.saturating_sub(report_width)) / 2;
+            let report_y = (f.area().height.saturating_sub(report_height)) / 2;
 
             let report_rect = ratatui::layout::Rect {
                 x: report_x,
@@ -1737,9 +1813,10 @@ impl App {
 
             let paragraph = Paragraph::new(self.missing_report_text.as_str())
                 .style(Style::reset())
-                .scroll((self.missing_report_scroll_offset as u16, 0));
+                .scroll((self.missing_report_scroll_offset as u16, 0))
+                .wrap(ratatui::widgets::Wrap { trim: true });
 
-            let options = vec!["[R]escan Missing", "        ", "[I]gnore & Continue"];
+            let options = vec!["[R]escan Missing", "        ", "[C]lear Missing", "        ", "[I]gnore & Continue"];
             let selected_option = self.missing_report_list_state.selected().unwrap_or(1);
             let option_spans: Vec<Span> = options.iter().enumerate().map(|(i, opt)| {
                 if i == selected_option * 2 {
@@ -1855,7 +1932,11 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
         app.missing_report_mode = true;
         let mut report = "The following addons are missing:\n\n".to_string();
         for name in &app.config.missing_addons {
-            report.push_str(&format!("  - {}\n", name));
+            if let Some(addon) = app.config.addons.get(name) {
+                report.push_str(&format!("  - {} ({} )\n", name, addon.path));
+            } else {
+                report.push_str(&format!("  - {}\n", name));
+            }
         }
         report.push_str("\nUse R to rescan or I to ignore.\n");
         app.missing_report_text = report;
@@ -1883,8 +1964,13 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
                     continue;
                 }
 
-                if key.code == KeyCode::Esc && app.message.is_empty() && !app.is_add_mode() {
+                if key.code == KeyCode::Esc && app.message.is_empty() && !app.is_add_mode() && !app.missing_report_mode {
                     break;
+                }
+
+                if key.code == KeyCode::Esc && app.missing_report_mode {
+                    app.missing_report_mode = false;
+                    continue;
                 }
 
                 app.handle_key(key.code);
@@ -1941,7 +2027,7 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
                             if mouse_row >= list_rect.top() as usize && mouse_row <= list_rect.bottom() as usize {
                                 let visible_items = list_rect.height as usize;
                                 if mouse.kind == MouseEventKind::ScrollDown {
-                                    if app.selected_item < app.get_tree_items().len() - 1 {
+                                    if app.selected_item < app.get_tree_items().len().saturating_sub(1) {
                                         app.selected_item += 1;
                                     }
                                     if app.selected_item >= app.scroll_offset + visible_items {

@@ -114,6 +114,19 @@ impl Config {
         self.missing_addons = missing;
     }
 
+    pub fn clear_missing_addons(&mut self) {
+        let mut addons_to_remove = Vec::new();
+        for name in &self.missing_addons {
+            if self.addons.contains_key(name) {
+                addons_to_remove.push(name.clone());
+                self.addon_order.retain(|n| n != name);
+                self.addons.remove(name);
+            }
+        }
+        self.missing_addons.clear();
+        info!("Removed {} missing addons from config", addons_to_remove.len());
+    }
+
     pub fn rescan_missing_with_fd(&mut self) -> String {
         let mut results = String::new();
         let mut still_missing = Vec::new();
