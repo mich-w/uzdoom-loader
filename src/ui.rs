@@ -15,6 +15,9 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::Arc,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -65,6 +68,9 @@ pub struct App {
     missing_report_scroll_offset: usize,
     missing_report_text: String,
     list_scrollbar_state: ScrollbarState,
+    scan_cancel: Arc<AtomicBool>,
+    scan_handle: Option<thread::JoinHandle<(String, Config, PathBuf)>>,
+    scan_interrupted: bool,
 }
 
 #[derive(Debug)]
@@ -161,7 +167,18 @@ impl App {
             missing_report_scroll_offset: 0,
             missing_report_text: String::new(),
             list_scrollbar_state: ScrollbarState::default(),
+            scan_cancel: Arc::new(AtomicBool::new(false)),
+            scan_handle: None,
+            scan_interrupted: false,
         }
+    }
+
+    fn cleanup_scan(&mut self) {
+        if let Some(handle) = self.scan_handle.take() {
+            self.scan_cancel.store(true, Ordering::SeqCst);
+            let _ = handle.join();
+        }
+        self.scan_cancel.store(false, Ordering::SeqCst);
     }
 
     fn set_report_text(&mut self, text: String, autoscroll: bool) {
@@ -175,15 +192,50 @@ impl App {
     }
 
     fn rescan_missing_in_report(&mut self) {
-        let mut text = String::new();
-        text.push_str("--- Starting rescan ---\n");
-        let result = self.config.rescan_missing_with_fd();
-        text.push_str(&result);
-        text.push_str("\n--- End of rescan ---\n");
-        self.set_report_text(text, true);
+        self.cleanup_scan();
+        self.scan_cancel.store(false, Ordering::SeqCst);
+        self.scan_interrupted = false;
+
+        let cancel = Arc::clone(&self.scan_cancel);
+        let mut config = std::mem::replace(&mut self.config, Config::default());
+        let config_file = self.config_file.clone();
+
+        let handle = thread::spawn(move || {
+            let result = config.rescan_missing_with_fd(&cancel);
+            let mut text = String::new();
+            text.push_str("--- Starting rescan ---\n");
+            text.push_str(&result);
+            text.push_str("\n--- End of rescan ---\n");
+
+            let new_config = config;
+            (text, new_config, config_file)
+        });
+
+        self.scan_handle = Some(handle);
+        self.set_report_text("--- Starting rescan ---\n".to_string(), false);
+    }
+
+    fn check_scan_complete(&mut self) {
+        if let Some(handle) = self.scan_handle.take() {
+            if handle.is_finished() {
+                if let Ok((text, config, config_file)) = handle.join() {
+                    self.config = config;
+                    self.config_file = config_file;
+                    if self.scan_interrupted {
+                        self.message = "Scan interrupted.".to_string();
+                        self.scan_interrupted = false;
+                    }
+                    self.set_report_text(text, true);
+                    self.scan_cancel.store(false, Ordering::SeqCst);
+                }
+            } else {
+                self.scan_handle = Some(handle);
+            }
+        }
     }
 
     fn clear_missing_in_report(&mut self) {
+        self.cleanup_scan();
         let count = self.config.missing_addons.len();
         self.config.clear_missing_addons();
         let mut text = String::new();
@@ -198,6 +250,20 @@ impl App {
         let max_offset = total_lines.saturating_sub(REPORT_VISIBLE_ITEMS);
         if self.missing_report_scroll_offset < max_offset {
             self.missing_report_scroll_offset += 1;
+        }
+    }
+
+    fn scroll_report_up(&mut self) {
+        if self.missing_report_scroll_offset > 0 {
+            self.missing_report_scroll_offset -= 1;
+        }
+    }
+
+    fn handle_report_mouse_scroll(&mut self, scroll_down: bool) {
+        if scroll_down {
+            self.scroll_report_down();
+        } else {
+            self.scroll_report_up();
         }
     }
 
@@ -990,8 +1056,13 @@ impl App {
             let selected_option = self.missing_report_list_state.selected().unwrap_or(1);
             match key {
                 KeyCode::Esc | KeyCode::Char('i') => {
-                    self.missing_report_mode = false;
-                    return;
+                    if self.scan_handle.is_some() {
+                        self.scan_cancel.store(true, Ordering::SeqCst);
+                        self.scan_interrupted = true;
+                    } else {
+                        self.missing_report_mode = false;
+                        return;
+                    }
                 }
                 KeyCode::Char('c') => {
                     self.clear_missing_in_report();
@@ -1949,6 +2020,8 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
     }
 
     loop {
+        app.check_scan_complete();
+
         terminal.draw(|f| {
             let items = app.get_tree_items();
             app.draw(f, &items);
@@ -1971,11 +2044,17 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
                 }
 
                 if key.code == KeyCode::Esc && app.message.is_empty() && !app.is_add_mode() && !app.missing_report_mode {
+                    app.cleanup_scan();
                     break;
                 }
 
                 if key.code == KeyCode::Esc && app.missing_report_mode {
-                    app.missing_report_mode = false;
+                    if app.scan_handle.is_some() {
+                        app.scan_cancel.store(true, Ordering::SeqCst);
+                        app.scan_interrupted = true;
+                    } else {
+                        app.missing_report_mode = false;
+                    }
                     continue;
                 }
 
@@ -2000,18 +2079,7 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
                                 }
                             }
                         } else if app.missing_report_mode {
-                            let total_lines = app.missing_report_text.lines().count();
-                            let visible_items = REPORT_VISIBLE_ITEMS;
-                            let max_offset = total_lines.saturating_sub(visible_items);
-                            if mouse.kind == MouseEventKind::ScrollDown {
-                                if app.missing_report_scroll_offset < max_offset {
-                                    app.missing_report_scroll_offset += 1;
-                                }
-                            } else if mouse.kind == MouseEventKind::ScrollUp {
-                                if app.missing_report_scroll_offset > 0 {
-                                    app.missing_report_scroll_offset -= 1;
-                                }
-                            }
+                            app.handle_report_mouse_scroll(mouse.kind == MouseEventKind::ScrollDown);
                         } else if app.menu_mode {
                             let commands = App::get_menu_commands();
                             let count = commands.len();

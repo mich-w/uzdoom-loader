@@ -4,6 +4,8 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -129,11 +131,19 @@ impl Config {
         info!("Removed {} missing addons from config", addons_to_remove.len());
     }
 
-    pub fn rescan_missing_with_fd(&mut self) -> String {
+    pub fn rescan_missing_with_fd(&mut self, cancel: &Arc<AtomicBool>) -> String {
+        let total = self.missing_addons.len();
         let mut results = String::new();
+        let mut found = 0usize;
+        let mut not_found = 0usize;
         let mut still_missing = Vec::new();
 
         for name in self.missing_addons.iter() {
+            if cancel.load(Ordering::SeqCst) {
+                results.push_str("\nScan interrupted by user.\n");
+                break;
+            }
+
             if let Some(_addon) = self.addons.get(name) {
                 results.push_str(&format!("Rescanning: {}...\n", name));
                 if let Some(new_path) = Self::search_with_fd(name) {
@@ -141,19 +151,27 @@ impl Config {
                     if let Some(info) = self.addons.get_mut(name) {
                         info.path = new_path.to_string_lossy().to_string();
                     }
+                    found += 1;
                 } else {
                     results.push_str("  Not found\n");
+                    not_found += 1;
                     still_missing.push(name.clone());
                 }
             }
         }
 
         self.missing_addons = still_missing;
-        if results.is_empty() {
+
+        if results.contains("interrupted") {
+            // Do nothing, already added message
+        } else if total == 0 {
             results.push_str("No missing addons to rescan.\n");
+        } else if not_found == 0 {
+            results.push_str(&format!("\nRescan complete: {found}/{total} addons found.\n"));
         } else {
-            results.push_str("\nRescan complete.\n");
+            results.push_str(&format!("\nRescan complete: {found}/{total} found, {not_found} still missing.\n"));
         }
+
         results
     }
 
