@@ -136,6 +136,8 @@ pub struct FolderAddMode {
 pub enum FolderMenuAction {
     AddFolder,
     RemoveFolder,
+    SelectAllFolders,
+    DeselectAllFolders,
     RescanFolders,
     SwitchToAddons,
     Quit,
@@ -144,11 +146,13 @@ pub enum FolderMenuAction {
 impl App {
     pub fn get_folder_menu_commands() -> Vec<(&'static str, &'static str, FolderMenuAction)> {
         vec![
-            ("Add Folder", "A   ", FolderMenuAction::AddFolder),
-            ("Remove Folder", "Del ", FolderMenuAction::RemoveFolder),
-            ("Rescan Folders", "R   ", FolderMenuAction::RescanFolders),
-            ("Switch to Addons", "Tab  ", FolderMenuAction::SwitchToAddons),
-            ("Quit", "Q   ", FolderMenuAction::Quit),
+            ("Add Folder", "P     ", FolderMenuAction::AddFolder),
+            ("Remove Folder", "Del  ", FolderMenuAction::RemoveFolder),
+            ("Select All", "A     ", FolderMenuAction::SelectAllFolders),
+            ("Deselect All", "D     ", FolderMenuAction::DeselectAllFolders),
+            ("Rescan Folders", "R     ", FolderMenuAction::RescanFolders),
+            ("Switch to Addons", "Tab   ", FolderMenuAction::SwitchToAddons),
+            ("Quit", "Q     ", FolderMenuAction::Quit),
         ]
     }
 
@@ -174,6 +178,12 @@ impl App {
                     }
                     self.folder_list_state.select(Some(self.selected_item));
                 }
+            }
+            FolderMenuAction::SelectAllFolders => {
+                self.config.select_all_folders();
+            }
+            FolderMenuAction::DeselectAllFolders => {
+                self.config.deselect_all_folders();
             }
             FolderMenuAction::RescanFolders => {
                 self.config.rescan_configured_folders();
@@ -625,18 +635,6 @@ impl App {
             let new_pos = current + direction;
             if new_pos >= 0 && (new_pos as usize) < count {
                 mode.selected_suggestion = Some(new_pos as usize);
-            }
-        }
-    }
-
-    pub fn fill_folder_suggestion(&mut self) {
-        if let Some(mode) = self.folder_add_mode.as_mut() {
-            if let Some(idx) = mode.selected_suggestion {
-                if let Some(suggestion) = mode.suggestions.get(idx) {
-                    mode.input = suggestion.path.clone();
-                    mode.selected_suggestion = None;
-                    self.update_folder_suggestions();
-                }
             }
         }
     }
@@ -1219,29 +1217,37 @@ impl App {
                     return;
                 }
                 KeyCode::Enter => {
-                    if self.folder_add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
-                        let selected = self.folder_add_mode.as_ref().and_then(|m| m.selected_suggestion).unwrap_or(0);
-                        let count = self.folder_add_mode.as_ref().map(|m| m.suggestions.len()).unwrap_or(0);
-                        if selected < count {
-                            self.fill_folder_suggestion();
-                        }
-                    } else {
-                        if let Some(mode) = self.folder_add_mode.take() {
-                            let path = mode.input.trim().to_string();
-                            if !path.is_empty() {
-                                let pathbuf = PathBuf::from(&path);
-                                if pathbuf.is_dir() {
-                                    self.config.add_folders(&[pathbuf]);
-                                    self.message = format!("Added folder: {}", path);
-                                } else {
-                                    self.message = "Path is not a directory.".to_string();
+                    if let Some(mode) = self.folder_add_mode.take() {
+                        if mode.show_suggestions {
+                            if let Some(selected) = mode.selected_suggestion {
+                                let count = mode.suggestions.len();
+                                if selected < count {
+                                    let suggested_path = mode.suggestions[selected].path.clone();
                                     self.folder_add_mode = Some(FolderAddMode {
-                                        input: path,
+                                        input: suggested_path,
                                         suggestions: mode.suggestions,
                                         selected_suggestion: mode.selected_suggestion,
                                         show_suggestions: mode.show_suggestions,
                                     });
+                                    self.update_folder_suggestions();
+                                    return;
                                 }
+                            }
+                        }
+                        let path = mode.input.trim().to_string();
+                        if !path.is_empty() {
+                            let pathbuf = PathBuf::from(&path);
+                            if pathbuf.is_dir() {
+                                self.config.add_folders(&[pathbuf]);
+                                self.message = format!("Added folder: {}", path);
+                            } else {
+                                self.message = "Path is not a directory.".to_string();
+                                self.folder_add_mode = Some(FolderAddMode {
+                                    input: path,
+                                    suggestions: mode.suggestions,
+                                    selected_suggestion: mode.selected_suggestion,
+                                    show_suggestions: mode.show_suggestions,
+                                });
                             }
                         }
                     }
@@ -1524,7 +1530,15 @@ impl App {
                     }
                     return;
                 }
-                KeyCode::Char('a') | KeyCode::Char('A') => {
+                KeyCode::Char('a') => {
+                    self.config.select_all_folders();
+                    return;
+                }
+                KeyCode::Char('d') => {
+                    self.config.deselect_all_folders();
+                    return;
+                }
+                KeyCode::Char('p') | KeyCode::Char('P') => {
                     self.folder_add_mode = Some(FolderAddMode {
                         input: String::new(),
                         suggestions: Vec::new(),
@@ -1571,6 +1585,13 @@ impl App {
                         self.selected_item += 1;
                     }
                     self.list_state.select(Some(self.selected_item));
+                    return;
+                }
+                KeyCode::Char(' ') => {
+                    if !folder_keys.is_empty() && self.selected_item < folder_keys.len() {
+                        let path = folder_keys[self.selected_item].clone();
+                        self.config.toggle_folder_selection(&path);
+                    }
                     return;
                 }
                 _ => {
@@ -2536,8 +2557,9 @@ impl App {
                 " No addons loaded - use CLI to import addons, then re-run".to_string()
             } else if self.current_tab == Tab::ScanPaths {
                 format!(
-                    " {} folder(s) configured  |  [A]dd  [Delete]Remove  [Tab]Switch  |  Q to quit ",
-                    self.config.folders.len()
+                    " {} folder(s) configured, {} selected  |  [Space]Toggle  [P]ath  [Del]Remove  [Tab]Switch  |  Q to quit ",
+                    self.config.folders.len(),
+                    self.config.selected_folder_count()
                 )
             } else {
                 format!(
@@ -2585,11 +2607,15 @@ impl App {
                 .iter()
                 .enumerate()
                 .map(|(idx, path)| {
-                    let is_selected = idx == self.selected_item;
-                    let prefix = if is_selected { "▸ " } else { "  " };
-                    let text = format!("{}{}", prefix, path);
-                    let style = if is_selected {
+                    let is_cursor_selected = idx == self.selected_item;
+                    let folder_selected = self.config.folders.get(path.as_str()).map(|f| f.selected).unwrap_or(false);
+                    let checkbox = if folder_selected { "[x]" } else { "[ ]" };
+                    let prefix = if is_cursor_selected { "▸ " } else { "  " };
+                    let text = format!("{}{} {}", prefix, checkbox, path);
+                    let style = if is_cursor_selected {
                         Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+                    } else if folder_selected {
+                        Style::default().fg(Color::Cyan)
                     } else {
                         Style::default().fg(Color::Green)
                     };

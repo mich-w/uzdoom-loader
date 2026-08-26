@@ -47,6 +47,8 @@ pub struct AddonInfo {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct FolderInfo {
     pub expanded: bool,
+    #[serde(default)]
+    pub selected: bool,
 }
 
 impl Default for Config {
@@ -317,7 +319,7 @@ impl Config {
     }
 
     pub fn set_folder_expanded(&mut self, folder_path: &str, expanded: bool) {
-        self.folders.entry(folder_path.to_string()).and_modify(|f| f.expanded = expanded).or_insert_with(|| FolderInfo { expanded });
+        self.folders.entry(folder_path.to_string()).and_modify(|f| f.expanded = expanded).or_insert_with(|| FolderInfo { expanded, selected: false });
     }
 
     pub fn get_folder_expanded(&self, folder_path: &str) -> bool {
@@ -325,6 +327,28 @@ impl Config {
             .get(folder_path)
             .map(|f| f.expanded)
             .unwrap_or(false)
+    }
+
+    pub fn toggle_folder_selection(&mut self, folder_path: &str) {
+        if let Some(folder) = self.folders.get_mut(folder_path) {
+            folder.selected = !folder.selected;
+        }
+    }
+
+    pub fn select_all_folders(&mut self) {
+        for folder in self.folders.values_mut() {
+            folder.selected = true;
+        }
+    }
+
+    pub fn deselect_all_folders(&mut self) {
+        for folder in self.folders.values_mut() {
+            folder.selected = false;
+        }
+    }
+
+    pub fn selected_folder_count(&self) -> usize {
+        self.folders.values().filter(|f| f.selected).count()
     }
 
     pub fn move_up(&mut self, name: &str) {
@@ -496,7 +520,7 @@ impl Config {
             let folder_str = canonical.to_string_lossy().to_string();
 
             self.folders.entry(folder_str.clone())
-                .or_insert_with(|| FolderInfo { expanded: true });
+                .or_insert_with(|| FolderInfo { expanded: true, selected: false });
 
             let entries = walkdir::WalkDir::new(&canonical)
                 .min_depth(1)

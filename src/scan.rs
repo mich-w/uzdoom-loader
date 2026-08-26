@@ -31,7 +31,7 @@ pub fn import_from_files(file_paths: &[PathBuf]) -> crate::config::Config {
         if let Some(parent) = file.parent() {
             let parent_str = parent.to_string_lossy().to_string();
             if !parent_str.is_empty() && !config.folders.contains_key(&parent_str) {
-                config.folders.insert(parent_str.clone(), crate::config::FolderInfo { expanded: true });
+                config.folders.insert(parent_str.clone(), crate::config::FolderInfo { expanded: true, selected: false });
                 info!("  Registered folder for rescanning: {}", parent_str);
             }
         }
