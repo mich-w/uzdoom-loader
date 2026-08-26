@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::types::{ACTION_MENU_WIDTH, FD_OUTPUT_LINES_MAX, HELP_MENU_WIDTH, REPORT_HEIGHT_PERCENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT, TUI_POLL_INTERVAL_MS};
+use crate::types::{ACTION_MENU_WIDTH, FD_ADDON_ARGS, FD_FOLDER_ARGS, FD_OUTPUT_LINES_MAX, HELP_MENU_WIDTH, REPORT_HEIGHT_PERCENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT, TUI_POLL_INTERVAL_MS};
 
 use tracing::info;
 
@@ -399,6 +399,82 @@ impl App {
         });
     }
 
+    fn parse_path_parts(input: &str) -> (PathBuf, String) {
+        let home_dir = std::env::var("HOME").ok().unwrap_or_else(|| "/".to_string());
+
+        let expanded = if input.starts_with('~') {
+            input.replace("~", &home_dir)
+        } else {
+            input.to_string()
+        };
+
+        let search_base = if expanded.ends_with(std::path::MAIN_SEPARATOR) {
+            Path::new(&expanded).to_path_buf()
+        } else {
+            Path::new(&expanded).parent().unwrap_or(Path::new("/")).to_path_buf()
+        };
+
+        let pattern = Path::new(&expanded)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+
+        (search_base, pattern)
+    }
+
+    fn render_suggestions_list(suggestions: &[AddSuggestion], selected: Option<usize>) -> Vec<ListItem<'_>> {
+        suggestions
+            .iter()
+            .enumerate()
+            .map(|(idx, sug)| {
+                let icon = if sug.is_folder { "📁" } else { "📄" };
+                let text = format!("{} {}", icon, sug.path);
+                let style = if sug.is_folder {
+                    Style::default().fg(Color::Cyan)
+                } else {
+                    Style::default().fg(Color::Green)
+                };
+                if let Some(selected) = selected {
+                    if idx == selected {
+                        ListItem::new(Span::styled(text, style.add_modifier(Modifier::REVERSED)))
+                    } else {
+                        ListItem::new(Span::styled(text, style))
+                    }
+                } else {
+                    ListItem::new(Span::styled(text, style))
+                }
+            })
+            .collect()
+    }
+
+    fn render_suggestions(
+        f: &mut Frame,
+        add_chunk: ratatui::layout::Rect,
+        suggestions: &[AddSuggestion],
+        selected: Option<usize>,
+        title: &str,
+        list_state: &mut ListState,
+    ) {
+        let sug_height = (add_chunk.height as u16).saturating_sub(2);
+        if sug_height > 0 {
+            let sug_rect = ratatui::layout::Rect {
+                x: add_chunk.x,
+                y: add_chunk.y + 2,
+                width: add_chunk.width,
+                height: sug_height,
+            };
+
+            let sug_items = Self::render_suggestions_list(suggestions, selected);
+
+            list_state.select(selected);
+            let sug_block = Block::default()
+                .borders(Borders::ALL)
+                .title(title);
+            let sug_list = List::new(sug_items).block(sug_block);
+            f.render_stateful_widget(sug_list, sug_rect, list_state);
+        }
+    }
+
     // pub fn exit_add_mode(&mut self) {
     //     self.add_mode = None;
     // }
@@ -434,58 +510,11 @@ impl App {
 
         let mut suggestions: Vec<AddSuggestion> = Vec::new();
 
-        let home_dir = std::env::var("HOME").ok().unwrap_or_else(|| "/".to_string());
-
-        let search_base = if input.starts_with('/') {
-            if input.ends_with(std::path::MAIN_SEPARATOR) {
-                Path::new(input.trim_end_matches(std::path::MAIN_SEPARATOR)).to_path_buf()
-            } else {
-                Path::new(input).parent().unwrap_or(Path::new("/")).to_path_buf()
-            }
-        } else if input.starts_with('~') {
-            let expanded = input.replace("~", &home_dir);
-            if expanded.ends_with(std::path::MAIN_SEPARATOR) {
-                Path::new(expanded.trim_end_matches(std::path::MAIN_SEPARATOR)).to_path_buf()
-            } else {
-                Path::new(&expanded).parent().unwrap_or(Path::new(&home_dir)).to_path_buf()
-            }
-        } else {
-            Path::new(input).to_path_buf()
-        };
-
-        let pattern = if input.starts_with('/') || input.starts_with('~') {
-            let expanded = if input.starts_with('~') {
-                input.replace("~", &home_dir)
-            } else {
-                input.to_string()
-            };
-            if expanded.ends_with(std::path::MAIN_SEPARATOR) {
-                String::new()
-            } else {
-                let last_comp = Path::new(&expanded).file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default();
-                last_comp
-            }
-        } else {
-            Path::new(input)
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default()
-        };
+        let (search_base, pattern) = Self::parse_path_parts(input);
 
         let fd_cmd = std::process::Command::new("fd")
-            .args([
-                "-i",
-                "--no-ignore",
-                "--hidden",
-                "--exclude", "target",
-                "--exclude", ".git",
-                "--exclude", ".cache",
-                "--exclude", "npm",
-                "--max-depth", "1",
-                &pattern,
-            ])
+            .args(FD_ADDON_ARGS)
+            .arg(&pattern)
             .current_dir(&search_base)
             .output();
 
@@ -649,62 +678,15 @@ impl App {
                 return;
             }
 
-            let home_dir = std::env::var("HOME").ok().unwrap_or_else(|| "/".to_string());
+            let (search_base, pattern) = Self::parse_path_parts(&input);
 
-            let search_base = if input.starts_with('/') {
-                if input.ends_with(std::path::MAIN_SEPARATOR) {
-                    Path::new(input.trim_end_matches(std::path::MAIN_SEPARATOR)).to_path_buf()
-                } else {
-                    Path::new(&input).parent().unwrap_or(Path::new("/")).to_path_buf()
-                }
-            } else if input.starts_with('~') {
-                let expanded = input.replace("~", &home_dir);
-                if expanded.ends_with(std::path::MAIN_SEPARATOR) {
-                    Path::new(expanded.trim_end_matches(std::path::MAIN_SEPARATOR)).to_path_buf()
-                } else {
-                    Path::new(&expanded).parent().unwrap_or(Path::new(&home_dir)).to_path_buf()
-                }
-            } else {
-                Path::new(&input).to_path_buf()
-            };
+            let fd_cmd = std::process::Command::new("fd")
+                .args(FD_FOLDER_ARGS)
+                .arg(&pattern)
+                .current_dir(&search_base)
+                .output();
 
-            let pattern = if input.starts_with('/') || input.starts_with('~') {
-                let expanded = if input.starts_with('~') {
-                    input.replace("~", &home_dir)
-                } else {
-                    input.to_string()
-                };
-                if expanded.ends_with(std::path::MAIN_SEPARATOR) {
-                    String::new()
-                } else {
-                    let last_comp = Path::new(&expanded).file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_default();
-                    last_comp
-                }
-            } else {
-                Path::new(&input)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default()
-            };
-
-            let mut fd_cmd = std::process::Command::new("fd");
-            fd_cmd.args([
-                "-i",
-                "--type", "d",
-                "--no-ignore",
-                "--hidden",
-                "--exclude", "target",
-                "--exclude", ".git",
-                "--exclude", ".cache",
-                "--exclude", "npm",
-                "--max-depth", "1",
-                &pattern,
-            ]);
-            fd_cmd.current_dir(&search_base);
-
-            if let Ok(output) = fd_cmd.output() {
+            if let Ok(output) = fd_cmd {
                 if output.status.success() {
                     let stdout = String::from_utf8_lossy(&output.stdout);
                     for line in stdout.lines().take(FD_OUTPUT_LINES_MAX) {
@@ -1439,7 +1421,7 @@ impl App {
         }
 
         if self.missing_report_mode {
-            let selected_option = self.missing_report_list_state.selected().unwrap_or(1);
+            let selected_option = self.missing_report_list_state.selected().unwrap_or(2);
             match key {
                 KeyCode::Esc | KeyCode::Char('i') => {
                     if self.scan_handle.is_some() {
@@ -1459,7 +1441,7 @@ impl App {
                     return;
                 }
                 KeyCode::Left | KeyCode::Char('h') => {
-                    let current = self.missing_report_list_state.selected().unwrap_or(1);
+                    let current = self.missing_report_list_state.selected().unwrap_or(2);
                     if current > 0 {
                         self.missing_report_list_state.select(Some(current - 1));
                     } else {
@@ -1468,7 +1450,7 @@ impl App {
                     return;
                 }
                 KeyCode::Right | KeyCode::Char('l') => {
-                    let current = self.missing_report_list_state.selected().unwrap_or(1);
+                    let current = self.missing_report_list_state.selected().unwrap_or(2);
                     if current < 2 {
                         self.missing_report_list_state.select(Some(current + 1));
                     } else {
@@ -2108,7 +2090,7 @@ impl App {
                 Tab::ScanPaths => 1,
             })
             .style(Style::default())
-            .highlight_style(Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))
+            .highlight_style(Style::default().add_modifier(Modifier::REVERSED))
             .divider("|")
             .block(Block::default().borders(Borders::ALL).title(""));
         f.render_widget(tab_bar, chunks[if is_add_mode { 1 } else { 2 }]);
@@ -2414,7 +2396,7 @@ impl App {
             options.push("[C]lear Missing");
             options.push("        ");
             options.push("[I]gnore & Continue");
-            let selected_option = self.missing_report_list_state.selected().unwrap_or(1);
+            let selected_option = self.missing_report_list_state.selected().unwrap_or(2);
             let option_spans: Vec<Span> = options.iter().enumerate().map(|(i, opt)| {
                 if i == selected_option * 2 {
                     Span::styled(opt.to_string(), Style::default().add_modifier(Modifier::REVERSED))
@@ -2454,52 +2436,20 @@ impl App {
                 f.render_widget(input_para, add_chunk);
 
                 if folder_add.show_suggestions && !folder_add.suggestions.is_empty() {
-                    let sug_height = (add_chunk.height as u16).saturating_sub(2);
-                    if sug_height > 0 {
-                        let sug_rect = ratatui::layout::Rect {
-                            x: add_chunk.x,
-                            y: add_chunk.y + 2,
-                            width: add_chunk.width,
-                            height: sug_height,
-                        };
-
-                        let sug_items: Vec<ListItem> = folder_add.suggestions
-                            .iter()
-                            .enumerate()
-                            .map(|(idx, sug)| {
-                                let icon = if sug.is_folder { "📁" } else { "📄" };
-                                let text = format!("{} {}", icon, sug.path);
-                                let style = if sug.is_folder {
-                                    Style::default().fg(Color::Cyan)
-                                } else {
-                                    Style::default().fg(Color::Green)
-                                };
-                                if let Some(selected) = folder_add.selected_suggestion {
-                                    if idx == selected {
-                                        ListItem::new(Span::styled(text, style.add_modifier(Modifier::REVERSED)))
-                                    } else {
-                                        ListItem::new(Span::styled(text, style))
-                                    }
-                                } else {
-                                    ListItem::new(Span::styled(text, style))
-                                }
-                            })
-                            .collect();
-
-                        self.sug_list_state.select(folder_add.selected_suggestion);
-                        let sug_block = Block::default()
-                            .borders(Borders::ALL)
-                            .title(" Suggestions (↑↓ Navigate, Tab Toggle, Enter Select, Esc Cancel) ");
-                        let sug_list = List::new(sug_items).block(sug_block);
-                        f.render_stateful_widget(sug_list, sug_rect, &mut self.sug_list_state);
-                    }
+                    Self::render_suggestions(
+                        f,
+                        add_chunk,
+                        &folder_add.suggestions,
+                        folder_add.selected_suggestion,
+                        " Suggestions (↑↓ Navigate, Tab Toggle, Enter Select, Esc Cancel) ",
+                        &mut self.sug_list_state,
+                    );
                 }
             } else {
                 let input = self.add_mode_input();
                 let selected_idx = self.add_mode_selected();
                 let show_suggestions = self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false);
-                
-                let suggestions: Vec<&AddSuggestion> = self.add_mode.as_ref().map(|m| m.suggestions.iter().collect()).unwrap_or_default();
+                let suggestions = self.add_mode.as_ref().map(|m| m.suggestions.as_slice()).unwrap_or(&[]);
 
                 let input_text = format!("> {} ", input);
                 let input_block = Block::default()
@@ -2509,45 +2459,14 @@ impl App {
                 f.render_widget(input_para, add_chunk);
 
                 if show_suggestions && !suggestions.is_empty() {
-                let sug_height = (add_chunk.height as u16).saturating_sub(2);
-                if sug_height > 0 {
-                    let sug_rect = ratatui::layout::Rect {
-                        x: add_chunk.x,
-                        y: add_chunk.y + 2,
-                        width: add_chunk.width,
-                        height: sug_height,
-                    };
-
-                    let sug_items: Vec<ListItem> = suggestions
-                        .iter()
-                        .enumerate()
-                        .map(|(idx, sug)| {
-                            let icon = if sug.is_folder { "📁" } else { "📄" };
-                            let text = format!("{} {}", icon, sug.path);
-                            let style = if sug.is_folder {
-                                Style::default().fg(Color::Cyan)
-                            } else {
-                                Style::default().fg(Color::Green)
-                            };
-                            if let Some(selected) = selected_idx {
-                                if idx == selected {
-                                    ListItem::new(Span::styled(text, style.add_modifier(Modifier::REVERSED)))
-                                } else {
-                                    ListItem::new(Span::styled(text, style))
-                                }
-                            } else {
-                                ListItem::new(Span::styled(text, style))
-                            }
-                        })
-                        .collect();
-
-                    self.sug_list_state.select(selected_idx);
-                    let sug_block = Block::default()
-                        .borders(Borders::ALL)
-                        .title(" Suggestions (↑↓ Navigate, Enter Select, Tab Close, Esc Cancel) ");
-                    let sug_list = List::new(sug_items).block(sug_block);
-                    f.render_stateful_widget(sug_list, sug_rect, &mut self.sug_list_state);
-                }
+                    Self::render_suggestions(
+                        f,
+                        add_chunk,
+                        suggestions,
+                        selected_idx,
+                        " Suggestions (↑↓ Navigate, Enter Select, Tab Close, Esc Cancel) ",
+                        &mut self.sug_list_state,
+                    );
                 }
             }
         }
@@ -2557,7 +2476,7 @@ impl App {
                 " No addons loaded - use CLI to import addons, then re-run".to_string()
             } else if self.current_tab == Tab::ScanPaths {
                 format!(
-                    " {} folder(s) configured, {} selected  |  [Space]Toggle  [P]ath  [Del]Remove  [Tab]Switch  |  Q to quit ",
+                    " {} folder(s), {} selected  |  [Space]Toggle  [P]ath  [Del]Remove  [Tab]Switch  |  Q to quit ",
                     self.config.folders.len(),
                     self.config.selected_folder_count()
                 )
