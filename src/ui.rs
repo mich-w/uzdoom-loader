@@ -1587,6 +1587,24 @@ impl App {
                     }
                     return;
                 }
+                KeyCode::Tab => {
+                    let current = self.missing_report_list_state.selected().unwrap_or(2);
+                    if current < 2 {
+                        self.missing_report_list_state.select(Some(current + 1));
+                    } else {
+                        self.missing_report_list_state.select(Some(0));
+                    }
+                    return;
+                }
+                KeyCode::BackTab => {
+                    let current = self.missing_report_list_state.selected().unwrap_or(2);
+                    if current > 0 {
+                        self.missing_report_list_state.select(Some(current - 1));
+                    } else {
+                        self.missing_report_list_state.select(Some(2));
+                    }
+                    return;
+                }
                 KeyCode::Enter => {
                     if selected_option == 0 {
                         self.rescan_missing_in_report();
@@ -1675,15 +1693,6 @@ impl App {
                     self.message = "Exiting...".to_string();
                     return;
                 }
-                KeyCode::Esc => {
-                    if !self.message.is_empty() {
-                        self.message.clear();
-                    } else {
-                        self.running = false;
-                        self.message = "Exiting...".to_string();
-                    }
-                    return;
-                }
                 KeyCode::Up | KeyCode::Char('k') => {
                     if self.selected_item > 0 {
                         self.selected_item -= 1;
@@ -1715,15 +1724,6 @@ impl App {
             KeyCode::Char('q') => {
                 self.running = false;
                 self.message = "Exiting...".to_string();
-                return;
-            }
-            KeyCode::Esc => {
-                if !self.message.is_empty() {
-                    self.message.clear();
-                } else {
-                    self.running = false;
-                    self.message = "Exiting...".to_string();
-                }
                 return;
             }
             KeyCode::Char('r') => {
@@ -2258,7 +2258,7 @@ impl App {
             " UZdoom Loader ",
             Style::default()
                 .fg(Color::White)
-                .bg(Color::Blue)
+                .bg(Color::LightRed)
                 .add_modifier(Modifier::BOLD),
         )];
 
@@ -2353,7 +2353,7 @@ impl App {
                     let is_selected = idx == self.selected_item;
                     let prefix = if is_selected { "▸ " } else { "  " };
 
-                    let (text, style) = match item {
+                    let list_item = match item {
                         TreeItem::Folder {
                             name,
                             expanded,
@@ -2367,21 +2367,15 @@ impl App {
                                     .fg(Color::Yellow)
                                     .add_modifier(Modifier::BOLD)
                             } else {
-                                Style::default().fg(Color::Cyan)
+                                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+
                             };
-                            (format!("{}{}", prefix, text), style)
+                            ListItem::new(format!("{}{}", prefix, text)).style(style)
                         }
                         TreeItem::File { name, selected, .. } => {
                             let checkbox = if *selected { "[x]" } else { "[ ]" };
                             let is_missing = self.config.missing_addons.contains(name);
-                            let text = if is_missing {
-                                format!("{} {} {} (missing)", prefix, checkbox, name)
-                            } else {
-                                format!("{} {} {}", prefix, checkbox, name)
-                            };
-                            let style = if is_missing {
-                                Style::default().fg(Color::Red).add_modifier(Modifier::DIM)
-                            } else if is_selected {
+                            let normal_style = if is_selected {
                                 if *selected {
                                     Style::default()
                                         .fg(Color::Yellow)
@@ -2394,10 +2388,24 @@ impl App {
                             } else {
                                 Style::default().fg(Color::DarkGray)
                             };
-                            (text, style)
+                            if is_missing {
+                                let crossed_style = Style::default()
+                                    .fg(Color::Red)
+                                    .add_modifier(Modifier::CROSSED_OUT);
+                                let missing_style = Style::default();
+                                let line = Line::from(vec![
+                                    Span::styled(format!("{} {} ", prefix, checkbox), normal_style),
+                                    Span::styled(format!("{} ", name), crossed_style),
+                                    Span::styled("(missing)", missing_style),
+                                ]);
+                                ListItem::new(line)
+                            } else {
+                                let text = format!("{} {} {}", prefix, checkbox, name);
+                                ListItem::new(text).style(normal_style)
+                            }
                         }
                     };
-                    ListItem::new(Span::styled(text, style))
+                    list_item
                 })
                 .collect()
         };
@@ -2429,13 +2437,14 @@ impl App {
                 self.list_scrollbar_state =
                     ScrollbarState::new(items.len()).position(self.selected_item);
 
-                let list = List::new(list_items);
+                let list = List::new(list_items).style(Style::reset());
                 f.render_widget(tree_block, list_area);
                 f.render_stateful_widget(list, list_content_area, &mut self.list_state);
                 f.render_stateful_widget(
                     Scrollbar::new(ScrollbarOrientation::VerticalRight)
                         .begin_symbol(Some("↑"))
-                        .end_symbol(Some("↓")),
+                        .end_symbol(Some("↓"))
+                        .style(Style::reset()),
                     list_scrollbar_area,
                     &mut self.list_scrollbar_state,
                 );
@@ -2990,17 +2999,6 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path, game_exec: &str)
                 if key.code == KeyCode::Enter && !app.message.is_empty() {
                     app.message.clear();
                     continue;
-                }
-
-                if key.code == KeyCode::Esc
-                    && app.message.is_empty()
-                    && !app.is_add_mode()
-                    && app.folder_add_mode.is_none()
-                    && !app.missing_report_mode
-                    && !app.folder_menu_mode
-                {
-                    app.cleanup_scan();
-                    break;
                 }
 
                 if key.code == KeyCode::Esc && app.missing_report_mode {
