@@ -2,7 +2,7 @@ use clap::Parser;
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "uzdoom-loader", about = "Uzdoom addon manager")]
+#[command(name = "uzdoom-loader", about = "UZdoom/GZDoom addon manager")]
 pub struct AppArgs {
     /// Folders to scan for WAD/PK3 files and add to config
     #[arg(long)]
@@ -12,7 +12,7 @@ pub struct AppArgs {
     #[arg(num_args = 0..)]
     pub files: Vec<PathBuf>,
 
-    /// Run uzdoom with selected addons (prime for GPU)
+    /// Run uzdoom/gzdoom with selected addons (prime for GPU)
     #[arg(long)]
     pub prime: bool,
 
@@ -23,4 +23,8 @@ pub struct AppArgs {
     /// Enable logging to a file next to the executable
     #[arg(long)]
     pub logging: bool,
+
+    /// Executable to use for launching (uzdoom or gzdoom, auto-detected if not specified)
+    #[arg(long)]
+    pub exec: Option<String>,
 }

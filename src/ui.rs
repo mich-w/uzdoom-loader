@@ -48,6 +48,7 @@ pub struct App {
     message: String,
     running: bool,
     prime: bool,
+    game_exec: String,
     welcome: bool,
     last_mouse_click: Option<Instant>,
     last_mouse_pos: Option<(u16, u16)>,
@@ -239,7 +240,7 @@ pub enum MenuAction {
     SelectAll,
     DeselectAll,
     Delete,
-    LaunchUzdoom,
+    LaunchDoom,
     AddAddon,
     ToggleSuggestions,
     RescanMissing,
@@ -247,7 +248,7 @@ pub enum MenuAction {
 }
 
 impl App {
-    pub fn new(config: Config, prime: bool, config_file: PathBuf) -> Self {
+    pub fn new(config: Config, prime: bool, config_file: PathBuf, game_exec: &str) -> Self {
         let welcome = config.addons.is_empty();
         let mut list_state = ListState::default();
         if !welcome {
@@ -261,6 +262,7 @@ impl App {
             message: String::new(),
             running: true,
             prime,
+            game_exec: game_exec.to_string(),
             welcome,
             last_mouse_click: None,
             last_mouse_pos: None,
@@ -975,12 +977,13 @@ impl App {
                     }
                 }
             }
-            MenuAction::LaunchUzdoom => {
+            MenuAction::LaunchDoom => {
                 if self.welcome {
                     self.message = "No addons loaded. Import some via CLI first:".to_string();
                 } else {
                     let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
-                    self.message = format!("Launching uzdoom with {} addons...", selected);
+                    let game = if self.game_exec == "gzdoom" { "GZDoom" } else { "Uzdoom" };
+                    self.message = format!("Launching {} with {} addons...", game, selected);
                     self.run_uzdoom();
                 }
             }
@@ -1038,7 +1041,7 @@ impl App {
             ("Select All", "A   ", MenuAction::SelectAll),
             ("Deselect All", "D   ", MenuAction::DeselectAll),
             ("Delete", "Del ", MenuAction::Delete),
-            ("Launch Uzdoom", "R   ", MenuAction::LaunchUzdoom),
+            ("Launch", "R   ", MenuAction::LaunchDoom),
             ("Add Addon", "P   ", MenuAction::AddAddon),
             ("Toggle Suggestions", "Tab ", MenuAction::ToggleSuggestions),
             ("Rescan Missing", "    ", MenuAction::RescanMissing),
@@ -1060,7 +1063,7 @@ impl App {
             ("Expand All", "+ / ="),
             ("Collapse All", "-"),
             ("Delete", "Delete"),
-            ("Launch Uzdoom", "R"),
+            ("Launch Game", "R"),
             ("Add Addon", "P"),
             ("Toggle Suggestions", "Tab"),
             ("Switch Tabs", "Tab / Shift+Tab"),
@@ -1602,7 +1605,8 @@ impl App {
                     self.message = "No addons loaded. Import some via CLI first:".to_string();
                 } else {
                     let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
-                    self.message = format!("Launching uzdoom with {} addons...", selected);
+                    let game = if self.game_exec == "gzdoom" { "GZDoom" } else { "Uzdoom" };
+                    self.message = format!("Launching {} with {} addons...", game, selected);
                     self.run_uzdoom();
                 }
                 return;
@@ -1978,12 +1982,15 @@ impl App {
             return;
         }
 
+        let binary = &self.game_exec;
+        let game_name = if self.game_exec == "gzdoom" { "GZDoom" } else { "Uzdoom" };
+
         let mut cmd = if self.prime {
             let mut c = std::process::Command::new("prime-run");
-            c.arg("uzdoom");
+            c.arg(binary);
             c
         } else {
-            std::process::Command::new("uzdoom")
+            std::process::Command::new(binary)
         };
 
         let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
@@ -1993,10 +2000,12 @@ impl App {
         }
 
         let cmd_string = if self.prime {
-            format!("prime-run uzdoom -file {}",
+            format!("prime-run {} -file {}",
+                binary,
                 paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "))
         } else {
-            format!("uzdoom -file {}",
+            format!("{} -file {}",
+                binary,
                 paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "))
         };
 
@@ -2008,10 +2017,10 @@ impl App {
 
         match cmd.spawn() {
             Ok(_child) => {
-                self.message = format!("Uzdoom launched with {} addons (detached)", selected.len());
+                self.message = format!("{} launched with {} addons (detached)", game_name, selected.len());
             }
             Err(e) => {
-                self.message = format!("Failed to start Uzdoom: {}", e);
+                self.message = format!("Failed to start {}: {}", game_name, e);
             }
         }
     }
@@ -2626,14 +2635,14 @@ impl App {
     }
 }
 
-pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()> {
+pub fn run_tui(config: Config, prime: bool, config_file: &Path, game_exec: &str) -> io::Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let mut app = App::new(config, prime, config_file.to_path_buf());
+    let mut app = App::new(config, prime, config_file.to_path_buf(), game_exec);
 
     let has_missing = !app.config.missing_addons.is_empty() || !app.config.missing_scan_paths.is_empty();
     if has_missing {

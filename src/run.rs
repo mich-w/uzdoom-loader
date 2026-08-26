@@ -5,13 +5,15 @@ use tracing::info;
 use crate::config::Config;
 use crate::types::DEFAULT_CONFIG_FILE;
 
-pub fn launch_uzdoom(config: &Config, prime: bool) {
+pub fn launch_uzdoom(config: &Config, prime: bool, game_exec: &str) {
+    let game_name = if game_exec == "gzdoom" { "GZDoom" } else { "Uzdoom" };
+
     let mut cmd = if prime {
         let mut c = Command::new("prime-run");
-        c.arg("uzdoom");
+        c.arg(game_exec);
         c
     } else {
-        Command::new("uzdoom")
+        Command::new(game_exec)
     };
 
     let selected: Vec<(String, PathBuf)> = config.get_ordered_enabled();
@@ -37,19 +39,23 @@ pub fn launch_uzdoom(config: &Config, prime: bool) {
     }
 
     let cmd_string = if prime {
-        format!("prime-run uzdoom {} -file {}",
+        format!("prime-run {} {} -file {}",
+            game_exec,
             paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
             file_names.join(" "))
     } else {
-        format!("uzdoom {} -file {}",
+        format!("{} {} -file {}",
+            game_exec,
             paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "),
             file_names.join(" "))
     };
     info!("Executing: {}", cmd_string);
 
-    let mut child = cmd.spawn().expect("Failed to start Uzdoom");
-    let status = child.wait().expect("Failed to wait for Uzdoom");
-    info!("Uzdoom exited with status: {}", status);
+    let mut child = cmd.spawn().unwrap_or_else(|_| {
+        panic!("Failed to start {} ({} not found in PATH). Install {} or add it to your PATH.", game_name, game_exec, game_name);
+    });
+    let status = child.wait().expect(&format!("Failed to wait for {}", game_name));
+    info!("{} exited with status: {}", game_name, status);
 }
 
 pub fn config_path(args: &crate::cli::AppArgs) -> PathBuf {
