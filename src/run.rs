@@ -6,7 +6,7 @@ use crate::config::Config;
 use crate::types::DEFAULT_CONFIG_FILE;
 
 pub fn launch_uzdoom(config: &Config, prime: bool, game_exec: &str) {
-    let game_name = if game_exec == "gzdoom" { "GZDoom" } else { "Uzdoom" };
+    let game_name = if game_exec == "gzdoom" { "GZDoom" } else { "UZdoom" };
 
     let mut cmd = if prime {
         let mut c = Command::new("prime-run");

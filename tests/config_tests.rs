@@ -1,0 +1,420 @@
+use std::env;
+use std::fs;
+use std::path::PathBuf;
+
+use uzdoom_loader::config::{AddonInfo, Config, FolderInfo};
+
+fn sample_config() -> Config {
+    let mut config = Config::default();
+    config.addons.insert("addon1".to_string(), AddonInfo { path: "/path/to/addon1.wad".to_string(), enabled: true });
+    config.addon_order.push("addon1".to_string());
+    config.addons.insert("addon2".to_string(), AddonInfo { path: "/path/to/addon2.wad".to_string(), enabled: false });
+    config.addon_order.push("addon2".to_string());
+    config.addons.insert("addon3".to_string(), AddonInfo { path: "/path/to/addon3.wad".to_string(), enabled: true });
+    config.addon_order.push("addon3".to_string());
+    config
+}
+
+fn sample_config_with_real_files() -> (Config, PathBuf) {
+    let tmp_dir = env::temp_dir();
+    let dir = tmp_dir.join("uzdoom-loader-tests");
+    fs::create_dir_all(&dir).unwrap();
+
+    let mut config = Config::default();
+    let p1 = dir.join("addon1.wad");
+    let p2 = dir.join("addon2.wad");
+    let p3 = dir.join("addon3.wad");
+    fs::write(&p1, "").unwrap();
+    fs::write(&p2, "").unwrap();
+    fs::write(&p3, "").unwrap();
+
+    config.addons.insert("addon1".to_string(), AddonInfo { path: p1.to_string_lossy().to_string(), enabled: true });
+    config.addon_order.push("addon1".to_string());
+    config.addons.insert("addon2".to_string(), AddonInfo { path: p2.to_string_lossy().to_string(), enabled: false });
+    config.addon_order.push("addon2".to_string());
+    config.addons.insert("addon3".to_string(), AddonInfo { path: p3.to_string_lossy().to_string(), enabled: true });
+    config.addon_order.push("addon3".to_string());
+    (config, dir)
+}
+
+#[test]
+fn test_toggle_addon_by_name() {
+    let mut config = sample_config();
+    config.toggle_addon_by_name("addon1");
+    assert_eq!(config.addons["addon1"].enabled, false);
+    config.toggle_addon_by_name("addon1");
+    assert_eq!(config.addons["addon1"].enabled, true);
+}
+
+#[test]
+fn test_toggle_nonexistent_addon() {
+    let mut config = sample_config();
+    config.toggle_addon_by_name("addon999");
+    assert!(!config.addons.contains_key("addon999"));
+}
+
+#[test]
+fn test_delete_addon_by_name() {
+    let mut config = sample_config();
+    config.delete_addon_by_name("addon2");
+    assert!(!config.addons.contains_key("addon2"));
+    assert!(!config.addon_order.contains(&"addon2".to_string()));
+    assert_eq!(config.addons.len(), 2);
+    assert_eq!(config.addon_order.len(), 2);
+}
+
+#[test]
+fn test_delete_nonexistent_addon() {
+    let mut config = sample_config();
+    config.delete_addon_by_name("addon999");
+    assert_eq!(config.addons.len(), 3);
+}
+
+#[test]
+fn test_move_up_first_item() {
+    let mut config = sample_config();
+    config.move_up("addon1");
+    assert_eq!(config.addon_order[0], "addon1");
+    assert_eq!(config.addon_order[1], "addon2");
+    assert_eq!(config.addon_order[2], "addon3");
+}
+
+#[test]
+fn test_move_up_middle_item() {
+    let mut config = sample_config();
+    config.move_up("addon2");
+    assert_eq!(config.addon_order[0], "addon2");
+    assert_eq!(config.addon_order[1], "addon1");
+    assert_eq!(config.addon_order[2], "addon3");
+}
+
+#[test]
+fn test_move_up_last_item() {
+    let mut config = sample_config();
+    config.move_up("addon3");
+    // move_up only swaps with previous item, doesn't wrap around
+    assert_eq!(config.addon_order[0], "addon1");
+    assert_eq!(config.addon_order[1], "addon3");
+    assert_eq!(config.addon_order[2], "addon2");
+}
+
+#[test]
+fn test_move_up_nonexistent_item() {
+    let mut config = sample_config();
+    config.move_up("addon999");
+    assert_eq!(config.addon_order[0], "addon1");
+    assert_eq!(config.addon_order[1], "addon2");
+    assert_eq!(config.addon_order[2], "addon3");
+}
+
+#[test]
+fn test_move_down_first_item() {
+    let mut config = sample_config();
+    config.move_down("addon1");
+    assert_eq!(config.addon_order[0], "addon2");
+    assert_eq!(config.addon_order[1], "addon1");
+    assert_eq!(config.addon_order[2], "addon3");
+}
+
+#[test]
+fn test_move_down_middle_item() {
+    let mut config = sample_config();
+    config.move_down("addon2");
+    assert_eq!(config.addon_order[0], "addon1");
+    assert_eq!(config.addon_order[1], "addon3");
+    assert_eq!(config.addon_order[2], "addon2");
+}
+
+#[test]
+fn test_move_down_last_item() {
+    let mut config = sample_config();
+    config.move_down("addon3");
+    assert_eq!(config.addon_order[0], "addon1");
+    assert_eq!(config.addon_order[1], "addon2");
+    assert_eq!(config.addon_order[2], "addon3");
+}
+
+#[test]
+fn test_move_down_nonexistent_item() {
+    let mut config = sample_config();
+    config.move_down("addon999");
+    assert_eq!(config.addon_order[0], "addon1");
+    assert_eq!(config.addon_order[1], "addon2");
+    assert_eq!(config.addon_order[2], "addon3");
+}
+
+#[test]
+fn test_swap_groups_a_before_b() {
+    let mut config = sample_config();
+    config.swap_groups(&["addon1".to_string()], &["addon3".to_string()]);
+    assert_eq!(config.addon_order[0], "addon3");
+    assert_eq!(config.addon_order[1], "addon2");
+    assert_eq!(config.addon_order[2], "addon1");
+}
+
+#[test]
+fn test_swap_groups_b_before_a() {
+    let mut config = sample_config();
+    config.swap_groups(&["addon3".to_string()], &["addon1".to_string()]);
+    // addon3 is first, so group_b comes first in the swap result
+    assert_eq!(config.addon_order[0], "addon3");
+    assert_eq!(config.addon_order[1], "addon2");
+    assert_eq!(config.addon_order[2], "addon1");
+}
+
+#[test]
+fn test_swap_groups_empty_group_a() {
+    let mut config = sample_config();
+    config.swap_groups(&[], &["addon1".to_string()]);
+    assert_eq!(config.addon_order[0], "addon1");
+    assert_eq!(config.addon_order[1], "addon2");
+    assert_eq!(config.addon_order[2], "addon3");
+}
+
+#[test]
+fn test_swap_groups_empty_group_b() {
+    let mut config = sample_config();
+    config.swap_groups(&["addon1".to_string()], &[]);
+    assert_eq!(config.addon_order[0], "addon1");
+    assert_eq!(config.addon_order[1], "addon2");
+    assert_eq!(config.addon_order[2], "addon3");
+}
+
+#[test]
+fn test_swap_groups_identical_groups() {
+    let mut config = sample_config();
+    config.swap_groups(&["addon1".to_string()], &["addon1".to_string()]);
+    assert_eq!(config.addon_order[0], "addon1");
+    assert_eq!(config.addon_order[1], "addon2");
+    assert_eq!(config.addon_order[2], "addon3");
+}
+
+#[test]
+fn test_swap_groups_three_items() {
+    let mut config = sample_config();
+    config.swap_groups(&["addon1".to_string(), "addon3".to_string()], &["addon2".to_string()]);
+    assert_eq!(config.addon_order[0], "addon2");
+    assert_eq!(config.addon_order[1], "addon1");
+    assert_eq!(config.addon_order[2], "addon3");
+}
+
+#[test]
+fn test_selected_count() {
+    let config = sample_config();
+    assert_eq!(config.selected_count(), 2);
+}
+
+#[test]
+fn test_total_count() {
+    let config = sample_config();
+    assert_eq!(config.total_count(), 3);
+}
+
+#[test]
+fn test_get_ordered_enabled() {
+    let config = sample_config();
+    let enabled = config.get_ordered_enabled();
+    assert_eq!(enabled.len(), 2);
+    assert_eq!(enabled[0].0, "addon1");
+    assert_eq!(enabled[1].0, "addon3");
+}
+
+#[test]
+fn test_get_ordered_enabled_all_disabled() {
+    let mut config = sample_config();
+    for addon in config.addons.values_mut() {
+        addon.enabled = false;
+    }
+    let enabled = config.get_ordered_enabled();
+    assert!(enabled.is_empty());
+}
+
+#[test]
+fn test_get_path_by_name() {
+    let config = sample_config();
+    let path = config.get_path_by_name("addon1").unwrap();
+    assert_eq!(path, PathBuf::from("/path/to/addon1.wad"));
+}
+
+#[test]
+fn test_get_path_by_name_not_found() {
+    let config = sample_config();
+    assert!(config.get_path_by_name("addon999").is_none());
+}
+
+#[test]
+fn test_set_folder_expanded_existing() {
+    let mut config = sample_config();
+    config.folders.insert("/some/folder".to_string(), FolderInfo { expanded: true, selected: false });
+    config.set_folder_expanded("/some/folder", false);
+    assert!(!config.get_folder_expanded("/some/folder"));
+}
+
+#[test]
+fn test_set_folder_expanded_new() {
+    let mut config = sample_config();
+    config.set_folder_expanded("/new/folder", true);
+    assert!(config.get_folder_expanded("/new/folder"));
+}
+
+#[test]
+fn test_get_folder_expanded_nonexistent() {
+    let config = sample_config();
+    assert!(!config.get_folder_expanded("/nonexistent"));
+}
+
+#[test]
+fn test_toggle_folder_selection() {
+    let mut config = sample_config();
+    config.folders.insert("/some/folder".to_string(), FolderInfo { expanded: true, selected: false });
+    config.toggle_folder_selection("/some/folder");
+    assert!(config.folders["/some/folder"].selected);
+    config.toggle_folder_selection("/some/folder");
+    assert!(!config.folders["/some/folder"].selected);
+}
+
+#[test]
+fn test_toggle_folder_selection_nonexistent() {
+    let mut config = sample_config();
+    config.toggle_folder_selection("/nonexistent");
+    assert!(!config.folders.contains_key("/nonexistent"));
+}
+
+#[test]
+fn test_select_all_folders() {
+    let mut config = sample_config();
+    config.folders.insert("/folder1".to_string(), FolderInfo { expanded: true, selected: false });
+    config.folders.insert("/folder2".to_string(), FolderInfo { expanded: false, selected: false });
+    config.select_all_folders();
+    assert!(config.folders["/folder1"].selected);
+    assert!(config.folders["/folder2"].selected);
+}
+
+#[test]
+fn test_deselect_all_folders() {
+    let mut config = sample_config();
+    config.folders.insert("/folder1".to_string(), FolderInfo { expanded: true, selected: true });
+    config.folders.insert("/folder2".to_string(), FolderInfo { expanded: false, selected: true });
+    config.deselect_all_folders();
+    assert!(!config.folders["/folder1"].selected);
+    assert!(!config.folders["/folder2"].selected);
+}
+
+#[test]
+fn test_selected_folder_count() {
+    let mut config = sample_config();
+    config.folders.insert("/folder1".to_string(), FolderInfo { expanded: true, selected: true });
+    config.folders.insert("/folder2".to_string(), FolderInfo { expanded: false, selected: true });
+    config.folders.insert("/folder3".to_string(), FolderInfo { expanded: true, selected: false });
+    assert_eq!(config.selected_folder_count(), 2);
+}
+
+#[test]
+fn test_selected_folder_count_empty() {
+    let config = sample_config();
+    assert_eq!(config.selected_folder_count(), 0);
+}
+
+#[test]
+fn test_check_addon_paths_existing() {
+    let (mut config, _tmp) = sample_config_with_real_files();
+    config.check_addon_paths();
+    assert!(config.missing_addons.is_empty());
+}
+
+#[test]
+fn test_check_addon_paths_missing() {
+    let mut config = Config::default();
+    config.addons.insert("existing.wad".to_string(), AddonInfo { path: "/etc/hosts".to_string(), enabled: true });
+    config.addon_order.push("existing.wad".to_string());
+    config.addons.insert("missing.wad".to_string(), AddonInfo { path: "/nonexistent/path.wad".to_string(), enabled: true });
+    config.addon_order.push("missing.wad".to_string());
+    config.check_addon_paths();
+    assert_eq!(config.missing_addons.len(), 1);
+    assert!(config.missing_addons.contains(&"missing.wad".to_string()));
+}
+
+#[test]
+fn test_clear_missing_addons() {
+    let mut config = sample_config();
+    config.missing_addons = vec!["addon1".to_string(), "addon2".to_string()];
+    config.clear_missing_addons();
+    assert!(config.missing_addons.is_empty());
+    assert!(!config.addons.contains_key("addon1"));
+    assert!(!config.addons.contains_key("addon2"));
+    assert_eq!(config.addons.len(), 1);
+    assert_eq!(config.addon_order.len(), 1);
+}
+
+#[test]
+fn test_clear_missing_addons_with_missing_scan_paths() {
+    let mut config = sample_config();
+    config.missing_addons = vec!["addon1".to_string()];
+    config.folders.insert("/missing/path".to_string(), FolderInfo { expanded: true, selected: false });
+    config.missing_scan_paths = vec!["/missing/path".to_string()];
+    config.clear_missing_addons();
+    assert!(config.missing_addons.is_empty());
+    assert!(config.missing_scan_paths.is_empty());
+    assert!(!config.folders.contains_key("/missing/path"));
+}
+
+#[test]
+fn test_clear_missing_addons_nonexistent() {
+    let mut config = sample_config();
+    config.missing_addons = vec!["nonexistent.wad".to_string()];
+    config.clear_missing_addons();
+    assert!(config.missing_addons.is_empty());
+    assert_eq!(config.addons.len(), 3);
+}
+
+#[test]
+fn test_delete_folder() {
+    let mut config = Config::default();
+    config.addons.insert("folder1_a.wad".to_string(), AddonInfo { path: "/folder1/a.wad".to_string(), enabled: true });
+    config.addon_order.push("folder1_a.wad".to_string());
+    config.addons.insert("folder1_b.wad".to_string(), AddonInfo { path: "/folder1/b.wad".to_string(), enabled: false });
+    config.addon_order.push("folder1_b.wad".to_string());
+    config.addons.insert("other.wad".to_string(), AddonInfo { path: "/other/wad".to_string(), enabled: true });
+    config.addon_order.push("other.wad".to_string());
+    config.folders.insert("/folder1".to_string(), FolderInfo { expanded: true, selected: false });
+    config.delete_folder("/folder1");
+    assert!(!config.addons.contains_key("folder1_a.wad"));
+    assert!(!config.addons.contains_key("folder1_b.wad"));
+    assert!(config.addons.contains_key("other.wad"));
+    assert!(!config.folders.contains_key("/folder1"));
+}
+
+#[test]
+fn test_delete_folder_no_addons() {
+    let mut config = sample_config();
+    config.folders.insert("/empty".to_string(), FolderInfo { expanded: true, selected: false });
+    config.delete_folder("/empty");
+    assert!(!config.folders.contains_key("/empty"));
+    assert_eq!(config.addons.len(), 3);
+}
+
+#[test]
+fn test_resolve_addon_path_file_exists() {
+    let resolved = Config::resolve_addon_path("/etc/hosts");
+    assert_eq!(resolved, "/etc/hosts");
+}
+
+#[test]
+fn test_default_config() {
+    let config = Config::default();
+    assert!(config.addons.is_empty());
+    assert!(config.addon_order.is_empty());
+    assert!(config.folders.is_empty());
+    assert!(config.missing_addons.is_empty());
+    assert!(config.missing_scan_paths.is_empty());
+    assert!(config.settings.show_suggestions);
+}
+
+#[test]
+fn test_addon_order_preserved_after_removal() {
+    let mut config = sample_config();
+    config.addon_order.push("addon4".to_string());
+    config.addons.insert("addon4".to_string(), AddonInfo { path: "/path/to/addon4.wad".to_string(), enabled: false });
+    config.delete_addon_by_name("addon2");
+    assert_eq!(config.addon_order, vec!["addon1", "addon3", "addon4"]);
+}

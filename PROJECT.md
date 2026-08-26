@@ -1,12 +1,12 @@
 # uzdoom-loader
 
-Terminal UI addon manager for **Uzdoom** (a Doom source port). Browses, selects, and manages Doom WAD/PK3 addon files in a tree view, then launches Uzdoom with the selected addons in load order.
+Terminal UI addon manager for **UZdoom** (a Doom source port). Browses, selects, and manages Doom WAD/PK3 addon files in a tree view, then launches UZdoom with the selected addons in load order.
 
 ## Quick Start
 
 ```bash
 cargo run -- --folder /path/to/addon-folder --files addon1.pk3
-cargo run -- --prime          # launch Uzdoom directly via NVIDIA Prime (no TUI)
+cargo run -- --prime          # launch UZdoom directly via NVIDIA Prime (no TUI)
 cargo run -- -c /custom/path.json
 cargo run -- --logging        # enable file logging
 ```
@@ -19,7 +19,7 @@ Config defaults to `./uzdoom-loader.json`.
 main.rs          ← entry point: parses CLI, decides CLI mode vs TUI mode
 cli.rs           ← clap argument definitions
 log.rs           ← log file path resolution + initialization
-run.rs           ← blocking Uzdoom launcher (used by --prime CLI mode)
+run.rs           ← blocking UZdoom launcher (used by --prime CLI mode)
 scan.rs          ← file scanner: resolves paths (via fd), imports files/folders into Config
 config.rs        ← Config struct, JSON persistence, addon ordering, folder management
 types.rs         ← shared constants and types (fd args, UI dimensions, extensions)
@@ -114,68 +114,68 @@ Iterates `addon_order`. Tracks the current folder (derived from addon path paren
 ## Keyboard Shortcuts (TUI)
 
 ### Addons Tab
-| Key | Action |
-|-----|--------|
-| `q` / `Esc` | Quit |
-| `r` | Launch Uzdoom (detached) |
-| `p` | Enter add mode (path input with fd suggestions) |
-| `Tab` | Switch to Scan Paths tab |
-| `Shift+Tab` | Switch to Scan Paths tab |
-| `↑` / `k` | Navigate up |
-| `↓` / `j` | Navigate down |
-| `←` / `→` | Collapse / expand current folder |
+| Key               | Action                                           |
+| ----------------- | ------------------------------------------------ |
+| `q` / `Esc`       | Quit                                             |
+| `r`               | Launch UZdoom (detached)                         |
+| `p`               | Enter add mode (path input with fd suggestions)  |
+| `Tab`             | Switch to Scan Paths tab                         |
+| `Shift+Tab`       | Switch to Scan Paths tab                         |
+| `↑` / `k`         | Navigate up                                      |
+| `↓` / `j`         | Navigate down                                    |
+| `←` / `→`         | Collapse / expand current folder                 |
 | `Space` / `Enter` | Toggle addon selection or expand/collapse folder |
-| `+` / `=` | Expand all folders |
-| `-` | Collapse all folders |
-| `a` | Select all addons |
-| `d` | Deselect all addons |
-| `w` / `W` | Move item up (folder: swap addon group up) |
-| `s` / `S` | Move item down (folder: swap addon group down) |
-| `Delete` | Delete addon or folder |
-| `m` | Toggle help menu popup |
-| `h` | Toggle help view |
-| Mouse scroll | Navigate |
-| Mouse click | Select item |
-| Double-click | Toggle addon/folder |
+| `+` / `=`         | Expand all folders                               |
+| `-`               | Collapse all folders                             |
+| `a`               | Select all addons                                |
+| `d`               | Deselect all addons                              |
+| `w` / `W`         | Move item up (folder: swap addon group up)       |
+| `s` / `S`         | Move item down (folder: swap addon group down)   |
+| `Delete`          | Delete addon or folder                           |
+| `m`               | Toggle help menu popup                           |
+| `h`               | Toggle help view                                 |
+| Mouse scroll      | Navigate                                         |
+| Mouse click       | Select item                                      |
+| Double-click      | Toggle addon/folder                              |
 
 ### Scan Paths Tab
-| Key | Action |
-|-----|--------|
-| `Tab` | Switch to Addons tab |
-| `Shift+Tab` | Switch to Addons tab |
-| `a` | Select all folders (no message) |
-| `d` | Deselect all folders (no message) |
-| `p` / `P` | Add folder (opens folder add mode) |
-| `Delete` | Remove selected folder |
-| `Space` | Toggle folder selection checkbox |
-| `m` | Open folder commands menu |
-| `↑` / `↓` | Navigate folder list |
-| `q` / `Esc` | Quit |
+| Key         | Action                             |
+| ----------- | ---------------------------------- |
+| `Tab`       | Switch to Addons tab               |
+| `Shift+Tab` | Switch to Addons tab               |
+| `a`         | Select all folders (no message)    |
+| `d`         | Deselect all folders (no message)  |
+| `p` / `P`   | Add folder (opens folder add mode) |
+| `Delete`    | Remove selected folder             |
+| `Space`     | Toggle folder selection checkbox   |
+| `m`         | Open folder commands menu          |
+| `↑` / `↓`   | Navigate folder list               |
+| `q` / `Esc` | Quit                               |
 
 ### Add Mode (both tabs)
-| Key | Action |
-|-----|--------|
-| `Enter` | Fill selected suggestion or confirm typed path |
-| `Tab` | Toggle suggestion dropdown |
-| `↑` / `↓` | Navigate suggestions |
-| `Esc` / `q` | Cancel add mode |
+| Key         | Action                                         |
+| ----------- | ---------------------------------------------- |
+| `Enter`     | Fill selected suggestion or confirm typed path |
+| `Tab`       | Toggle suggestion dropdown                     |
+| `↑` / `↓`   | Navigate suggestions                           |
+| `Esc` / `q` | Cancel add mode                                |
 
 ### Folder Add Mode (Scan Paths tab)
-| Key | Action |
-|-----|--------|
-| `Enter` | Fill selected suggestion or confirm typed path |
-| `Tab` | Toggle suggestion dropdown |
-| `↑` / `↓` | Navigate suggestions |
-| `Esc` / `q` | Cancel add mode |
+| Key         | Action                                         |
+| ----------- | ---------------------------------------------- |
+| `Enter`     | Fill selected suggestion or confirm typed path |
+| `Tab`       | Toggle suggestion dropdown                     |
+| `↑` / `↓`   | Navigate suggestions                           |
+| `Esc` / `q` | Cancel add mode                                |
 
 ### Missing Report Mode
-| Key | Action |
-|-----|--------|
-| `R` | Rescan missing addons with fd |
-| `C` | Clear missing addons/paths from config |
-| `I` / `Esc` | Ignore & continue (closes report) |
-| `←` / `→` | Select previous/next option |
-| `↑` / `↓` | Scroll report text |
+| Key         | Action                                 |
+| ----------- | -------------------------------------- |
+| `R`         | Rescan missing addons with fd          |
+| `C`         | Clear missing addons/paths from config |
+| `I` / `Esc` | Ignore & continue (closes report)      |
+| `←` / `→`   | Select previous/next option            |
+| `↑` / `↓`   | Scroll report text                     |
 
 ## Dependencies
 
@@ -211,6 +211,27 @@ cargo build
 cargo run --release
 cargo test
 ```
+
+## Testing
+
+```bash
+cargo test                          # run all tests
+cargo test --release                # tests with release optimizations
+```
+
+### Coverage (local)
+
+Requires: `cargo install cargo-llvm-cov` + `rustup component add llvm-tools`
+
+```bash
+./coverage.sh                       # run tests + generate HTML report
+cargo llvm-cov --release --all-targets --lcov   # LCOV report → target/coverage/lcov.info
+cargo llvm-cov --release --all-targets --html   # HTML report → target/coverage/html/
+```
+
+Tests live in `tests/`:
+- `tests/config_tests.rs` — 43 tests for Config data manipulation (toggle, delete, move, swap, folder ops, path checks)
+- `tests/utils_tests.rs` — 6 tests for utility functions (`is_command_available`, `resolve_game_exec`)
 
 ## Current Session Context
 

@@ -1,5 +1,7 @@
 use crossterm::{
-    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, MouseEvent, MouseEventKind},
+    event::{
+        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, MouseEvent, MouseEventKind,
+    },
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -8,7 +10,10 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Tabs, Widget},
+    widgets::{
+        Block, Borders, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation,
+        ScrollbarState, Tabs, Widget,
+    },
     Frame, Terminal,
 };
 use std::{
@@ -21,7 +26,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::types::{ACTION_MENU_WIDTH, FD_ADDON_ARGS, FD_FOLDER_ARGS, FD_OUTPUT_LINES_MAX, HELP_MENU_WIDTH, REPORT_HEIGHT_PERCENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT, TUI_POLL_INTERVAL_MS};
+use crate::types::{
+    ACTION_MENU_WIDTH, FD_ADDON_ARGS, FD_FOLDER_ARGS, FD_OUTPUT_LINES_MAX, HELP_MENU_WIDTH,
+    REPORT_HEIGHT_PERCENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT, TUI_POLL_INTERVAL_MS,
+};
 
 use tracing::info;
 
@@ -150,9 +158,17 @@ impl App {
             ("Add Folder", "P     ", FolderMenuAction::AddFolder),
             ("Remove Folder", "Del  ", FolderMenuAction::RemoveFolder),
             ("Select All", "A     ", FolderMenuAction::SelectAllFolders),
-            ("Deselect All", "D     ", FolderMenuAction::DeselectAllFolders),
+            (
+                "Deselect All",
+                "D     ",
+                FolderMenuAction::DeselectAllFolders,
+            ),
             ("Rescan Folders", "R     ", FolderMenuAction::RescanFolders),
-            ("Switch to Addons", "Tab   ", FolderMenuAction::SwitchToAddons),
+            (
+                "Switch to Addons",
+                "Tab   ",
+                FolderMenuAction::SwitchToAddons,
+            ),
             ("Quit", "Q     ", FolderMenuAction::Quit),
         ]
     }
@@ -363,7 +379,10 @@ impl App {
         let scan_path_count = self.config.missing_scan_paths.len();
         self.config.clear_missing_addons();
         let mut text = String::new();
-        text.push_str(&format!("Removed {} missing addons and {} missing scan paths from config.\n", addon_count, scan_path_count));
+        text.push_str(&format!(
+            "Removed {} missing addons and {} missing scan paths from config.\n",
+            addon_count, scan_path_count
+        ));
         text.push_str("Reload the view to see changes.\n");
         self.set_report_text(text, false);
         self.missing_report_mode = false;
@@ -402,7 +421,9 @@ impl App {
     }
 
     fn parse_path_parts(input: &str) -> (PathBuf, String) {
-        let home_dir = std::env::var("HOME").ok().unwrap_or_else(|| "/".to_string());
+        let home_dir = std::env::var("HOME")
+            .ok()
+            .unwrap_or_else(|| "/".to_string());
 
         let expanded = if input.starts_with('~') {
             input.replace("~", &home_dir)
@@ -413,7 +434,10 @@ impl App {
         let search_base = if expanded.ends_with(std::path::MAIN_SEPARATOR) {
             Path::new(&expanded).to_path_buf()
         } else {
-            Path::new(&expanded).parent().unwrap_or(Path::new("/")).to_path_buf()
+            Path::new(&expanded)
+                .parent()
+                .unwrap_or(Path::new("/"))
+                .to_path_buf()
         };
 
         let pattern = Path::new(&expanded)
@@ -424,7 +448,10 @@ impl App {
         (search_base, pattern)
     }
 
-    fn render_suggestions_list(suggestions: &[AddSuggestion], selected: Option<usize>) -> Vec<ListItem<'_>> {
+    fn render_suggestions_list(
+        suggestions: &[AddSuggestion],
+        selected: Option<usize>,
+    ) -> Vec<ListItem<'_>> {
         suggestions
             .iter()
             .enumerate()
@@ -469,9 +496,7 @@ impl App {
             let sug_items = Self::render_suggestions_list(suggestions, selected);
 
             list_state.select(selected);
-            let sug_block = Block::default()
-                .borders(Borders::ALL)
-                .title(title);
+            let sug_block = Block::default().borders(Borders::ALL).title(title);
             let sug_list = List::new(sug_items).block(sug_block);
             f.render_stateful_widget(sug_list, sug_rect, list_state);
         }
@@ -486,7 +511,10 @@ impl App {
     }
 
     pub fn add_mode_input(&self) -> &str {
-        self.add_mode.as_ref().map(|a| a.input.as_str()).unwrap_or("")
+        self.add_mode
+            .as_ref()
+            .map(|a| a.input.as_str())
+            .unwrap_or("")
     }
 
     pub fn add_mode_selected(&self) -> Option<usize> {
@@ -494,7 +522,10 @@ impl App {
     }
 
     pub fn update_suggestions(&mut self) {
-        let input_str: String = match &self.add_mode { Some(m) => m.input.clone(), None => String::new() };
+        let input_str: String = match &self.add_mode {
+            Some(m) => m.input.clone(),
+            None => String::new(),
+        };
         let input = input_str.as_str();
         if input.is_empty() {
             if self.add_mode.is_some() {
@@ -524,7 +555,9 @@ impl App {
             if output.status.success() {
                 let stdout = String::from_utf8_lossy(&output.stdout);
                 for line in stdout.lines().take(FD_OUTPUT_LINES_MAX) {
-                    let line = line.trim_end_matches('/').trim_end_matches(std::path::MAIN_SEPARATOR);
+                    let line = line
+                        .trim_end_matches('/')
+                        .trim_end_matches(std::path::MAIN_SEPARATOR);
                     if line.is_empty() {
                         continue;
                     }
@@ -590,14 +623,14 @@ impl App {
             }
             let ends_with_sep = mode.input.ends_with(std::path::MAIN_SEPARATOR);
             let input_changed = mode.input.len() != old_len;
-            
+
             if input_changed && self.config.settings.show_suggestions {
                 if ends_with_sep || !mode.show_suggestions {
                     mode.show_suggestions = true;
                     mode.selected_suggestion = Some(0);
                 }
             }
-            
+
             if input_changed && (mode.show_suggestions || ends_with_sep) {
                 self.update_suggestions();
             }
@@ -692,7 +725,9 @@ impl App {
                 if output.status.success() {
                     let stdout = String::from_utf8_lossy(&output.stdout);
                     for line in stdout.lines().take(FD_OUTPUT_LINES_MAX) {
-                        let line = line.trim_end_matches('/').trim_end_matches(std::path::MAIN_SEPARATOR);
+                        let line = line
+                            .trim_end_matches('/')
+                            .trim_end_matches(std::path::MAIN_SEPARATOR);
                         if line.is_empty() {
                             continue;
                         }
@@ -726,7 +761,10 @@ impl App {
                     self.message = format!("Added folder: {}", path);
                     info!("Added folder: {}", path);
                 } else if matches!(
-                    pathbuf.extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref(),
+                    pathbuf
+                        .extension()
+                        .map(|ext| ext.to_string_lossy().to_lowercase())
+                        .as_deref(),
                     Some("wad" | "pk3")
                 ) {
                     let file_config = crate::scan::import_from_files(&[pathbuf]);
@@ -803,7 +841,10 @@ impl App {
                 }
             }
             MenuAction::ExpandAll => {
-                let folders: Vec<String> = self.config.addons.iter()
+                let folders: Vec<String> = self
+                    .config
+                    .addons
+                    .iter()
                     .filter_map(|(_name, addon)| {
                         PathBuf::from(&addon.path)
                             .parent()
@@ -817,7 +858,10 @@ impl App {
                 }
             }
             MenuAction::CollapseAll => {
-                let folders: Vec<String> = self.config.addons.iter()
+                let folders: Vec<String> = self
+                    .config
+                    .addons
+                    .iter()
                     .filter_map(|(_name, addon)| {
                         PathBuf::from(&addon.path)
                             .parent()
@@ -837,17 +881,24 @@ impl App {
                     match item {
                         TreeItem::Folder { name, .. } => {
                             let folder_path = name.clone();
-                            let fragment: Vec<String> = items.iter()
+                            let fragment: Vec<String> = items
+                                .iter()
                                 .skip(self.selected_item + 1)
                                 .take_while(|i| matches!(i, TreeItem::File { .. }))
                                 .filter_map(|i| {
                                     if let TreeItem::File { name, .. } = i {
-                                        self.config.addons.get(name).map(|a| {
-                                            PathBuf::from(&a.path)
-                                                .parent()
-                                                .map(|p| p.to_string_lossy().to_string())
-                                                .unwrap_or_else(|| "Root".to_string()) == folder_path
-                                        }).unwrap_or(false).then(|| name.clone())
+                                        self.config
+                                            .addons
+                                            .get(name)
+                                            .map(|a| {
+                                                PathBuf::from(&a.path)
+                                                    .parent()
+                                                    .map(|p| p.to_string_lossy().to_string())
+                                                    .unwrap_or_else(|| "Root".to_string())
+                                                    == folder_path
+                                            })
+                                            .unwrap_or(false)
+                                            .then(|| name.clone())
                                     } else {
                                         None
                                     }
@@ -855,17 +906,24 @@ impl App {
                                 .collect();
                             if !fragment.is_empty() {
                                 let items_before = &items[..self.selected_item];
-                                let other: Vec<String> = items_before.iter()
+                                let other: Vec<String> = items_before
+                                    .iter()
                                     .rev()
                                     .take_while(|i| matches!(i, TreeItem::File { .. }))
                                     .filter_map(|i| {
                                         if let TreeItem::File { name, .. } = i {
-                                            self.config.addons.get(name.as_str()).map(|a| {
-                                                PathBuf::from(&a.path)
-                                                    .parent()
-                                                    .map(|p| p.to_string_lossy().to_string())
-                                                    .unwrap_or_else(|| "Root".to_string()) != folder_path
-                                            }).unwrap_or(false).then(|| name.clone())
+                                            self.config
+                                                .addons
+                                                .get(name.as_str())
+                                                .map(|a| {
+                                                    PathBuf::from(&a.path)
+                                                        .parent()
+                                                        .map(|p| p.to_string_lossy().to_string())
+                                                        .unwrap_or_else(|| "Root".to_string())
+                                                        != folder_path
+                                                })
+                                                .unwrap_or(false)
+                                                .then(|| name.clone())
                                         } else {
                                             None
                                         }
@@ -892,17 +950,24 @@ impl App {
                     match item {
                         TreeItem::Folder { name, .. } => {
                             let folder_path = name.clone();
-                            let fragment: Vec<String> = items.iter()
+                            let fragment: Vec<String> = items
+                                .iter()
                                 .skip(self.selected_item + 1)
                                 .take_while(|i| matches!(i, TreeItem::File { .. }))
                                 .filter_map(|i| {
                                     if let TreeItem::File { name, .. } = i {
-                                        self.config.addons.get(name).map(|a| {
-                                            PathBuf::from(&a.path)
-                                                .parent()
-                                                .map(|p| p.to_string_lossy().to_string())
-                                                .unwrap_or_else(|| "Root".to_string()) == folder_path
-                                        }).unwrap_or(false).then(|| name.clone())
+                                        self.config
+                                            .addons
+                                            .get(name)
+                                            .map(|a| {
+                                                PathBuf::from(&a.path)
+                                                    .parent()
+                                                    .map(|p| p.to_string_lossy().to_string())
+                                                    .unwrap_or_else(|| "Root".to_string())
+                                                    == folder_path
+                                            })
+                                            .unwrap_or(false)
+                                            .then(|| name.clone())
                                     } else {
                                         None
                                     }
@@ -910,22 +975,34 @@ impl App {
                                 .collect();
                             if !fragment.is_empty() {
                                 let items_after = &items[self.selected_item + 1..];
-                                let has_folder_after = items_after.iter().any(|i| matches!(i, TreeItem::Folder { .. }));
+                                let has_folder_after = items_after
+                                    .iter()
+                                    .any(|i| matches!(i, TreeItem::Folder { .. }));
                                 if has_folder_after {
-                                    let skip_current: Vec<&TreeItem> = items_after.iter()
+                                    let skip_current: Vec<&TreeItem> = items_after
+                                        .iter()
                                         .skip_while(|i| matches!(i, TreeItem::File { .. }))
                                         .skip_while(|i| matches!(i, TreeItem::Folder { .. }))
                                         .collect();
-                                    let other: Vec<String> = skip_current.iter()
+                                    let other: Vec<String> = skip_current
+                                        .iter()
                                         .take_while(|i| matches!(i, TreeItem::File { .. }))
                                         .filter_map(|i| {
                                             if let TreeItem::File { name, .. } = i {
-                                                self.config.addons.get(name).map(|a| {
-                                                    PathBuf::from(&a.path)
-                                                        .parent()
-                                                        .map(|p| p.to_string_lossy().to_string())
-                                                        .unwrap_or_else(|| "Root".to_string()) != folder_path
-                                                }).unwrap_or(false).then(|| name.clone())
+                                                self.config
+                                                    .addons
+                                                    .get(name)
+                                                    .map(|a| {
+                                                        PathBuf::from(&a.path)
+                                                            .parent()
+                                                            .map(|p| {
+                                                                p.to_string_lossy().to_string()
+                                                            })
+                                                            .unwrap_or_else(|| "Root".to_string())
+                                                            != folder_path
+                                                    })
+                                                    .unwrap_or(false)
+                                                    .then(|| name.clone())
                                             } else {
                                                 None
                                             }
@@ -982,7 +1059,11 @@ impl App {
                     self.message = "No addons loaded. Import some via CLI first:".to_string();
                 } else {
                     let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
-                    let game = if self.game_exec == "gzdoom" { "GZDoom" } else { "Uzdoom" };
+                    let game = if self.game_exec == "gzdoom" {
+                        "GZDoom"
+                    } else {
+                        "UZdoom"
+                    };
                     self.message = format!("Launching {} with {} addons...", game, selected);
                     self.run_uzdoom();
                 }
@@ -997,7 +1078,8 @@ impl App {
             }
             MenuAction::RescanMissing => {
                 self.config.check_addon_paths();
-                let has_missing = !self.config.missing_addons.is_empty() || !self.config.missing_scan_paths.is_empty();
+                let has_missing = !self.config.missing_addons.is_empty()
+                    || !self.config.missing_scan_paths.is_empty();
                 if has_missing {
                     self.missing_report_mode = true;
                     let mut report = String::new();
@@ -1085,7 +1167,9 @@ impl App {
             self.list_state.select(Some(self.selected_item));
         }
 
-        let max_scroll = items.len().saturating_sub(self.list_rect.map(|r| r.height as usize).unwrap_or(1));
+        let max_scroll = items
+            .len()
+            .saturating_sub(self.list_rect.map(|r| r.height as usize).unwrap_or(1));
         if self.scroll_offset > max_scroll {
             self.scroll_offset = max_scroll;
         }
@@ -1094,7 +1178,10 @@ impl App {
     fn track_moved_item(&mut self, original_item: &TreeItem, new_items: &[TreeItem]) {
         match original_item {
             TreeItem::Folder { name, .. } => {
-                if let Some(folder_idx) = new_items.iter().position(|i| matches!(i, TreeItem::Folder { name: n, .. } if n == name)) {
+                if let Some(folder_idx) = new_items
+                    .iter()
+                    .position(|i| matches!(i, TreeItem::Folder { name: n, .. } if n == name))
+                {
                     self.selected_item = folder_idx;
                 }
             }
@@ -1146,14 +1233,22 @@ impl App {
             let is_expanded = self.config.get_folder_expanded(&folder_path);
 
             if folder_changed {
-                let items_in_folder = self.config.addon_order.iter()
+                let items_in_folder = self
+                    .config
+                    .addon_order
+                    .iter()
                     .filter(|n| {
-                        self.config.addons.get(*n).map(|a| {
-                            PathBuf::from(&a.path)
-                                .parent()
-                                .map(|p| p.to_string_lossy().to_string())
-                                .unwrap_or_else(|| "Root".to_string()) == folder_path
-                        }).unwrap_or(false)
+                        self.config
+                            .addons
+                            .get(*n)
+                            .map(|a| {
+                                PathBuf::from(&a.path)
+                                    .parent()
+                                    .map(|p| p.to_string_lossy().to_string())
+                                    .unwrap_or_else(|| "Root".to_string())
+                                    == folder_path
+                            })
+                            .unwrap_or(false)
                     })
                     .count();
                 items.push(TreeItem::Folder {
@@ -1176,8 +1271,6 @@ impl App {
         items
     }
 
-
-
     pub fn handle_key(&mut self, key: KeyCode) {
         if self.folder_add_mode.is_some() {
             match key {
@@ -1190,13 +1283,23 @@ impl App {
                     return;
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
-                    if self.folder_add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
+                    if self
+                        .folder_add_mode
+                        .as_ref()
+                        .map(|m| m.show_suggestions)
+                        .unwrap_or(false)
+                    {
                         self.select_folder_suggestion(-1);
                     }
                     return;
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
-                    if self.folder_add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
+                    if self
+                        .folder_add_mode
+                        .as_ref()
+                        .map(|m| m.show_suggestions)
+                        .unwrap_or(false)
+                    {
                         self.select_folder_suggestion(1);
                     }
                     return;
@@ -1285,21 +1388,44 @@ impl App {
                     return;
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
-                    if self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
+                    if self
+                        .add_mode
+                        .as_ref()
+                        .map(|m| m.show_suggestions)
+                        .unwrap_or(false)
+                    {
                         self.select_suggestion(-1);
                     }
                     return;
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
-                    if self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
+                    if self
+                        .add_mode
+                        .as_ref()
+                        .map(|m| m.show_suggestions)
+                        .unwrap_or(false)
+                    {
                         self.select_suggestion(1);
                     }
                     return;
                 }
                 KeyCode::Enter => {
-                    if self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
-                        let selected = self.add_mode.as_ref().and_then(|m| m.selected_suggestion).unwrap_or(0);
-                        let count = self.add_mode.as_ref().map(|m| m.suggestions.len()).unwrap_or(0);
+                    if self
+                        .add_mode
+                        .as_ref()
+                        .map(|m| m.show_suggestions)
+                        .unwrap_or(false)
+                    {
+                        let selected = self
+                            .add_mode
+                            .as_ref()
+                            .and_then(|m| m.selected_suggestion)
+                            .unwrap_or(0);
+                        let count = self
+                            .add_mode
+                            .as_ref()
+                            .map(|m| m.suggestions.len())
+                            .unwrap_or(0);
                         if selected < count {
                             self.fill_suggestion();
                         }
@@ -1605,7 +1731,11 @@ impl App {
                     self.message = "No addons loaded. Import some via CLI first:".to_string();
                 } else {
                     let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
-                    let game = if self.game_exec == "gzdoom" { "GZDoom" } else { "Uzdoom" };
+                    let game = if self.game_exec == "gzdoom" {
+                        "GZDoom"
+                    } else {
+                        "UZdoom"
+                    };
                     self.message = format!("Launching {} with {} addons...", game, selected);
                     self.run_uzdoom();
                 }
@@ -1716,7 +1846,10 @@ impl App {
                     self.list_state.select(Some(self.selected_item));
                 }
                 KeyCode::Char('+') | KeyCode::Char('=') => {
-                    let folders: Vec<String> = self.config.addons.iter()
+                    let folders: Vec<String> = self
+                        .config
+                        .addons
+                        .iter()
                         .filter_map(|(_name, addon)| {
                             PathBuf::from(&addon.path)
                                 .parent()
@@ -1734,7 +1867,10 @@ impl App {
                     }
                 }
                 KeyCode::Char('-') => {
-                    let folders: Vec<String> = self.config.addons.iter()
+                    let folders: Vec<String> = self
+                        .config
+                        .addons
+                        .iter()
                         .filter_map(|(_name, addon)| {
                             PathBuf::from(&addon.path)
                                 .parent()
@@ -1776,41 +1912,55 @@ impl App {
                     match item {
                         TreeItem::Folder { name, .. } => {
                             let folder_path = name.clone();
-                            
-                            let fragment: Vec<String> = items_after.iter()
+
+                            let fragment: Vec<String> = items_after
+                                .iter()
                                 .take_while(|i| matches!(i, TreeItem::File { .. }))
                                 .filter_map(|i| {
                                     if let TreeItem::File { name, .. } = i {
-                                        self.config.addons.get(name).map(|a| {
-                                            PathBuf::from(&a.path)
-                                                .parent()
-                                                .map(|p| p.to_string_lossy().to_string())
-                                                .unwrap_or_else(|| "Root".to_string()) == folder_path
-                                        }).unwrap_or(false).then(|| name.clone())
+                                        self.config
+                                            .addons
+                                            .get(name)
+                                            .map(|a| {
+                                                PathBuf::from(&a.path)
+                                                    .parent()
+                                                    .map(|p| p.to_string_lossy().to_string())
+                                                    .unwrap_or_else(|| "Root".to_string())
+                                                    == folder_path
+                                            })
+                                            .unwrap_or(false)
+                                            .then(|| name.clone())
                                     } else {
                                         None
                                     }
                                 })
                                 .collect();
-                            
+
                             if !fragment.is_empty() {
-                                let other: Vec<String> = items_before.iter()
+                                let other: Vec<String> = items_before
+                                    .iter()
                                     .rev()
                                     .take_while(|i| matches!(i, TreeItem::File { .. }))
                                     .filter_map(|i| {
                                         if let TreeItem::File { name, .. } = i {
-                                            self.config.addons.get(name.as_str()).map(|a| {
-                                                PathBuf::from(&a.path)
-                                                    .parent()
-                                                    .map(|p| p.to_string_lossy().to_string())
-                                                    .unwrap_or_else(|| "Root".to_string()) != folder_path
-                                            }).unwrap_or(false).then(|| name.clone())
+                                            self.config
+                                                .addons
+                                                .get(name.as_str())
+                                                .map(|a| {
+                                                    PathBuf::from(&a.path)
+                                                        .parent()
+                                                        .map(|p| p.to_string_lossy().to_string())
+                                                        .unwrap_or_else(|| "Root".to_string())
+                                                        != folder_path
+                                                })
+                                                .unwrap_or(false)
+                                                .then(|| name.clone())
                                         } else {
                                             None
                                         }
                                     })
                                     .collect();
-                                
+
                                 if !other.is_empty() {
                                     let mut fragment_reversed = fragment.clone();
                                     fragment_reversed.reverse();
@@ -1835,47 +1985,66 @@ impl App {
                     match item {
                         TreeItem::Folder { name, .. } => {
                             let folder_path = name.clone();
-                            let fragment: Vec<String> = items_after.iter()
+                            let fragment: Vec<String> = items_after
+                                .iter()
                                 .take_while(|i| matches!(i, TreeItem::File { .. }))
                                 .filter_map(|i| {
                                     if let TreeItem::File { name, .. } = i {
-                                        self.config.addons.get(name).map(|a| {
-                                            PathBuf::from(&a.path)
-                                                .parent()
-                                                .map(|p| p.to_string_lossy().to_string())
-                                                .unwrap_or_else(|| "Root".to_string()) == folder_path
-                                        }).unwrap_or(false).then(|| name.clone())
+                                        self.config
+                                            .addons
+                                            .get(name)
+                                            .map(|a| {
+                                                PathBuf::from(&a.path)
+                                                    .parent()
+                                                    .map(|p| p.to_string_lossy().to_string())
+                                                    .unwrap_or_else(|| "Root".to_string())
+                                                    == folder_path
+                                            })
+                                            .unwrap_or(false)
+                                            .then(|| name.clone())
                                     } else {
                                         None
                                     }
                                 })
                                 .collect();
-                            
+
                             if !fragment.is_empty() {
-                                let has_folder_after = items_after.iter().any(|i| matches!(i, TreeItem::Folder { .. }));
-                                
+                                let has_folder_after = items_after
+                                    .iter()
+                                    .any(|i| matches!(i, TreeItem::Folder { .. }));
+
                                 if has_folder_after {
-                                    let skip_current: Vec<&TreeItem> = items_after.iter()
+                                    let skip_current: Vec<&TreeItem> = items_after
+                                        .iter()
                                         .skip_while(|i| matches!(i, TreeItem::File { .. }))
                                         .skip_while(|i| matches!(i, TreeItem::Folder { .. }))
                                         .collect();
-                                    
-                                    let other: Vec<String> = skip_current.iter()
+
+                                    let other: Vec<String> = skip_current
+                                        .iter()
                                         .take_while(|i| matches!(i, TreeItem::File { .. }))
                                         .filter_map(|i| {
                                             if let TreeItem::File { name, .. } = i {
-                                                self.config.addons.get(name).map(|a| {
-                                                    PathBuf::from(&a.path)
-                                                        .parent()
-                                                        .map(|p| p.to_string_lossy().to_string())
-                                                        .unwrap_or_else(|| "Root".to_string()) != folder_path
-                                                }).unwrap_or(false).then(|| name.clone())
+                                                self.config
+                                                    .addons
+                                                    .get(name)
+                                                    .map(|a| {
+                                                        PathBuf::from(&a.path)
+                                                            .parent()
+                                                            .map(|p| {
+                                                                p.to_string_lossy().to_string()
+                                                            })
+                                                            .unwrap_or_else(|| "Root".to_string())
+                                                            != folder_path
+                                                    })
+                                                    .unwrap_or(false)
+                                                    .then(|| name.clone())
                                             } else {
                                                 None
                                             }
                                         })
                                         .collect();
-                                    
+
                                     if !other.is_empty() {
                                         self.config.swap_groups(&fragment, &other);
                                     }
@@ -1922,7 +2091,12 @@ impl App {
         }
     }
 
-    pub fn handle_mouse(&mut self, event: MouseEvent, list_rect: ratatui::layout::Rect, scroll_offset: usize) {
+    pub fn handle_mouse(
+        &mut self,
+        event: MouseEvent,
+        list_rect: ratatui::layout::Rect,
+        scroll_offset: usize,
+    ) {
         let row = event.row;
         let col = event.column;
 
@@ -1937,7 +2111,11 @@ impl App {
 
         let relative_row = row.saturating_sub(list_rect.top()) as usize;
         let actual_item = relative_row + scroll_offset;
-        let actual_item = if actual_item >= items.len() { items.len().saturating_sub(1) } else { actual_item };
+        let actual_item = if actual_item >= items.len() {
+            items.len().saturating_sub(1)
+        } else {
+            actual_item
+        };
 
         let is_double_click = if let Some(last_click) = self.last_mouse_click {
             let now = Instant::now();
@@ -1983,7 +2161,11 @@ impl App {
         }
 
         let binary = &self.game_exec;
-        let game_name = if self.game_exec == "gzdoom" { "GZDoom" } else { "Uzdoom" };
+        let game_name = if self.game_exec == "gzdoom" {
+            "GZDoom"
+        } else {
+            "UZdoom"
+        };
 
         let mut cmd = if self.prime {
             let mut c = std::process::Command::new("prime-run");
@@ -2000,13 +2182,25 @@ impl App {
         }
 
         let cmd_string = if self.prime {
-            format!("prime-run {} -file {}",
+            format!(
+                "prime-run {} -file {}",
                 binary,
-                paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "))
+                paths
+                    .iter()
+                    .map(|p| format!("\"{}\"", p.display()))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
         } else {
-            format!("{} -file {}",
+            format!(
+                "{} -file {}",
                 binary,
-                paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" "))
+                paths
+                    .iter()
+                    .map(|p| format!("\"{}\"", p.display()))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
         };
 
         info!("Executing: {}", cmd_string);
@@ -2017,7 +2211,11 @@ impl App {
 
         match cmd.spawn() {
             Ok(_child) => {
-                self.message = format!("{} launched with {} addons (detached)", game_name, selected.len());
+                self.message = format!(
+                    "{} launched with {} addons (detached)",
+                    game_name,
+                    selected.len()
+                );
             }
             Err(e) => {
                 self.message = format!("Failed to start {}: {}", game_name, e);
@@ -2051,11 +2249,13 @@ impl App {
             .split(f.area())
         };
 
-        let tree_block = Block::default().borders(Borders::ALL).title(" Addons (in load order)");
+        let tree_block = Block::default()
+            .borders(Borders::ALL)
+            .title(" Addons (in load order)");
         self.list_rect = Some(tree_block.inner(chunks[2]));
 
         let mut header_spans = vec![Span::styled(
-            " Uzdoom Loader ",
+            " UZdoom Loader ",
             Style::default()
                 .fg(Color::White)
                 .bg(Color::Blue)
@@ -2067,22 +2267,44 @@ impl App {
         }
 
         if self.folder_add_mode.is_some() {
-            header_spans.push(Span::styled(" [ADD FOLDER] ", Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD)));
+            header_spans.push(Span::styled(
+                " [ADD FOLDER] ",
+                Style::default()
+                    .fg(Color::Magenta)
+                    .add_modifier(Modifier::BOLD),
+            ));
         } else if self.is_add_mode() {
-            let sug_state = if self.config.settings.show_suggestions { "ON" } else { "OFF" };
-            header_spans.push(Span::styled(format!(" [ADD MODE] [Sug:{}] ", sug_state), Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD)));
+            let sug_state = if self.config.settings.show_suggestions {
+                "ON"
+            } else {
+                "OFF"
+            };
+            header_spans.push(Span::styled(
+                format!(" [ADD MODE] [Sug:{}] ", sug_state),
+                Style::default()
+                    .fg(Color::Magenta)
+                    .add_modifier(Modifier::BOLD),
+            ));
         } else if self.menu_mode {
-            header_spans.push(Span::styled(" [MENU] ", Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD)));
+            header_spans.push(Span::styled(
+                " [MENU] ",
+                Style::default()
+                    .fg(Color::Magenta)
+                    .add_modifier(Modifier::BOLD),
+            ));
         } else if self.current_tab == Tab::ScanPaths {
-            header_spans.push(Span::styled(" [A]dd Path ", Style::default().fg(Color::Yellow)));
+            header_spans.push(Span::styled(
+                " [A]dd Path ",
+                Style::default().fg(Color::Yellow),
+            ));
         } else {
             header_spans.push(Span::styled(" [P]ath ", Style::default().fg(Color::Yellow)));
         }
 
         header_spans.push(Span::styled(" [H]elp ", Style::default().fg(Color::Cyan)));
 
-        let header = Paragraph::new(Line::from(header_spans))
-            .block(Block::default().borders(Borders::ALL));
+        let header =
+            Paragraph::new(Line::from(header_spans)).block(Block::default().borders(Borders::ALL));
         f.render_widget(header, chunks[0]);
 
         if !is_add_mode && !self.message.is_empty() {
@@ -2092,7 +2314,10 @@ impl App {
             f.render_widget(msg, chunks[1]);
         }
 
-        let tab_titles = vec![Tab::Addons.title().to_string(), Tab::ScanPaths.title().to_string()];
+        let tab_titles = vec![
+            Tab::Addons.title().to_string(),
+            Tab::ScanPaths.title().to_string(),
+        ];
         let tab_bar = Tabs::new(tab_titles)
             .select(match self.current_tab {
                 Tab::Addons => 0,
@@ -2129,7 +2354,12 @@ impl App {
                     let prefix = if is_selected { "▸ " } else { "  " };
 
                     let (text, style) = match item {
-                        TreeItem::Folder { name, expanded, child_count, .. } => {
+                        TreeItem::Folder {
+                            name,
+                            expanded,
+                            child_count,
+                            ..
+                        } => {
                             let icon = if *expanded { "▼" } else { "▶" };
                             let text = format!("{} {} ({})", icon, name, child_count);
                             let style = if is_selected {
@@ -2157,9 +2387,7 @@ impl App {
                                         .fg(Color::Yellow)
                                         .add_modifier(Modifier::BOLD)
                                 } else {
-                                    Style::default()
-                                        .fg(Color::Red)
-                                        .add_modifier(Modifier::BOLD)
+                                    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
                                 }
                             } else if *selected {
                                 Style::default().fg(Color::Green)
@@ -2179,7 +2407,9 @@ impl App {
             let content_chunk = chunks[content_chunk_index];
 
             if self.current_tab == Tab::Addons {
-                let tree_block = Block::default().borders(Borders::ALL).title(" Addons (in load order)");
+                let tree_block = Block::default()
+                    .borders(Borders::ALL)
+                    .title(" Addons (in load order)");
                 self.list_rect = Some(tree_block.inner(content_chunk));
 
                 let list_area = content_chunk;
@@ -2196,7 +2426,8 @@ impl App {
                     height: list_area.height.saturating_sub(2),
                 };
 
-                self.list_scrollbar_state = ScrollbarState::new(items.len()).position(self.selected_item);
+                self.list_scrollbar_state =
+                    ScrollbarState::new(items.len()).position(self.selected_item);
 
                 let list = List::new(list_items);
                 f.render_widget(tree_block, list_area);
@@ -2243,9 +2474,15 @@ impl App {
                 height: menu_inner.height,
             };
 
-            self.menu_list_state.select(Some(self.menu_list_state.selected().unwrap_or(0).min(commands.len().saturating_sub(1))));
+            self.menu_list_state.select(Some(
+                self.menu_list_state
+                    .selected()
+                    .unwrap_or(0)
+                    .min(commands.len().saturating_sub(1)),
+            ));
 
-            self.menu_scrollbar_state = ScrollbarState::new(commands.len()).position(self.menu_list_state.selected().unwrap_or(0));
+            self.menu_scrollbar_state = ScrollbarState::new(commands.len())
+                .position(self.menu_list_state.selected().unwrap_or(0));
 
             let visible_items = menu_inner.height as usize;
             let mut menu_list_items: Vec<ListItem> = commands
@@ -2254,7 +2491,8 @@ impl App {
                 .map(|(idx, (cmd, shortcut, _))| {
                     let text = format!("{:<25} {}", cmd, shortcut);
                     if idx == self.menu_list_state.selected().unwrap_or(0) {
-                        ListItem::new(Line::from(text)).style(Style::default().add_modifier(Modifier::REVERSED))
+                        ListItem::new(Line::from(text))
+                            .style(Style::default().add_modifier(Modifier::REVERSED))
                     } else {
                         ListItem::new(Line::from(text))
                     }
@@ -2266,7 +2504,11 @@ impl App {
             }
 
             f.render_widget(menu_block, menu_rect);
-            f.render_stateful_widget(List::new(menu_list_items), menu_inner, &mut self.menu_list_state);
+            f.render_stateful_widget(
+                List::new(menu_list_items),
+                menu_inner,
+                &mut self.menu_list_state,
+            );
             f.render_stateful_widget(
                 Scrollbar::new(ScrollbarOrientation::VerticalRight)
                     .begin_symbol(Some("↑"))
@@ -2306,9 +2548,15 @@ impl App {
                 height: help_inner.height,
             };
 
-            self.help_list_state.select(Some(self.help_list_state.selected().unwrap_or(0).min(help_items.len().saturating_sub(1))));
+            self.help_list_state.select(Some(
+                self.help_list_state
+                    .selected()
+                    .unwrap_or(0)
+                    .min(help_items.len().saturating_sub(1)),
+            ));
 
-            self.help_scrollbar_state = ScrollbarState::new(help_items.len()).position(self.help_list_state.selected().unwrap_or(0));
+            self.help_scrollbar_state = ScrollbarState::new(help_items.len())
+                .position(self.help_list_state.selected().unwrap_or(0));
 
             let visible_items = help_inner.height as usize;
             let mut help_list_items: Vec<ListItem> = help_items
@@ -2317,7 +2565,8 @@ impl App {
                 .map(|(idx, (cmd, shortcut))| {
                     let text = format!("{:<25} {}", cmd, shortcut);
                     if idx == self.help_list_state.selected().unwrap_or(0) {
-                        ListItem::new(Line::from(text)).style(Style::default().add_modifier(Modifier::REVERSED))
+                        ListItem::new(Line::from(text))
+                            .style(Style::default().add_modifier(Modifier::REVERSED))
                     } else {
                         ListItem::new(Line::from(text))
                     }
@@ -2329,7 +2578,11 @@ impl App {
             }
 
             f.render_widget(help_block, help_rect);
-            f.render_stateful_widget(List::new(help_list_items), help_inner, &mut self.help_list_state);
+            f.render_stateful_widget(
+                List::new(help_list_items),
+                help_inner,
+                &mut self.help_list_state,
+            );
             f.render_stateful_widget(
                 Scrollbar::new(ScrollbarOrientation::VerticalRight)
                     .begin_symbol(Some("↑"))
@@ -2380,19 +2633,25 @@ impl App {
             };
 
             let separator_line = Line::from(Span::styled(
-                std::iter::repeat('─').take(options_area.width as usize).collect::<String>(),
+                std::iter::repeat('─')
+                    .take(options_area.width as usize)
+                    .collect::<String>(),
                 Style::default(),
             ));
 
             let report_scrollbar_area = Rect {
-                x: text_area.x.saturating_add(text_area.width).saturating_sub(1),
+                x: text_area
+                    .x
+                    .saturating_add(text_area.width)
+                    .saturating_sub(1),
                 y: text_area.y,
                 width: 1,
                 height: text_area.height,
             };
 
             let total_lines = self.missing_report_text.lines().count();
-            self.missing_report_scrollbar_state = ScrollbarState::new(total_lines).position(self.missing_report_scroll_offset);
+            self.missing_report_scrollbar_state =
+                ScrollbarState::new(total_lines).position(self.missing_report_scroll_offset);
 
             let paragraph = Paragraph::new(self.missing_report_text.as_str())
                 .style(Style::reset())
@@ -2406,23 +2665,33 @@ impl App {
             options.push("        ");
             options.push("[I]gnore & Continue");
             let selected_option = self.missing_report_list_state.selected().unwrap_or(2);
-            let option_spans: Vec<Span> = options.iter().enumerate().map(|(i, opt)| {
-                if i == selected_option * 2 {
-                    Span::styled(opt.to_string(), Style::default().add_modifier(Modifier::REVERSED))
-                } else {
-                    Span::raw(opt.to_string())
-                }
-            }).collect();
+            let option_spans: Vec<Span> = options
+                .iter()
+                .enumerate()
+                .map(|(i, opt)| {
+                    if i == selected_option * 2 {
+                        Span::styled(
+                            opt.to_string(),
+                            Style::default().add_modifier(Modifier::REVERSED),
+                        )
+                    } else {
+                        Span::raw(opt.to_string())
+                    }
+                })
+                .collect();
             let option_line = Line::from(option_spans);
 
             f.render_widget(report_block, report_rect);
             f.render_widget(paragraph, text_area);
-            f.render_widget(Paragraph::new(separator_line), Rect {
-                x: options_area.x,
-                y: separator_line_y,
-                width: options_area.width,
-                height: 1,
-            });
+            f.render_widget(
+                Paragraph::new(separator_line),
+                Rect {
+                    x: options_area.x,
+                    y: separator_line_y,
+                    width: options_area.width,
+                    height: 1,
+                },
+            );
             f.render_stateful_widget(
                 Scrollbar::new(ScrollbarOrientation::VerticalRight)
                     .begin_symbol(Some("↑"))
@@ -2435,7 +2704,7 @@ impl App {
 
         if is_add_mode {
             let add_chunk = chunks[2];
-            
+
             if let Some(folder_add) = self.folder_add_mode.as_ref() {
                 let input_text = format!("> {}", folder_add.input);
                 let input_block = Block::default()
@@ -2457,8 +2726,16 @@ impl App {
             } else {
                 let input = self.add_mode_input();
                 let selected_idx = self.add_mode_selected();
-                let show_suggestions = self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false);
-                let suggestions = self.add_mode.as_ref().map(|m| m.suggestions.as_slice()).unwrap_or(&[]);
+                let show_suggestions = self
+                    .add_mode
+                    .as_ref()
+                    .map(|m| m.show_suggestions)
+                    .unwrap_or(false);
+                let suggestions = self
+                    .add_mode
+                    .as_ref()
+                    .map(|m| m.suggestions.as_slice())
+                    .unwrap_or(&[]);
 
                 let input_text = format!("> {} ", input);
                 let input_block = Block::default()
@@ -2536,12 +2813,19 @@ impl App {
                 .enumerate()
                 .map(|(idx, path)| {
                     let is_cursor_selected = idx == self.selected_item;
-                    let folder_selected = self.config.folders.get(path.as_str()).map(|f| f.selected).unwrap_or(false);
+                    let folder_selected = self
+                        .config
+                        .folders
+                        .get(path.as_str())
+                        .map(|f| f.selected)
+                        .unwrap_or(false);
                     let checkbox = if folder_selected { "[x]" } else { "[ ]" };
                     let prefix = if is_cursor_selected { "▸ " } else { "  " };
                     let text = format!("{}{} {}", prefix, checkbox, path);
                     let style = if is_cursor_selected {
-                        Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD)
                     } else if folder_selected {
                         Style::default().fg(Color::Cyan)
                     } else {
@@ -2552,16 +2836,18 @@ impl App {
                 .collect()
         };
 
-        self.list_scrollbar_state = ScrollbarState::new(
-            if folder_keys.is_empty() {
-                1
-            } else {
-                folder_keys.len()
-            }
-        );
+        self.list_scrollbar_state = ScrollbarState::new(if folder_keys.is_empty() {
+            1
+        } else {
+            folder_keys.len()
+        });
 
         f.render_widget(folder_block, area);
-        f.render_stateful_widget(List::new(folder_list_items), folder_inner, &mut self.folder_list_state);
+        f.render_stateful_widget(
+            List::new(folder_list_items),
+            folder_inner,
+            &mut self.folder_list_state,
+        );
         f.render_stateful_widget(
             Scrollbar::new(ScrollbarOrientation::VerticalRight)
                 .begin_symbol(Some("↑"))
@@ -2600,9 +2886,15 @@ impl App {
                 height: menu_inner.height,
             };
 
-            self.folder_menu_list_state.select(Some(self.folder_menu_list_state.selected().unwrap_or(0).min(commands.len().saturating_sub(1))));
+            self.folder_menu_list_state.select(Some(
+                self.folder_menu_list_state
+                    .selected()
+                    .unwrap_or(0)
+                    .min(commands.len().saturating_sub(1)),
+            ));
 
-            self.folder_menu_scrollbar_state = ScrollbarState::new(commands.len()).position(self.folder_menu_list_state.selected().unwrap_or(0));
+            self.folder_menu_scrollbar_state = ScrollbarState::new(commands.len())
+                .position(self.folder_menu_list_state.selected().unwrap_or(0));
 
             let visible_items = menu_inner.height as usize;
             let mut menu_list_items: Vec<ListItem> = commands
@@ -2611,7 +2903,8 @@ impl App {
                 .map(|(idx, (cmd, shortcut, _))| {
                     let text = format!("{:<25} {}", cmd, shortcut);
                     if idx == self.folder_menu_list_state.selected().unwrap_or(0) {
-                        ListItem::new(Line::from(text)).style(Style::default().add_modifier(Modifier::REVERSED))
+                        ListItem::new(Line::from(text))
+                            .style(Style::default().add_modifier(Modifier::REVERSED))
                     } else {
                         ListItem::new(Line::from(text))
                     }
@@ -2623,7 +2916,11 @@ impl App {
             }
 
             f.render_widget(menu_block, menu_rect);
-            f.render_stateful_widget(List::new(menu_list_items), menu_inner, &mut self.folder_menu_list_state);
+            f.render_stateful_widget(
+                List::new(menu_list_items),
+                menu_inner,
+                &mut self.folder_menu_list_state,
+            );
             f.render_stateful_widget(
                 Scrollbar::new(ScrollbarOrientation::VerticalRight)
                     .begin_symbol(Some("↑"))
@@ -2644,7 +2941,8 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path, game_exec: &str)
 
     let mut app = App::new(config, prime, config_file.to_path_buf(), game_exec);
 
-    let has_missing = !app.config.missing_addons.is_empty() || !app.config.missing_scan_paths.is_empty();
+    let has_missing =
+        !app.config.missing_addons.is_empty() || !app.config.missing_scan_paths.is_empty();
     if has_missing {
         app.missing_report_mode = true;
         let mut report = String::new();
@@ -2694,7 +2992,13 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path, game_exec: &str)
                     continue;
                 }
 
-                if key.code == KeyCode::Esc && app.message.is_empty() && !app.is_add_mode() && app.folder_add_mode.is_none() && !app.missing_report_mode && !app.folder_menu_mode {
+                if key.code == KeyCode::Esc
+                    && app.message.is_empty()
+                    && !app.is_add_mode()
+                    && app.folder_add_mode.is_none()
+                    && !app.missing_report_mode
+                    && !app.folder_menu_mode
+                {
                     app.cleanup_scan();
                     break;
                 }
@@ -2711,95 +3015,74 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path, game_exec: &str)
 
                 app.handle_key(key.code);
             }
-            Event::Mouse(mouse) => {
-                match mouse.kind {
-                    MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
-                        if app.help_mode {
-                            let count = App::get_help_items().len();
-                            if mouse.kind == MouseEventKind::ScrollDown {
-                                if let Some(current) = app.help_list_state.selected() {
-                                    if current < count - 1 {
-                                        app.help_list_state.select(Some(current + 1));
-                                    }
-                                }
-                            } else if mouse.kind == MouseEventKind::ScrollUp {
-                                if let Some(current) = app.help_list_state.selected() {
-                                    if current > 0 {
-                                        app.help_list_state.select(Some(current - 1));
-                                    }
+            Event::Mouse(mouse) => match mouse.kind {
+                MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                    if app.help_mode {
+                        let count = App::get_help_items().len();
+                        if mouse.kind == MouseEventKind::ScrollDown {
+                            if let Some(current) = app.help_list_state.selected() {
+                                if current < count - 1 {
+                                    app.help_list_state.select(Some(current + 1));
                                 }
                             }
-                        } else if app.missing_report_mode {
-                            app.handle_report_mouse_scroll(mouse.kind == MouseEventKind::ScrollDown);
-                        } else if app.menu_mode {
-                            let commands = App::get_menu_commands();
-                            let count = commands.len();
-                            if mouse.kind == MouseEventKind::ScrollDown {
-                                if let Some(current) = app.menu_list_state.selected() {
-                                    if current < count - 1 {
-                                        app.menu_list_state.select(Some(current + 1));
-                                    }
-                                }
-                            } else if mouse.kind == MouseEventKind::ScrollUp {
-                                if let Some(current) = app.menu_list_state.selected() {
-                                    if current > 0 {
-                                        app.menu_list_state.select(Some(current - 1));
-                                    }
+                        } else if mouse.kind == MouseEventKind::ScrollUp {
+                            if let Some(current) = app.help_list_state.selected() {
+                                if current > 0 {
+                                    app.help_list_state.select(Some(current - 1));
                                 }
                             }
-                        } else if app.folder_menu_mode {
-                            let commands = App::get_folder_menu_commands();
-                            let count = commands.len();
-                            if mouse.kind == MouseEventKind::ScrollDown {
-                                if let Some(current) = app.folder_menu_list_state.selected() {
-                                    if current < count - 1 {
-                                        app.folder_menu_list_state.select(Some(current + 1));
-                                    }
-                                }
-                            } else if mouse.kind == MouseEventKind::ScrollUp {
-                                if let Some(current) = app.folder_menu_list_state.selected() {
-                                    if current > 0 {
-                                        app.folder_menu_list_state.select(Some(current - 1));
-                                    }
+                        }
+                    } else if app.missing_report_mode {
+                        app.handle_report_mouse_scroll(mouse.kind == MouseEventKind::ScrollDown);
+                    } else if app.menu_mode {
+                        let commands = App::get_menu_commands();
+                        let count = commands.len();
+                        if mouse.kind == MouseEventKind::ScrollDown {
+                            if let Some(current) = app.menu_list_state.selected() {
+                                if current < count - 1 {
+                                    app.menu_list_state.select(Some(current + 1));
                                 }
                             }
-                        } else if app.current_tab == Tab::ScanPaths {
-                            if let Some(folder_rect) = app.folder_list_rect {
-                                let mouse_row = mouse.row as usize;
-                                if mouse_row >= folder_rect.top() as usize && mouse_row <= folder_rect.bottom() as usize {
-                                    let folder_keys: Vec<String> = app.config.folders.keys().cloned().collect();
-                                    let visible_items = folder_rect.height as usize;
-                                    if mouse.kind == MouseEventKind::ScrollDown {
-                                        if app.selected_item < folder_keys.len().saturating_sub(1) {
-                                            app.selected_item += 1;
-                                        }
-                                        if app.selected_item >= app.scroll_offset + visible_items {
-                                            app.scroll_offset += 1;
-                                        }
-                                        app.folder_list_state.select(Some(app.selected_item));
-                                    } else if mouse.kind == MouseEventKind::ScrollUp {
-                                        if app.selected_item > 0 {
-                                            app.selected_item -= 1;
-                                        }
-                                        if app.selected_item < app.scroll_offset {
-                                            app.scroll_offset -= 1;
-                                        }
-                                        app.folder_list_state.select(Some(app.selected_item));
-                                    }
+                        } else if mouse.kind == MouseEventKind::ScrollUp {
+                            if let Some(current) = app.menu_list_state.selected() {
+                                if current > 0 {
+                                    app.menu_list_state.select(Some(current - 1));
                                 }
                             }
-                        } else {
+                        }
+                    } else if app.folder_menu_mode {
+                        let commands = App::get_folder_menu_commands();
+                        let count = commands.len();
+                        if mouse.kind == MouseEventKind::ScrollDown {
+                            if let Some(current) = app.folder_menu_list_state.selected() {
+                                if current < count - 1 {
+                                    app.folder_menu_list_state.select(Some(current + 1));
+                                }
+                            }
+                        } else if mouse.kind == MouseEventKind::ScrollUp {
+                            if let Some(current) = app.folder_menu_list_state.selected() {
+                                if current > 0 {
+                                    app.folder_menu_list_state.select(Some(current - 1));
+                                }
+                            }
+                        }
+                    } else if app.current_tab == Tab::ScanPaths {
+                        if let Some(folder_rect) = app.folder_list_rect {
                             let mouse_row = mouse.row as usize;
-                            if mouse_row >= list_rect.top() as usize && mouse_row <= list_rect.bottom() as usize {
-                                let visible_items = list_rect.height as usize;
+                            if mouse_row >= folder_rect.top() as usize
+                                && mouse_row <= folder_rect.bottom() as usize
+                            {
+                                let folder_keys: Vec<String> =
+                                    app.config.folders.keys().cloned().collect();
+                                let visible_items = folder_rect.height as usize;
                                 if mouse.kind == MouseEventKind::ScrollDown {
-                                    if app.selected_item < app.get_tree_items().len().saturating_sub(1) {
+                                    if app.selected_item < folder_keys.len().saturating_sub(1) {
                                         app.selected_item += 1;
                                     }
                                     if app.selected_item >= app.scroll_offset + visible_items {
                                         app.scroll_offset += 1;
                                     }
-                                    app.list_state.select(Some(app.selected_item));
+                                    app.folder_list_state.select(Some(app.selected_item));
                                 } else if mouse.kind == MouseEventKind::ScrollUp {
                                     if app.selected_item > 0 {
                                         app.selected_item -= 1;
@@ -2807,31 +3090,64 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path, game_exec: &str)
                                     if app.selected_item < app.scroll_offset {
                                         app.scroll_offset -= 1;
                                     }
-                                    app.list_state.select(Some(app.selected_item));
+                                    app.folder_list_state.select(Some(app.selected_item));
                                 }
                             }
                         }
-                    }
-                    MouseEventKind::Down(_) => {
-                        if app.current_tab == Tab::ScanPaths {
-                            if let Some(folder_rect) = app.folder_list_rect {
-                                let mouse_row = mouse.row as usize;
-                                if mouse_row >= folder_rect.top() as usize && mouse_row <= folder_rect.bottom() as usize {
-                                    let relative_row = mouse_row.saturating_sub(folder_rect.top() as usize);
-                                    let actual_item = relative_row + app.scroll_offset;
-                                    let folder_keys: Vec<String> = app.config.folders.keys().cloned().collect();
-                                    let actual_item = if actual_item >= folder_keys.len() { folder_keys.len().saturating_sub(1) } else { actual_item };
-                                    app.selected_item = actual_item;
-                                    app.folder_list_state.select(Some(actual_item));
+                    } else {
+                        let mouse_row = mouse.row as usize;
+                        if mouse_row >= list_rect.top() as usize
+                            && mouse_row <= list_rect.bottom() as usize
+                        {
+                            let visible_items = list_rect.height as usize;
+                            if mouse.kind == MouseEventKind::ScrollDown {
+                                if app.selected_item < app.get_tree_items().len().saturating_sub(1)
+                                {
+                                    app.selected_item += 1;
                                 }
+                                if app.selected_item >= app.scroll_offset + visible_items {
+                                    app.scroll_offset += 1;
+                                }
+                                app.list_state.select(Some(app.selected_item));
+                            } else if mouse.kind == MouseEventKind::ScrollUp {
+                                if app.selected_item > 0 {
+                                    app.selected_item -= 1;
+                                }
+                                if app.selected_item < app.scroll_offset {
+                                    app.scroll_offset -= 1;
+                                }
+                                app.list_state.select(Some(app.selected_item));
                             }
-                        } else {
-                            app.handle_mouse(mouse, list_rect, app.scroll_offset);
                         }
                     }
-                    _ => {}
                 }
-            }
+                MouseEventKind::Down(_) => {
+                    if app.current_tab == Tab::ScanPaths {
+                        if let Some(folder_rect) = app.folder_list_rect {
+                            let mouse_row = mouse.row as usize;
+                            if mouse_row >= folder_rect.top() as usize
+                                && mouse_row <= folder_rect.bottom() as usize
+                            {
+                                let relative_row =
+                                    mouse_row.saturating_sub(folder_rect.top() as usize);
+                                let actual_item = relative_row + app.scroll_offset;
+                                let folder_keys: Vec<String> =
+                                    app.config.folders.keys().cloned().collect();
+                                let actual_item = if actual_item >= folder_keys.len() {
+                                    folder_keys.len().saturating_sub(1)
+                                } else {
+                                    actual_item
+                                };
+                                app.selected_item = actual_item;
+                                app.folder_list_state.select(Some(actual_item));
+                            }
+                        }
+                    } else {
+                        app.handle_mouse(mouse, list_rect, app.scroll_offset);
+                    }
+                }
+                _ => {}
+            },
             _ => {}
         }
 

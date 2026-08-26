@@ -1,0 +1,375 @@
+use std::path::PathBuf;
+use uzdoom_loader::config::{AddonInfo, Config, FolderInfo};
+use uzdoom_loader::ui::{App, TreeItem};
+
+fn sample_config() -> Config {
+    let mut config = Config::default();
+    config.addons.insert("addon1.wad".to_string(), AddonInfo { path: "/home/user/doom/addons/addon1.wad".to_string(), enabled: true });
+    config.addon_order.push("addon1.wad".to_string());
+    config.addons.insert("addon2.pk3".to_string(), AddonInfo { path: "/home/user/doom/addons/addon2.pk3".to_string(), enabled: false });
+    config.addon_order.push("addon2.pk3".to_string());
+    config.addons.insert("other.wad".to_string(), AddonInfo { path: "/home/user/doom/other.wad".to_string(), enabled: true });
+    config.addon_order.push("other.wad".to_string());
+    config
+}
+
+#[test]
+fn test_menu_commands_list() {
+    let commands = App::get_menu_commands();
+    assert!(commands.len() > 0);
+    let action_names: Vec<_> = commands.iter().map(|(name, _, _)| *name).collect();
+    assert!(action_names.contains(&"Toggle Selection"));
+    assert!(action_names.contains(&"Launch"));
+    assert!(action_names.contains(&"Quit"));
+    assert!(action_names.contains(&"Move Up"));
+    assert!(action_names.contains(&"Move Down"));
+}
+
+#[test]
+fn test_folder_menu_commands_list() {
+    let commands = App::get_folder_menu_commands();
+    assert!(commands.len() > 0);
+    let action_names: Vec<_> = commands.iter().map(|(name, _, _)| *name).collect();
+    assert!(action_names.contains(&"Add Folder"));
+    assert!(action_names.contains(&"Remove Folder"));
+    assert!(action_names.contains(&"Quit"));
+    assert!(action_names.contains(&"Rescan Folders"));
+    assert!(action_names.contains(&"Select All"));
+}
+
+#[test]
+fn test_help_items_list() {
+    let items = App::get_help_items();
+    assert!(items.len() > 0);
+    let names: Vec<_> = items.iter().map(|(name, _)| *name).collect();
+    assert!(names.contains(&"Navigate Up"));
+    assert!(names.contains(&"Quit"));
+    assert!(names.contains(&"Toggle Selection"));
+    assert!(names.contains(&"Launch Game"));
+}
+
+#[test]
+fn test_menu_action_tuple_count() {
+    let commands = App::get_menu_commands();
+    for (name, key, _action) in commands {
+        assert!(!name.is_empty(), "Menu action name should not be empty");
+        assert!(!key.is_empty(), "Menu action key should not be empty");
+    }
+}
+
+#[test]
+fn test_folder_menu_action_tuple_count() {
+    let commands = App::get_folder_menu_commands();
+    for (name, key, _action) in commands {
+        assert!(!name.is_empty(), "Folder menu action name should not be empty");
+        assert!(!key.is_empty(), "Folder menu action key should not be empty");
+    }
+}
+
+#[test]
+fn test_app_new_empty_config() {
+    let config = Config::default();
+    let app = App::new(config, false, PathBuf::from("/tmp/test.json"), "uzdoom");
+    assert!(app.is_add_mode() == false);
+}
+
+#[test]
+fn test_app_new_with_config() {
+    let config = sample_config();
+    let app = App::new(config, false, PathBuf::from("/tmp/test.json"), "uzdoom");
+    assert!(app.get_tree_items().len() > 0);
+}
+
+#[test]
+fn test_get_tree_items_basic() {
+    let config = sample_config();
+    let app = App::new(config, false, PathBuf::from("/tmp/test.json"), "uzdoom");
+    let items = app.get_tree_items();
+    assert!(items.len() > 0);
+    assert!(matches!(items[0], TreeItem::Folder { .. }));
+}
+
+#[test]
+fn test_get_tree_items_empty_config() {
+    let config = Config::default();
+    let app = App::new(config, false, PathBuf::from("/tmp/test.json"), "uzdoom");
+    let items = app.get_tree_items();
+    assert!(items.is_empty());
+}
+
+#[test]
+fn test_get_tree_items_folder_structure() {
+    let mut config = sample_config();
+    config.set_folder_expanded("/home/user/doom/addons", true);
+    config.set_folder_expanded("/home/user/doom", true);
+    let app = App::new(config, false, PathBuf::from("/tmp/test.json"), "uzdoom");
+    let items = app.get_tree_items();
+    
+    let folders: Vec<_> = items.iter().filter(|i| matches!(i, TreeItem::Folder { .. })).collect();
+    let files: Vec<_> = items.iter().filter(|i| matches!(i, TreeItem::File { .. })).collect();
+    
+    assert!(folders.len() >= 2);
+    assert!(files.len() >= 2);
+}
+
+#[test]
+fn test_addon_info_default_path() {
+    let addon = AddonInfo { path: String::new(), enabled: true };
+    assert!(addon.path.is_empty());
+}
+
+#[test]
+fn test_addon_info_enabled_true() {
+    let addon = AddonInfo { path: "/test.wad".to_string(), enabled: true };
+    assert!(addon.enabled);
+}
+
+#[test]
+fn test_addon_info_enabled_false() {
+    let addon = AddonInfo { path: "/test.wad".to_string(), enabled: false };
+    assert!(!addon.enabled);
+}
+
+#[test]
+fn test_folder_info_default_expanded() {
+    let folder = FolderInfo { expanded: true, selected: false };
+    assert!(folder.expanded);
+}
+
+#[test]
+fn test_folder_info_default_selected() {
+    let folder = FolderInfo { expanded: true, selected: false };
+    assert!(!folder.selected);
+}
+
+#[test]
+fn test_config_clone() {
+    let config = sample_config();
+    let cloned = config.clone();
+    assert_eq!(config.addons.len(), cloned.addons.len());
+    assert_eq!(config.addon_order.len(), cloned.addon_order.len());
+}
+
+#[test]
+fn test_config_toggle_show_suggestions() {
+    let mut config = sample_config();
+    let tmp_path = std::env::temp_dir().join("uzdoom-test-suggestions.json");
+    config.save(&tmp_path).ok();
+    
+    config.toggle_show_suggestions(&tmp_path).ok();
+    assert!(!config.settings.show_suggestions);
+    
+    config.toggle_show_suggestions(&tmp_path).ok();
+    assert!(config.settings.show_suggestions);
+    
+    let _ = std::fs::remove_file(&tmp_path);
+}
+
+#[test]
+fn test_config_save_load() {
+    let config = sample_config();
+    let tmp_path = std::env::temp_dir().join("uzdoom-test-save-load.json");
+    
+    config.save(&tmp_path).ok();
+    let loaded = Config::load(&tmp_path);
+    
+    assert_eq!(config.addons.len(), loaded.addons.len());
+    assert_eq!(config.addon_order.len(), loaded.addon_order.len());
+    
+    let _ = std::fs::remove_file(&tmp_path);
+}
+
+#[test]
+fn test_config_save_load_preserves_order() {
+    let mut config = sample_config();
+    config.addon_order.swap(0, 2);
+    let tmp_path = std::env::temp_dir().join("uzdoom-test-order.json");
+    
+    config.save(&tmp_path).ok();
+    let loaded = Config::load(&tmp_path);
+    
+    assert_eq!(config.addon_order, loaded.addon_order);
+    
+    let _ = std::fs::remove_file(&tmp_path);
+}
+
+#[test]
+fn test_config_save_load_preserves_folders() {
+    let mut config = sample_config();
+    config.folders.insert("/test/folder".to_string(), FolderInfo { expanded: true, selected: false });
+    let tmp_path = std::env::temp_dir().join("uzdoom-test-folders.json");
+    
+    config.save(&tmp_path).ok();
+    let loaded = Config::load(&tmp_path);
+    
+    assert!(loaded.folders.contains_key("/test/folder"));
+    
+    let _ = std::fs::remove_file(&tmp_path);
+}
+
+#[test]
+fn test_config_load_nonexistent() {
+    let nonexistent = std::env::temp_dir().join("uzdoom-nonexistent-config-xyz.json");
+    let config = Config::load(&nonexistent);
+    assert!(config.addons.is_empty());
+}
+
+#[test]
+fn test_config_load_invalid_json() {
+    let tmp_path = std::env::temp_dir().join("uzdoom-test-invalid.json");
+    std::fs::write(&tmp_path, "{ invalid json }").ok();
+    
+    let config = Config::load(&tmp_path);
+    assert!(config.addons.is_empty());
+    
+    let _ = std::fs::remove_file(&tmp_path);
+}
+
+#[test]
+fn test_config_load_empty_json() {
+    let tmp_path = std::env::temp_dir().join("uzdoom-test-empty.json");
+    std::fs::write(&tmp_path, "{}").ok();
+    
+    let config = Config::load(&tmp_path);
+    assert!(config.addons.is_empty());
+    assert!(config.addon_order.is_empty());
+    
+    let _ = std::fs::remove_file(&tmp_path);
+}
+
+#[test]
+fn test_config_load_preserves_settings() {
+    let tmp_path = std::env::temp_dir().join("uzdoom-test-settings.json");
+    let json = r#"{
+        "addons": {},
+        "addon_order": [],
+        "folders": {},
+        "settings": { "show_suggestions": false }
+    }"#;
+    std::fs::write(&tmp_path, json).ok();
+    
+    let config = Config::load(&tmp_path);
+    assert!(!config.settings.show_suggestions);
+    
+    let _ = std::fs::remove_file(&tmp_path);
+}
+
+#[test]
+fn test_config_total_count_empty() {
+    let config = Config::default();
+    assert_eq!(config.total_count(), 0);
+}
+
+#[test]
+fn test_config_selected_count_empty() {
+    let config = Config::default();
+    assert_eq!(config.selected_count(), 0);
+}
+
+#[test]
+fn test_config_get_ordered_enabled_empty() {
+    let config = Config::default();
+    let enabled = config.get_ordered_enabled();
+    assert!(enabled.is_empty());
+}
+
+#[test]
+fn test_config_addon_order_after_multiple_addons() {
+    let mut config = Config::default();
+    config.addons.insert("a.wad".to_string(), AddonInfo { path: "/a.wad".to_string(), enabled: true });
+    config.addon_order.push("a.wad".to_string());
+    config.addons.insert("b.wad".to_string(), AddonInfo { path: "/b.wad".to_string(), enabled: true });
+    config.addon_order.push("b.wad".to_string());
+    config.addons.insert("c.wad".to_string(), AddonInfo { path: "/c.wad".to_string(), enabled: true });
+    config.addon_order.push("c.wad".to_string());
+    
+    config.move_up("c.wad");
+    config.move_up("c.wad");
+    
+    assert_eq!(config.addon_order[0], "c.wad");
+    assert_eq!(config.addon_order[1], "a.wad");
+    assert_eq!(config.addon_order[2], "b.wad");
+}
+
+#[test]
+fn test_config_swap_groups_complex() {
+    let mut config = Config::default();
+    config.addons.insert("a.wad".to_string(), AddonInfo { path: "/a.wad".to_string(), enabled: true });
+    config.addon_order.push("a.wad".to_string());
+    config.addons.insert("b.wad".to_string(), AddonInfo { path: "/b.wad".to_string(), enabled: true });
+    config.addon_order.push("b.wad".to_string());
+    config.addons.insert("c.wad".to_string(), AddonInfo { path: "/c.wad".to_string(), enabled: true });
+    config.addon_order.push("c.wad".to_string());
+    config.addons.insert("d.wad".to_string(), AddonInfo { path: "/d.wad".to_string(), enabled: true });
+    config.addon_order.push("d.wad".to_string());
+    
+    config.swap_groups(&["a.wad".to_string(), "b.wad".to_string()], &["c.wad".to_string(), "d.wad".to_string()]);
+    assert_eq!(config.addon_order[0], "c.wad");
+    assert_eq!(config.addon_order[1], "d.wad");
+    assert_eq!(config.addon_order[2], "a.wad");
+    assert_eq!(config.addon_order[3], "b.wad");
+}
+
+#[test]
+fn test_config_toggle_addon_multiple_times() {
+    let mut config = Config::default();
+    config.addons.insert("test.wad".to_string(), AddonInfo { path: "/test.wad".to_string(), enabled: true });
+    config.addon_order.push("test.wad".to_string());
+    
+    config.toggle_addon_by_name("test.wad");
+    config.toggle_addon_by_name("test.wad");
+    config.toggle_addon_by_name("test.wad");
+    
+    assert!(!config.addons["test.wad"].enabled);
+}
+
+#[test]
+fn test_config_delete_addon_cleans_order() {
+    let mut config = Config::default();
+    for i in 0..5 {
+        let name = format!("addon{}.wad", i);
+        config.addons.insert(name.clone(), AddonInfo { path: format!("/{}.wad", i), enabled: true });
+        config.addon_order.push(name);
+    }
+    
+    config.delete_addon_by_name("addon2.wad");
+    config.delete_addon_by_name("addon0.wad");
+    
+    assert_eq!(config.addon_order.len(), 3);
+    assert!(!config.addon_order.contains(&"addon0.wad".to_string()));
+    assert!(!config.addon_order.contains(&"addon2.wad".to_string()));
+}
+
+#[test]
+fn test_config_get_path_by_name_empty_config() {
+    let config = Config::default();
+    assert!(config.get_path_by_name("nonexistent").is_none());
+}
+
+#[test]
+fn test_config_get_folder_expanded_empty_config() {
+    let config = Config::default();
+    assert!(!config.get_folder_expanded("/any/path"));
+}
+
+#[test]
+fn test_config_toggle_folder_selection_empty_config() {
+    let mut config = Config::default();
+    config.toggle_folder_selection("/any/path");
+    assert!(!config.folders.contains_key("/any/path"));
+}
+
+#[test]
+fn test_config_set_folder_expanded_empty_config() {
+    let mut config = Config::default();
+    config.set_folder_expanded("/new/path", true);
+    assert!(config.get_folder_expanded("/new/path"));
+}
+
+#[test]
+fn test_config_check_addon_paths_empty() {
+    let mut config = Config::default();
+    config.check_addon_paths();
+    assert!(config.missing_addons.is_empty());
+    assert!(config.missing_scan_paths.is_empty());
+}
