@@ -21,6 +21,8 @@ pub struct Config {
     pub settings: Settings,
     #[serde(default)]
     pub missing_addons: Vec<String>,
+    #[serde(default)]
+    pub missing_scan_paths: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -55,6 +57,7 @@ impl Default for Config {
             folders: BTreeMap::new(),
             settings: Settings::default(),
             missing_addons: Vec::new(),
+            missing_scan_paths: Vec::new(),
         }
     }
 }
@@ -116,6 +119,14 @@ impl Config {
             }
         }
         self.missing_addons = missing;
+
+        let mut missing_paths = Vec::new();
+        for folder_path in self.folders.keys() {
+            if !Path::new(folder_path).exists() {
+                missing_paths.push(folder_path.clone());
+            }
+        }
+        self.missing_scan_paths = missing_paths;
     }
 
     pub fn clear_missing_addons(&mut self) {
@@ -128,7 +139,14 @@ impl Config {
             }
         }
         self.missing_addons.clear();
-        info!("Removed {} missing addons from config", addons_to_remove.len());
+
+        let scan_path_count = self.missing_scan_paths.len();
+        for path in &self.missing_scan_paths {
+            self.folders.remove(path);
+        }
+        self.missing_scan_paths.clear();
+
+        info!("Removed {} missing addons and {} missing scan paths from config", addons_to_remove.len(), scan_path_count);
     }
 
     pub fn rescan_missing_with_fd(&mut self, cancel: &Arc<AtomicBool>) -> String {
@@ -439,6 +457,7 @@ impl Config {
             folders: self.folders.clone(),
             settings: self.settings.clone(),
             missing_addons: self.missing_addons.clone(),
+            missing_scan_paths: self.missing_scan_paths.clone(),
         }
     }
 

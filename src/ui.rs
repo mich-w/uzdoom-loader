@@ -339,10 +339,11 @@ impl App {
 
     fn clear_missing_in_report(&mut self) {
         self.cleanup_scan();
-        let count = self.config.missing_addons.len();
+        let addon_count = self.config.missing_addons.len();
+        let scan_path_count = self.config.missing_scan_paths.len();
         self.config.clear_missing_addons();
         let mut text = String::new();
-        text.push_str(&format!("Removed {} missing addons from config.\n", count));
+        text.push_str(&format!("Removed {} missing addons and {} missing scan paths from config.\n", addon_count, scan_path_count));
         text.push_str("Reload the view to see changes.\n");
         self.set_report_text(text, false);
         self.missing_report_mode = false;
@@ -877,17 +878,29 @@ impl App {
             }
             MenuAction::RescanMissing => {
                 self.config.check_addon_paths();
-                if !self.config.missing_addons.is_empty() {
+                let has_missing = !self.config.missing_addons.is_empty() || !self.config.missing_scan_paths.is_empty();
+                if has_missing {
                     self.missing_report_mode = true;
-                    let mut report = "The following addons are missing:\n\n".to_string();
-                    for name in &self.config.missing_addons {
-                        report.push_str(&format!("  - {}\n", name));
+                    let mut report = String::new();
+                    if !self.config.missing_addons.is_empty() {
+                        report.push_str("The following addons are missing:\n\n");
+                        for name in &self.config.missing_addons {
+                            report.push_str(&format!("  - {}\n", name));
+                        }
+                        report.push_str("\n");
                     }
-                    report.push_str("\nUse R to rescan or I to ignore.\n");
+                    if !self.config.missing_scan_paths.is_empty() {
+                        report.push_str("The following scan paths are missing:\n\n");
+                        for path in &self.config.missing_scan_paths {
+                            report.push_str(&format!("  - {}\n", path));
+                        }
+                        report.push_str("\n");
+                    }
+                    report.push_str("Use R to rescan, C to clear missing, or I to ignore.\n");
                     self.missing_report_text = report;
                     self.missing_report_scroll_offset = 0;
                 } else {
-                    self.message = "All addons are present.".to_string();
+                    self.message = "All addons and scan paths are present.".to_string();
                 }
             }
             MenuAction::Quit => {
@@ -2185,7 +2198,12 @@ impl App {
                 .scroll((self.missing_report_scroll_offset as u16, 0))
                 .wrap(ratatui::widgets::Wrap { trim: true });
 
-            let options = vec!["[R]escan Missing", "        ", "[C]lear Missing", "        ", "[I]gnore & Continue"];
+            let mut options = Vec::new();
+            options.push("[R]escan");
+            options.push("        ");
+            options.push("[C]lear Missing");
+            options.push("        ");
+            options.push("[I]gnore & Continue");
             let selected_option = self.missing_report_list_state.selected().unwrap_or(1);
             let option_spans: Vec<Span> = options.iter().enumerate().map(|(i, opt)| {
                 if i == selected_option * 2 {
@@ -2446,17 +2464,29 @@ pub fn run_tui(config: Config, prime: bool, config_file: &Path) -> io::Result<()
 
     let mut app = App::new(config, prime, config_file.to_path_buf());
 
-    if !app.config.missing_addons.is_empty() {
+    let has_missing = !app.config.missing_addons.is_empty() || !app.config.missing_scan_paths.is_empty();
+    if has_missing {
         app.missing_report_mode = true;
-        let mut report = "The following addons are missing:\n\n".to_string();
-        for name in &app.config.missing_addons {
-            if let Some(addon) = app.config.addons.get(name) {
-                report.push_str(&format!("  - {} ({} )\n", name, addon.path));
-            } else {
-                report.push_str(&format!("  - {}\n", name));
+        let mut report = String::new();
+        if !app.config.missing_addons.is_empty() {
+            report.push_str("The following addons are missing:\n\n");
+            for name in &app.config.missing_addons {
+                if let Some(addon) = app.config.addons.get(name) {
+                    report.push_str(&format!("  - {} ({} )\n", name, addon.path));
+                } else {
+                    report.push_str(&format!("  - {}\n", name));
+                }
             }
+            report.push_str("\n");
         }
-        report.push_str("\nUse R to rescan or I to ignore.\n");
+        if !app.config.missing_scan_paths.is_empty() {
+            report.push_str("The following scan paths are missing:\n\n");
+            for path in &app.config.missing_scan_paths {
+                report.push_str(&format!("  - {}\n", path));
+            }
+            report.push_str("\n");
+        }
+        report.push_str("Use R to rescan, C to clear missing, or I to ignore.\n");
         app.missing_report_text = report;
     }
 
