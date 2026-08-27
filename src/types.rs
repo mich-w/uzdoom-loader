@@ -1,5 +1,77 @@
 /// Shared constants and types for the uzdoom-loader application
 
+use ratatui::style::{Color, Modifier};
+
+// ── UI Colors ──────────────────────────────────────────────────────────────
+
+/// Title bar background (UZdoom Loader header)
+pub const COLOR_TITLE_BAR_BG: Color = Color::LightRed;
+
+/// Title bar / header text
+pub const COLOR_TITLE_TEXT: Color = Color::White;
+
+/// Selection highlight / cursor color (selected folder, selected item, focused widget)
+pub const COLOR_SELECTION: Color = Color::Yellow;
+
+/// Selected addon checkbox text (enabled addon in tree)
+pub const COLOR_SELECTED_ADDON: Color = Color::Red;
+
+/// Deselected / disabled addon text
+pub const COLOR_DESELECTED_ADDON: Color = Color::DarkGray;
+
+/// Unselected scan path folder entry
+pub const COLOR_FOLDER_ENTRY: Color = Color::Red;
+
+/// Selected scan path folder entry (checkbox enabled)
+pub const COLOR_SELECTED_FOLDER: Color = Color::Gray;
+
+/// Addon suggestion items (files in suggestion list)
+pub const COLOR_SUGGESTION_FILE: Color = Color::Red;
+
+/// Folder suggestion items (directories in suggestion list)
+pub const COLOR_SUGGESTION_FOLDER: Color = Color::Gray;
+
+/// Status messages
+pub const COLOR_MESSAGE_TEXT: Color = Color::Yellow;
+
+/// Welcome screen instruction text
+pub const COLOR_WELCOME_TEXT: Color = Color::Yellow;
+
+/// Welcome screen error / example path text
+pub const COLOR_WELCOME_ERROR: Color = Color::Red;
+
+/// Executable detected indicator
+pub const COLOR_EXEC_FOUND: Color = Color::Red;
+
+/// Executable not found warning
+pub const COLOR_EXEC_MISSING: Color = Color::Yellow;
+
+/// Add mode / folder add mode indicator text
+pub const COLOR_ADD_MODE_TEXT: Color = Color::Gray;
+
+/// Launch error popup text
+pub const COLOR_ERROR_TEXT: Color = Color::White;
+
+/// Launch error popup border / title accent
+pub const COLOR_ERROR_BORDER: Color = Color::Red;
+
+/// Launch config text input focused border & text
+pub const COLOR_TEXT_FIELD_FOCUSED: Color = Color::Yellow;
+
+/// Missing addon name (crossed out)
+pub const COLOR_MISSING_ADDON_NAME: Color = Color::DarkGray;
+
+// ── UI Modifiers ───────────────────────────────────────────────────────────
+
+/// Crossed out modifier for missing items
+pub const MODIFIER_CROSSED_OUT: Modifier = Modifier::CROSSED_OUT;
+
+/// Reversed (inverted) modifier for selected/highlighted menu items and tabs
+pub const MODIFIER_REVERSED: Modifier = Modifier::REVERSED;
+
+/// Bold modifier for headers, titles, and folder names
+pub const MODIFIER_BOLD: Modifier = Modifier::BOLD;
+
 /// Number of visible items in the missing report window
 pub const REPORT_VISIBLE_ITEMS: usize = 15;
 

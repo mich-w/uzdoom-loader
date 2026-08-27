@@ -8,7 +8,7 @@ use crossterm::{
 use ratatui::{
     backend::CrosstermBackend,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::{
         Block, Borders, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation,
@@ -26,8 +26,14 @@ use std::{
 };
 
 use crate::types::{
-    ACTION_MENU_WIDTH, FD_ADDON_ARGS, FD_FOLDER_ARGS, FD_OUTPUT_LINES_MAX, HELP_MENU_WIDTH,
-    REPORT_HEIGHT_PERCENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT, TUI_POLL_INTERVAL_MS,
+    ACTION_MENU_WIDTH, COLOR_ADD_MODE_TEXT, COLOR_DESELECTED_ADDON, COLOR_ERROR_BORDER,
+    COLOR_ERROR_TEXT, COLOR_EXEC_FOUND, COLOR_EXEC_MISSING, COLOR_FOLDER_ENTRY, COLOR_MESSAGE_TEXT,
+    COLOR_MISSING_ADDON_NAME, COLOR_SELECTED_ADDON, COLOR_SELECTED_FOLDER, COLOR_SELECTION,
+    COLOR_SUGGESTION_FILE, COLOR_SUGGESTION_FOLDER, COLOR_TEXT_FIELD_FOCUSED, COLOR_TITLE_BAR_BG,
+    COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT, FD_ADDON_ARGS, FD_FOLDER_ARGS,
+    FD_OUTPUT_LINES_MAX, HELP_MENU_WIDTH, MODIFIER_BOLD, MODIFIER_CROSSED_OUT, MODIFIER_REVERSED,
+    REPORT_HEIGHT_PERCENT,
+    REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT, TUI_POLL_INTERVAL_MS,
 };
 
 use tracing::info;
@@ -488,13 +494,13 @@ impl App {
                 let icon = if sug.is_folder { "📁" } else { "📄" };
                 let text = format!("{} {}", icon, sug.path);
                 let style = if sug.is_folder {
-                    Style::default().fg(Color::Cyan)
+                    Style::reset().fg(COLOR_SUGGESTION_FOLDER)
                 } else {
-                    Style::default().fg(Color::Green)
+                    Style::reset().fg(COLOR_SUGGESTION_FILE)
                 };
                 if let Some(selected) = selected {
                     if idx == selected {
-                        ListItem::new(Span::styled(text, style.add_modifier(Modifier::REVERSED)))
+                        ListItem::new(Span::styled(text, style.add_modifier(MODIFIER_REVERSED)))
                     } else {
                         ListItem::new(Span::styled(text, style))
                     }
@@ -1107,9 +1113,7 @@ impl App {
                                             .map(|a| {
                                                 PathBuf::from(&a.path)
                                                     .parent()
-                                                    .map(|p| {
-                                                        p.to_string_lossy().to_string()
-                                                    })
+                                                    .map(|p| p.to_string_lossy().to_string())
                                                     .unwrap_or_else(|| "Root".to_string())
                                                     != folder_path
                                             })
@@ -1175,7 +1179,11 @@ impl App {
             self.message = "No addons loaded. Import some via CLI first:".to_string();
         } else {
             let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
-            let game = if self.game_exec == "gzdoom" { "GZDoom" } else { "UZdoom" };
+            let game = if self.game_exec == "gzdoom" {
+                "GZDoom"
+            } else {
+                "UZdoom"
+            };
             self.message = format!("Launching {} with {} addons...", game, selected);
             self.run_uzdoom();
         }
@@ -1193,8 +1201,8 @@ impl App {
 
     fn action_rescan_missing(&mut self) {
         self.config.check_addon_paths();
-        let has_missing = !self.config.missing_addons.is_empty()
-            || !self.config.missing_scan_paths.is_empty();
+        let has_missing =
+            !self.config.missing_addons.is_empty() || !self.config.missing_scan_paths.is_empty();
         if has_missing {
             self.missing_report_mode = true;
             let mut report = String::new();
@@ -1546,12 +1554,22 @@ impl App {
                 self.toggle_suggestions();
             }
             KeyCode::Up | KeyCode::Char('k') => {
-                if self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
+                if self
+                    .add_mode
+                    .as_ref()
+                    .map(|m| m.show_suggestions)
+                    .unwrap_or(false)
+                {
                     self.select_suggestion(-1);
                 }
             }
             KeyCode::Down | KeyCode::Char('j') => {
-                if self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
+                if self
+                    .add_mode
+                    .as_ref()
+                    .map(|m| m.show_suggestions)
+                    .unwrap_or(false)
+                {
                     self.select_suggestion(1);
                 }
             }
@@ -1946,7 +1964,11 @@ impl App {
                     self.message = "No addons loaded. Import some via CLI first:".to_string();
                 } else {
                     let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
-                    let game = if self.game_exec == "gzdoom" { "GZDoom" } else { "UZdoom" };
+                    let game = if self.game_exec == "gzdoom" {
+                        "GZDoom"
+                    } else {
+                        "UZdoom"
+                    };
                     self.message = format!("Launching {} with {} addons...", game, selected);
                     self.run_uzdoom();
                 }
@@ -2240,9 +2262,7 @@ impl App {
                                                 .map(|a| {
                                                     PathBuf::from(&a.path)
                                                         .parent()
-                                                        .map(|p| {
-                                                            p.to_string_lossy().to_string()
-                                                        })
+                                                        .map(|p| p.to_string_lossy().to_string())
                                                         .unwrap_or_else(|| "Root".to_string())
                                                         != folder_path
                                                 })
@@ -2407,7 +2427,8 @@ impl App {
         }
         self.render_tab_bar(f, &chunks, is_add_mode);
 
-        let should_render_addons = !is_add_mode && self.folder_add_mode.is_none() && self.current_tab == Tab::Addons;
+        let should_render_addons =
+            !is_add_mode && self.folder_add_mode.is_none() && self.current_tab == Tab::Addons;
 
         if !is_add_mode && self.folder_add_mode.is_none() {
             let content_chunk_index = if is_add_mode { 2 } else { 3 };
@@ -2418,7 +2439,8 @@ impl App {
                     let welcome = self.welcome;
                     let selected_item = self.selected_item;
                     let missing_addons = self.config.missing_addons.clone();
-                    Self::build_list_items_owned(items, welcome, selected_item, missing_addons)
+                    let missing_scan_paths = self.config.missing_scan_paths.clone();
+                    Self::build_list_items_owned(items, welcome, selected_item, missing_addons, missing_scan_paths)
                 };
                 self.render_addons_content(f, items, content_chunk, list_items);
             } else {
@@ -2475,7 +2497,12 @@ impl App {
         }
     }
 
-    fn render_header(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect], is_add_mode: bool) {
+    fn render_header(
+        &mut self,
+        f: &mut Frame,
+        chunks: &[ratatui::layout::Rect],
+        is_add_mode: bool,
+    ) {
         let tree_block = Block::default()
             .borders(Borders::ALL)
             .title(" Addons (in load order)");
@@ -2490,30 +2517,33 @@ impl App {
         let mut spans = Vec::new();
         spans.push(Span::styled(
             " UZdoom Loader ",
-            Style::default()
-                .fg(Color::White)
-                .bg(Color::LightRed)
-                .add_modifier(Modifier::BOLD),
+            Style::reset()
+                .fg(COLOR_TITLE_TEXT)
+                .bg(COLOR_TITLE_BAR_BG)
+                .add_modifier(MODIFIER_BOLD),
         ));
-        spans.push(Span::raw(format!(" {} folder(s)  {} addon(s)  ", folders, addons)));
+        spans.push(Span::raw(format!(
+            " {} folder(s)  {} addon(s)  ",
+            folders, addons
+        )));
         if exec_available {
             spans.push(Span::styled(
-                format!("[{} detected]", self.game_exec),
-                Style::default().fg(Color::Green),
+                format!("[{} detected]", self.game_exec).to_ascii_uppercase(),
+                Style::default().fg(COLOR_EXEC_FOUND).add_modifier(MODIFIER_BOLD),
             ));
         } else {
             spans.push(Span::styled(
                 "[no executable detected]",
-                Style::default().fg(Color::Yellow),
+                Style::default().fg(COLOR_EXEC_MISSING).add_modifier(MODIFIER_BOLD),
             ));
         }
 
         if self.folder_add_mode.is_some() {
             spans.push(Span::styled(
                 " [ADD FOLDER] ",
-                Style::default()
-                    .fg(Color::Magenta)
-                    .add_modifier(Modifier::BOLD),
+                Style::reset()
+                    .fg(COLOR_ADD_MODE_TEXT)
+                    .add_modifier(MODIFIER_BOLD),
             ));
         } else if self.is_add_mode() {
             let sug_state = if self.config.settings.show_suggestions {
@@ -2523,16 +2553,16 @@ impl App {
             };
             spans.push(Span::styled(
                 format!(" [ADD MODE] [Sug:{}] ", sug_state),
-                Style::default()
-                    .fg(Color::Magenta)
-                    .add_modifier(Modifier::BOLD),
+                Style::reset()
+                    .fg(COLOR_ADD_MODE_TEXT)
+                    .add_modifier(MODIFIER_BOLD),
             ));
         } else if self.menu_mode {
             spans.push(Span::styled(
                 " [MENU] ",
-                Style::default()
-                    .fg(Color::Magenta)
-                    .add_modifier(Modifier::BOLD),
+                Style::reset()
+                    .fg(COLOR_ADD_MODE_TEXT)
+                    .add_modifier(MODIFIER_BOLD),
             ));
         }
 
@@ -2545,7 +2575,7 @@ impl App {
         if !self.message.is_empty() {
             let msg = Paragraph::new(self.message.as_str())
                 .block(Block::default().borders(Borders::ALL).title(" Message "))
-                .style(Style::default().fg(Color::Yellow));
+                .style(Style::reset().fg(COLOR_MESSAGE_TEXT));
             f.render_widget(msg, chunks[1]);
         }
     }
@@ -2560,14 +2590,20 @@ impl App {
                 Tab::Addons => 0,
                 Tab::ScanPaths => 1,
             })
-            .style(Style::default())
-            .highlight_style(Style::default().add_modifier(Modifier::REVERSED))
+            .style(Style::reset())
+            .highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED))
             .divider("|")
             .block(Block::default().borders(Borders::ALL).title(""));
         f.render_widget(tab_bar, chunks[if is_add_mode { 1 } else { 2 }]);
     }
 
-    fn render_addons_content(&mut self, f: &mut Frame, items: &[TreeItem], content_chunk: ratatui::layout::Rect, list_items: Vec<ListItem>) {
+    fn render_addons_content(
+        &mut self,
+        f: &mut Frame,
+        items: &[TreeItem],
+        content_chunk: ratatui::layout::Rect,
+        list_items: Vec<ListItem>,
+    ) {
         let tree_block = Block::default()
             .borders(Borders::ALL)
             .title(" Addons (in load order)");
@@ -2587,8 +2623,7 @@ impl App {
             height: list_area.height.saturating_sub(2),
         };
 
-        self.list_scrollbar_state =
-            ScrollbarState::new(items.len()).position(self.selected_item);
+        self.list_scrollbar_state = ScrollbarState::new(items.len()).position(self.selected_item);
 
         let list = List::new(list_items).style(Style::reset());
         f.render_widget(tree_block, list_area);
@@ -2608,21 +2643,22 @@ impl App {
         welcome: bool,
         selected_item: usize,
         missing_addons: Vec<String>,
+        missing_scan_paths: Vec<String>,
     ) -> Vec<ListItem<'static>> {
         if welcome && items.is_empty() {
             return vec![
                 ListItem::new(Span::styled(
                     " No addons loaded yet. Import some with:",
-                    Style::default().fg(Color::Yellow),
+                    Style::reset().fg(COLOR_WELCOME_TEXT),
                 )),
                 ListItem::new(Span::styled(
                     " uzdoom-loader /path/to/addon1.pk3 /path/to/addon2.pk3",
-                    Style::default().fg(Color::Green),
+                    Style::reset().fg(COLOR_WELCOME_ERROR),
                 )),
-                ListItem::new(Span::styled("", Style::default())),
+                ListItem::new(Span::styled("", Style::reset())),
                 ListItem::new(Span::styled(
                     " Then re-run the app to see the tree.",
-                    Style::default().fg(Color::Yellow),
+                    Style::reset().fg(COLOR_WELCOME_TEXT),
                 )),
             ];
         }
@@ -2642,37 +2678,54 @@ impl App {
                         ..
                     } => {
                         let icon = if *expanded { "▼" } else { "▶" };
-                        let text = format!("{} {} ({})", icon, name, child_count);
+                        let is_missing_folder = missing_scan_paths.contains(name);
                         let style = if is_selected {
-                            Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD)
+                            Style::reset()
+                                .fg(COLOR_SELECTION)
+                                .add_modifier(MODIFIER_BOLD)
                         } else {
-                            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+                            Style::reset()
+                                .fg(COLOR_SELECTED_ADDON)
+                                .add_modifier(MODIFIER_BOLD)
                         };
-                        ListItem::new(format!("{}{}", prefix, text)).style(style)
+
+                        if is_missing_folder {
+                            let line = Line::from(vec![
+                                Span::styled(format!("{} {} ({}): ", prefix, icon, child_count), style),
+                                Span::styled(format!("{} ", name), Style::reset()
+                                    .fg(COLOR_MISSING_ADDON_NAME)
+                                    .add_modifier(MODIFIER_CROSSED_OUT)),
+                                Span::styled("(missing scan path)", Style::reset()),
+                            ]);
+                            ListItem::new(line)
+                        } else {
+                            let text = format!("{}{} {} ({})", prefix, icon, name, child_count);
+                            ListItem::new(text).style(style)
+                        }
                     }
                     TreeItem::File { name, selected, .. } => {
                         let checkbox = if *selected { "[x]" } else { "[ ]" };
                         let is_missing = missing_addons.contains(name);
                         let normal_style = if is_selected {
                             if *selected {
-                                Style::default()
-                                    .fg(Color::Yellow)
-                                    .add_modifier(Modifier::BOLD)
+                                Style::reset()
+                                    .fg(COLOR_SELECTION)
+                                    .add_modifier(MODIFIER_BOLD)
                             } else {
-                                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+                                Style::reset()
+                                    .fg(COLOR_SELECTED_ADDON)
+                                    .add_modifier(MODIFIER_BOLD)
                             }
                         } else if *selected {
-                            Style::default().fg(Color::Green)
+                            Style::reset().fg(COLOR_SELECTED_ADDON)
                         } else {
-                            Style::default().fg(Color::DarkGray)
+                            Style::reset().fg(COLOR_DESELECTED_ADDON)
                         };
                         if is_missing {
-                            let crossed_style = Style::default()
-                                .fg(Color::Red)
-                                .add_modifier(Modifier::CROSSED_OUT);
-                            let missing_style = Style::default();
+                            let crossed_style = Style::reset()
+                                .fg(COLOR_MISSING_ADDON_NAME)
+                                .add_modifier(MODIFIER_CROSSED_OUT);
+                            let missing_style = Style::reset();
                             let line = Line::from(vec![
                                 Span::styled(format!("{} {} ", prefix, checkbox), normal_style),
                                 Span::styled(format!("{} ", name), crossed_style),
@@ -2738,7 +2791,7 @@ impl App {
                 let text = format!("{:<25} {}", cmd, shortcut);
                 if idx == self.menu_list_state.selected().unwrap_or(0) {
                     ListItem::new(Line::from(text))
-                        .style(Style::default().add_modifier(Modifier::REVERSED))
+                        .style(Style::reset().add_modifier(MODIFIER_REVERSED))
                 } else {
                     ListItem::new(Line::from(text))
                 }
@@ -2812,7 +2865,7 @@ impl App {
                 let text = format!("{:<25} {}", cmd, shortcut);
                 if idx == self.help_list_state.selected().unwrap_or(0) {
                     ListItem::new(Line::from(text))
-                        .style(Style::default().add_modifier(Modifier::REVERSED))
+                        .style(Style::reset().add_modifier(MODIFIER_REVERSED))
                 } else {
                     ListItem::new(Line::from(text))
                 }
@@ -2882,7 +2935,7 @@ impl App {
             std::iter::repeat('─')
                 .take(options_area.width as usize)
                 .collect::<String>(),
-            Style::default(),
+            Style::reset(),
         ));
 
         let report_scrollbar_area = Rect {
@@ -2918,7 +2971,7 @@ impl App {
                 if i == selected_option * 2 {
                     Span::styled(
                         opt.to_string(),
-                        Style::default().add_modifier(Modifier::REVERSED),
+                        Style::reset().add_modifier(MODIFIER_REVERSED),
                     )
                 } else {
                     Span::raw(opt.to_string())
@@ -2968,7 +3021,7 @@ impl App {
         let popup_block = Block::default()
             .borders(Borders::ALL)
             .title(" Launch Error - [Enter/Esc]Close ")
-            .style(Style::reset().fg(Color::Red));
+            .style(Style::reset().fg(COLOR_ERROR_BORDER));
         let popup_inner = popup_block.inner(popup_rect);
 
         f.render_widget(popup_block, popup_rect);
@@ -2983,7 +3036,7 @@ impl App {
         let error_lines: Vec<Line> = self.launch_error_output.lines().map(Line::from).collect();
 
         let paragraph = Paragraph::new(error_lines)
-            .style(Style::reset().fg(Color::White))
+            .style(Style::reset().fg(COLOR_ERROR_TEXT))
             .wrap(ratatui::widgets::Wrap { trim: true });
         f.render_widget(paragraph, text_area);
     }
@@ -3005,9 +3058,7 @@ impl App {
         let clear = ClearRect::new(popup_rect);
         f.render_widget(clear, popup_rect);
 
-        let popup_block = Block::default()
-            .borders(Borders::ALL)
-            .title(" Edit Args ");
+        let popup_block = Block::default().borders(Borders::ALL).title(" Edit Args ");
         let popup_inner = popup_block.inner(popup_rect);
 
         f.render_widget(popup_block, popup_rect);
@@ -3071,7 +3122,7 @@ impl App {
             if btn_focused && i == selected_option {
                 option_spans.push(Span::styled(
                     *opt,
-                    Style::reset().add_modifier(Modifier::REVERSED),
+                    Style::reset().add_modifier(MODIFIER_REVERSED),
                 ));
             } else {
                 option_spans.push(Span::raw(*opt));
@@ -3098,9 +3149,9 @@ impl App {
             .borders(Borders::ALL)
             .title(title)
             .style(if is_focused {
-                Style::default().fg(Color::Yellow)
+                Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED)
             } else {
-                Style::default()
+                Style::reset()
             });
         let text_inner = text_block.inner(area);
 
@@ -3109,7 +3160,7 @@ impl App {
         let cursor_char = Self::cursor_spans(text, cursor, is_focused);
         let para = Paragraph::new(Line::from(cursor_char))
             .style(if is_focused {
-                Style::default().fg(Color::Yellow)
+                Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED)
             } else {
                 Style::reset()
             })
@@ -3126,7 +3177,7 @@ impl App {
             if i == cursor_pos && is_focused {
                 spans.push(Span::styled(
                     format!("{}", c),
-                    Style::default().add_modifier(Modifier::REVERSED),
+                    Style::reset().add_modifier(MODIFIER_REVERSED),
                 ));
             } else {
                 spans.push(Span::raw(format!("{}", c)));
@@ -3136,7 +3187,7 @@ impl App {
         if cursor_pos == chars.len() && is_focused {
             spans.push(Span::styled(
                 " ",
-                Style::default().add_modifier(Modifier::REVERSED),
+                Style::reset().add_modifier(MODIFIER_REVERSED),
             ));
         }
 
@@ -3167,12 +3218,12 @@ impl App {
                         }
                         let action = action.trim_end().to_string();
                         if !action.is_empty() {
-                            spans.push(Span::styled(key, Style::default().fg(Color::Yellow)));
+                            spans.push(Span::styled(key, Style::reset().fg(COLOR_SELECTION)));
                             spans.push(Span::raw(format!(" {} ", action)));
                             continue;
                         }
                     }
-                    spans.push(Span::styled(key, Style::default().fg(Color::Yellow)));
+                    spans.push(Span::styled(key, Style::reset().fg(COLOR_SELECTION)));
                 }
             } else {
                 spans.push(Span::raw(chars[i].to_string()));
@@ -3188,7 +3239,8 @@ impl App {
         if let Some(folder_add) = self.folder_add_mode.as_ref() {
             let input = &folder_add.input;
             let cursor_byte = folder_add.cursor;
-            let cursor_char_idx = input.char_indices()
+            let cursor_char_idx = input
+                .char_indices()
                 .take_while(|(i, _)| *i < cursor_byte)
                 .count();
             let input_chars: Vec<char> = input.chars().collect();
@@ -3198,7 +3250,9 @@ impl App {
             spans.push(Span::raw(" "));
             let input_block = Block::default()
                 .borders(Borders::ALL)
-                .title(Self::styled_title(" Add Folder - [Enter]Confirm [Esc]Cancel "));
+                .title(Self::styled_title(
+                    " Add Folder - [Enter]Confirm [Esc]Cancel ",
+                ));
             let input_para = Paragraph::new(Line::from(spans)).block(input_block);
             f.render_widget(input_para, add_chunk);
 
@@ -3226,8 +3280,13 @@ impl App {
                 .map(|m| m.suggestions.as_slice())
                 .unwrap_or(&[]);
 
-            let cursor_byte = self.add_mode.as_ref().map(|m| m.cursor).unwrap_or(input.len());
-            let cursor_char_idx = input.char_indices()
+            let cursor_byte = self
+                .add_mode
+                .as_ref()
+                .map(|m| m.cursor)
+                .unwrap_or(input.len());
+            let cursor_char_idx = input
+                .char_indices()
                 .take_while(|(i, _)| *i < cursor_byte)
                 .count();
             let input_chars: Vec<char> = input.chars().collect();
@@ -3291,11 +3350,11 @@ impl App {
             vec![
                 ListItem::new(Span::styled(
                     " No folders configured.",
-                    Style::default().fg(Color::Yellow),
+                    Style::reset().fg(COLOR_WELCOME_TEXT),
                 )),
                 ListItem::new(Span::styled(
                     " Press [A] to add a folder to scan.",
-                    Style::default().fg(Color::Yellow),
+                    Style::reset().fg(COLOR_WELCOME_TEXT),
                 )),
             ]
         } else {
@@ -3315,17 +3374,31 @@ impl App {
                         .unwrap_or(false);
                     let checkbox = if folder_selected { "[x]" } else { "[ ]" };
                     let prefix = if is_cursor_selected { "▸ " } else { "  " };
-                    let text = format!("{}{} {}", prefix, checkbox, path);
-                    let style = if is_cursor_selected {
-                        Style::default()
-                            .fg(Color::Yellow)
-                            .add_modifier(Modifier::BOLD)
+                    let is_missing = self.config.missing_scan_paths.contains(&path.to_string());
+
+                    let base_style = if is_cursor_selected {
+                        Style::reset()
+                            .fg(COLOR_SELECTION)
+                            .add_modifier(MODIFIER_BOLD)
                     } else if folder_selected {
-                        Style::default().fg(Color::Cyan)
+                        Style::reset().fg(COLOR_SELECTED_FOLDER)
                     } else {
-                        Style::default().fg(Color::Green)
+                        Style::reset().fg(COLOR_FOLDER_ENTRY)
                     };
-                    ListItem::new(Span::styled(text, style))
+
+                    if is_missing {
+                        let line = Line::from(vec![
+                            Span::styled(format!("{} {} ", prefix, checkbox), base_style),
+                            Span::styled(format!("{} ", path), Style::reset()
+                                .fg(COLOR_MISSING_ADDON_NAME)
+                                .add_modifier(MODIFIER_CROSSED_OUT)),
+                            Span::styled("(missing)", Style::reset()),
+                        ]);
+                        ListItem::new(line)
+                    } else {
+                        let text = format!("{}{} {}", prefix, checkbox, path);
+                        ListItem::new(Span::styled(text, base_style))
+                    }
                 })
                 .collect()
         };
@@ -3398,7 +3471,7 @@ impl App {
                     let text = format!("{:<25} {}", cmd, shortcut);
                     if idx == self.folder_menu_list_state.selected().unwrap_or(0) {
                         ListItem::new(Line::from(text))
-                            .style(Style::default().add_modifier(Modifier::REVERSED))
+                            .style(Style::reset().add_modifier(MODIFIER_REVERSED))
                     } else {
                         ListItem::new(Line::from(text))
                     }
@@ -3538,20 +3611,24 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str) -> io::Resul
                     match (key.code, key.modifiers) {
                         (KeyCode::Left, crossterm::event::KeyModifiers::CONTROL) => {
                             if app.launch_config_focus == 0 {
-                                app.launch_config_pre_cursor = app.launch_config_pre_cursor.saturating_sub(10);
+                                app.launch_config_pre_cursor =
+                                    app.launch_config_pre_cursor.saturating_sub(10);
                             } else if app.launch_config_focus == 1 {
-                                app.launch_config_post_cursor = app.launch_config_post_cursor.saturating_sub(10);
+                                app.launch_config_post_cursor =
+                                    app.launch_config_post_cursor.saturating_sub(10);
                             }
                             continue;
                         }
                         (KeyCode::Right, crossterm::event::KeyModifiers::CONTROL) => {
                             if app.launch_config_focus == 0 {
                                 let max = app.config.settings.pre_args.chars().count();
-                                let new_cursor = (app.launch_config_pre_cursor as isize + 10).max(0) as usize;
+                                let new_cursor =
+                                    (app.launch_config_pre_cursor as isize + 10).max(0) as usize;
                                 app.launch_config_pre_cursor = new_cursor.min(max);
                             } else if app.launch_config_focus == 1 {
                                 let max = app.config.settings.post_args.chars().count();
-                                let new_cursor = (app.launch_config_post_cursor as isize + 10).max(0) as usize;
+                                let new_cursor =
+                                    (app.launch_config_post_cursor as isize + 10).max(0) as usize;
                                 app.launch_config_post_cursor = new_cursor.min(max);
                             }
                             continue;
