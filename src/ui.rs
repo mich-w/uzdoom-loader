@@ -98,6 +98,7 @@ pub struct App {
 #[derive(Debug)]
 pub struct AddMode {
     pub input: String,
+    pub cursor: usize,
     pub suggestions: Vec<AddSuggestion>,
     pub selected_suggestion: Option<usize>,
     pub show_suggestions: bool,
@@ -142,6 +143,7 @@ impl Tab {
 #[derive(Debug)]
 pub struct FolderAddMode {
     pub input: String,
+    pub cursor: usize,
     pub suggestions: Vec<AddSuggestion>,
     pub selected_suggestion: Option<usize>,
     pub show_suggestions: bool,
@@ -185,6 +187,7 @@ impl App {
             FolderMenuAction::AddFolder => {
                 self.folder_add_mode = Some(FolderAddMode {
                     input: String::new(),
+                    cursor: 0,
                     suggestions: Vec::new(),
                     selected_suggestion: None,
                     show_suggestions: self.config.settings.show_suggestions,
@@ -438,6 +441,7 @@ impl App {
     pub fn enter_add_mode(&mut self) {
         self.add_mode = Some(AddMode {
             input: String::new(),
+            cursor: 0,
             suggestions: Vec::new(),
             selected_suggestion: None,
             show_suggestions: self.config.settings.show_suggestions,
@@ -556,7 +560,8 @@ impl App {
             if self.add_mode.is_some() {
                 let mode = self.add_mode.take().unwrap();
                 self.add_mode = Some(AddMode {
-                    input: mode.input,
+                    input: mode.input.clone(),
+                    cursor: mode.cursor,
                     suggestions: Vec::new(),
                     selected_suggestion: None,
                     show_suggestions: false,
@@ -625,7 +630,8 @@ impl App {
         if self.add_mode.is_some() {
             let mode = self.add_mode.take().unwrap();
             self.add_mode = Some(AddMode {
-                input: mode.input,
+                input: mode.input.clone(),
+                cursor: mode.cursor,
                 suggestions,
                 selected_suggestion: sel,
                 show_suggestions: mode.show_suggestions,
@@ -637,12 +643,29 @@ impl App {
     pub fn type_in_add_mode(&mut self, key: KeyCode) {
         if let Some(mode) = self.add_mode.as_mut() {
             let old_len = mode.input.len();
+            let cursor = mode.cursor;
+            let mut chars: Vec<char> = mode.input.chars().collect();
             match key {
                 KeyCode::Char(c) => {
-                    mode.input.push(c);
+                    if cursor < chars.len() {
+                        chars.insert(cursor, c);
+                        mode.input = chars.iter().collect();
+                        mode.cursor = cursor + 1;
+                    } else {
+                        mode.input.push(c);
+                        mode.cursor = cursor + 1;
+                    }
                 }
                 KeyCode::Backspace => {
-                    mode.input.pop();
+                    if cursor > 0 {
+                        if cursor < chars.len() {
+                            chars.remove(cursor);
+                        } else {
+                            chars.pop();
+                        }
+                        mode.input = chars.iter().collect();
+                        mode.cursor = cursor - 1;
+                    }
                 }
                 _ => {}
             }
@@ -694,10 +717,59 @@ impl App {
             if let Some(idx) = mode.selected_suggestion {
                 if let Some(suggestion) = mode.suggestions.get(idx) {
                     mode.input = suggestion.path.clone();
+                    mode.cursor = mode.input.len();
                     mode.selected_suggestion = None;
                     self.update_suggestions();
                 }
             }
+        }
+    }
+
+    pub fn move_cursor_in_add_mode(&mut self, delta: isize) {
+        if let Some(mode) = self.add_mode.as_mut() {
+            let input = &mode.input;
+            let cursor_byte = mode.cursor;
+            let chars: Vec<char> = input.chars().collect();
+            let total_chars = chars.len();
+            let current_char_pos = input
+                .char_indices()
+                .take_while(|(byte_pos, _)| *byte_pos < cursor_byte)
+                .count();
+            let new_char_pos = if delta > 0 {
+                (current_char_pos as isize + delta).min(total_chars as isize) as usize
+            } else {
+                (current_char_pos as isize + delta).max(0) as usize
+            };
+            let target_byte = input
+                .char_indices()
+                .nth(new_char_pos)
+                .map(|(i, _)| i)
+                .unwrap_or(input.len());
+            mode.cursor = target_byte;
+        }
+    }
+
+    pub fn move_cursor_in_folder_add_mode(&mut self, delta: isize) {
+        if let Some(mode) = self.folder_add_mode.as_mut() {
+            let input = &mode.input;
+            let cursor_byte = mode.cursor;
+            let chars: Vec<char> = input.chars().collect();
+            let total_chars = chars.len();
+            let current_char_pos = input
+                .char_indices()
+                .take_while(|(byte_pos, _)| *byte_pos < cursor_byte)
+                .count();
+            let new_char_pos = if delta > 0 {
+                (current_char_pos as isize + delta).min(total_chars as isize) as usize
+            } else {
+                (current_char_pos as isize + delta).max(0) as usize
+            };
+            let target_byte = input
+                .char_indices()
+                .nth(new_char_pos)
+                .map(|(i, _)| i)
+                .unwrap_or(input.len());
+            mode.cursor = target_byte;
         }
     }
 
@@ -1406,6 +1478,7 @@ impl App {
                                     let suggested_path = mode.suggestions[selected].path.clone();
                                     self.folder_add_mode = Some(FolderAddMode {
                                         input: suggested_path,
+                                        cursor: mode.cursor,
                                         suggestions: mode.suggestions,
                                         selected_suggestion: mode.selected_suggestion,
                                         show_suggestions: mode.show_suggestions,
@@ -1425,6 +1498,7 @@ impl App {
                                 self.message = "Path is not a directory.".to_string();
                                 self.folder_add_mode = Some(FolderAddMode {
                                     input: path,
+                                    cursor: mode.cursor,
                                     suggestions: mode.suggestions,
                                     selected_suggestion: mode.selected_suggestion,
                                     show_suggestions: mode.show_suggestions,
@@ -1818,6 +1892,7 @@ impl App {
             KeyCode::Char('p') | KeyCode::Char('P') => {
                 self.folder_add_mode = Some(FolderAddMode {
                     input: String::new(),
+                    cursor: 0,
                     suggestions: Vec::new(),
                     selected_suggestion: None,
                     show_suggestions: self.config.settings.show_suggestions,
@@ -2497,9 +2572,9 @@ impl App {
         let list_area = content_chunk;
         let list_scrollbar_area = Rect {
             x: list_area.right().saturating_sub(1),
-            y: list_area.y,
+            y: list_area.y.saturating_add(1),
             width: 1,
-            height: list_area.height,
+            height: list_area.height.saturating_sub(2),
         };
         let list_content_area = Rect {
             x: list_area.x.saturating_add(1),
@@ -3027,6 +3102,18 @@ impl App {
 
         f.render_widget(text_block, area);
 
+        let cursor_char = Self::cursor_spans(text, cursor, is_focused);
+        let para = Paragraph::new(Line::from(cursor_char))
+            .style(if is_focused {
+                Style::default().fg(Color::Yellow)
+            } else {
+                Style::reset()
+            })
+            .wrap(ratatui::widgets::Wrap { trim: true });
+        f.render_widget(para, text_inner);
+    }
+
+    fn cursor_spans(text: &str, cursor: usize, is_focused: bool) -> Vec<Span<'static>> {
         let cursor_pos = cursor.min(text.chars().count());
         let mut spans = Vec::new();
         let chars: Vec<char> = text.chars().collect();
@@ -3049,25 +3136,27 @@ impl App {
             ));
         }
 
-        let para = Paragraph::new(Line::from(spans))
-            .style(if is_focused {
-                Style::default().fg(Color::Yellow)
-            } else {
-                Style::reset()
-            })
-            .wrap(ratatui::widgets::Wrap { trim: true });
-        f.render_widget(para, text_inner);
+        spans
     }
 
     fn render_add_mode(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
         let add_chunk = chunks[2];
 
         if let Some(folder_add) = self.folder_add_mode.as_ref() {
-            let input_text = format!("> {}", folder_add.input);
+            let input = &folder_add.input;
+            let cursor_byte = folder_add.cursor;
+            let cursor_char_idx = input.char_indices()
+                .take_while(|(i, _)| *i < cursor_byte)
+                .count();
+            let input_chars: Vec<char> = input.chars().collect();
+            let cursor_char_idx = cursor_char_idx.min(input_chars.len());
+            let mut spans = vec![Span::raw("> ")];
+            spans.extend(Self::cursor_spans(input, cursor_char_idx, true));
+            spans.push(Span::raw(" "));
             let input_block = Block::default()
                 .borders(Borders::ALL)
                 .title(" Add Folder - [Enter]Confirm [Esc]Cancel ");
-            let input_para = Paragraph::new(input_text).block(input_block);
+            let input_para = Paragraph::new(Line::from(spans)).block(input_block);
             f.render_widget(input_para, add_chunk);
 
             if folder_add.show_suggestions && !folder_add.suggestions.is_empty() {
@@ -3094,11 +3183,19 @@ impl App {
                 .map(|m| m.suggestions.as_slice())
                 .unwrap_or(&[]);
 
-            let input_text = format!("> {} ", input);
+            let cursor_byte = self.add_mode.as_ref().map(|m| m.cursor).unwrap_or(input.len());
+            let cursor_char_idx = input.char_indices()
+                .take_while(|(i, _)| *i < cursor_byte)
+                .count();
+            let input_chars: Vec<char> = input.chars().collect();
+            let cursor_char_idx = cursor_char_idx.min(input_chars.len());
+            let mut spans = vec![Span::raw("> ")];
+            spans.extend(Self::cursor_spans(input, cursor_char_idx, true));
+            spans.push(Span::raw(" "));
             let input_block = Block::default()
                 .borders(Borders::ALL)
                 .title(" Add Addon/Folder ");
-            let input_para = Paragraph::new(input_text).block(input_block);
+            let input_para = Paragraph::new(Line::from(spans)).block(input_block);
             f.render_widget(input_para, add_chunk);
 
             if show_suggestions && !suggestions.is_empty() {
@@ -3356,6 +3453,70 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str) -> io::Resul
                         app.missing_report_mode = false;
                     }
                     continue;
+                }
+
+                if app.add_mode.is_some() || app.folder_add_mode.is_some() {
+                    match (key.code, key.modifiers) {
+                        (KeyCode::Left, crossterm::event::KeyModifiers::CONTROL) => {
+                            if app.add_mode.is_some() {
+                                app.move_cursor_in_add_mode(-10);
+                            } else {
+                                app.move_cursor_in_folder_add_mode(-10);
+                            }
+                            continue;
+                        }
+                        (KeyCode::Right, crossterm::event::KeyModifiers::CONTROL) => {
+                            if app.add_mode.is_some() {
+                                app.move_cursor_in_add_mode(10);
+                            } else {
+                                app.move_cursor_in_folder_add_mode(10);
+                            }
+                            continue;
+                        }
+                        (KeyCode::Left, _) => {
+                            if app.add_mode.is_some() {
+                                app.move_cursor_in_add_mode(-1);
+                            } else {
+                                app.move_cursor_in_folder_add_mode(-1);
+                            }
+                            continue;
+                        }
+                        (KeyCode::Right, _) => {
+                            if app.add_mode.is_some() {
+                                app.move_cursor_in_add_mode(1);
+                            } else {
+                                app.move_cursor_in_folder_add_mode(1);
+                            }
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+
+                if app.launch_config_mode {
+                    match (key.code, key.modifiers) {
+                        (KeyCode::Left, crossterm::event::KeyModifiers::CONTROL) => {
+                            if app.launch_config_focus == 0 {
+                                app.launch_config_pre_cursor = app.launch_config_pre_cursor.saturating_sub(10);
+                            } else if app.launch_config_focus == 1 {
+                                app.launch_config_post_cursor = app.launch_config_post_cursor.saturating_sub(10);
+                            }
+                            continue;
+                        }
+                        (KeyCode::Right, crossterm::event::KeyModifiers::CONTROL) => {
+                            if app.launch_config_focus == 0 {
+                                let max = app.config.settings.pre_args.chars().count();
+                                let new_cursor = (app.launch_config_pre_cursor as isize + 10).max(0) as usize;
+                                app.launch_config_pre_cursor = new_cursor.min(max);
+                            } else if app.launch_config_focus == 1 {
+                                let max = app.config.settings.post_args.chars().count();
+                                let new_cursor = (app.launch_config_post_cursor as isize + 10).max(0) as usize;
+                                app.launch_config_post_cursor = new_cursor.min(max);
+                            }
+                            continue;
+                        }
+                        _ => {}
+                    }
                 }
 
                 app.handle_key(key.code);
