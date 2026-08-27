@@ -1,16 +1,14 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::path::Path;
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use crate::types::{ADDON_EXTENSIONS, FD_SEARCH_ARGS, SCAN_EXCLUDE_DIRS};
+use crate::types::{ADDON_EXTENSIONS, SCAN_EXCLUDE_DIRS};
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Config {
@@ -500,22 +498,15 @@ impl Config {
     fn search_with_fd(filename: &str) -> Option<PathBuf> {
         let home_dir = std::env::var("HOME").ok()?;
 
-        let mut args = FD_SEARCH_ARGS.to_vec();
-        args.push(filename);
-        args.push(&home_dir);
+        let results = crate::utils::list_files(
+            std::path::Path::new(&home_dir),
+            filename,
+            &[],
+            10,
+        );
 
-        let output = Command::new("fd")
-            .args(&args)
-            .output()
-            .ok()?;
-
-        if !output.status.success() {
-            return None;
-        }
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        for line in stdout.lines() {
-            let path = PathBuf::from(line);
+        for line in results {
+            let path = PathBuf::from(&line);
             if !line.is_empty() && path.is_file() {
                 return Some(path);
             }

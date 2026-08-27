@@ -31,9 +31,8 @@ use crate::types::{
     COLOR_ERROR_TEXT, COLOR_EXEC_FOUND, COLOR_EXEC_MISSING, COLOR_FOLDER_ENTRY, COLOR_MESSAGE_TEXT,
     COLOR_MISSING_ADDON_NAME, COLOR_SELECTED_ADDON, COLOR_SELECTED_FOLDER, COLOR_SELECTION,
     COLOR_SUGGESTION_FILE, COLOR_SUGGESTION_FOLDER, COLOR_TEXT_FIELD_FOCUSED, COLOR_TITLE_BAR_BG,
-    COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT, FD_ADDON_ARGS, FD_FOLDER_ARGS,
-    FD_OUTPUT_LINES_MAX, HELP_MENU_WIDTH, MODIFIER_BOLD, MODIFIER_CROSSED_OUT, MODIFIER_REVERSED,
-    REPORT_HEIGHT_PERCENT,
+    COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT, FD_OUTPUT_LINES_MAX, HELP_MENU_WIDTH,
+    MODIFIER_BOLD, MODIFIER_CROSSED_OUT, MODIFIER_REVERSED, REPORT_HEIGHT_PERCENT,
     REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT, TUI_POLL_INTERVAL_MS,
 };
 
@@ -619,37 +618,27 @@ impl App {
 
         let (search_base, pattern) = Self::parse_path_parts(input);
 
-        let fd_cmd = std::process::Command::new("fd")
-            .args(FD_ADDON_ARGS)
-            .arg(&pattern)
-            .current_dir(&search_base)
-            .output();
+        let results = crate::utils::list_files(&search_base, &pattern, &[], FD_OUTPUT_LINES_MAX);
 
-        if let Ok(output) = fd_cmd {
-            if output.status.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                for line in stdout.lines().take(FD_OUTPUT_LINES_MAX) {
-                    let line = line
-                        .trim_end_matches('/')
-                        .trim_end_matches(std::path::MAIN_SEPARATOR);
-                    if line.is_empty() {
-                        continue;
-                    }
-                    let full_path = search_base.join(line).to_string_lossy().to_string();
-                    let is_dir = Path::new(&full_path).is_dir();
-                    let suggestion_path = if is_dir {
-                        let mut p = full_path.clone();
-                        p.push('/');
-                        p
-                    } else {
-                        full_path
-                    };
-                    suggestions.push(AddSuggestion {
-                        path: suggestion_path,
-                        is_folder: is_dir,
-                    });
-                }
-            }
+        for line in results {
+            let cleaned = if line.ends_with('/') {
+                &line[..line.len()-1]
+            } else {
+                &line
+            };
+            let full_path = search_base.join(cleaned).to_string_lossy().to_string();
+            let is_dir = Path::new(&full_path).is_dir();
+            let suggestion_path = if is_dir {
+                let mut p = full_path.clone();
+                p.push('/');
+                p
+            } else {
+                full_path
+            };
+            suggestions.push(AddSuggestion {
+                path: suggestion_path,
+                is_folder: is_dir,
+            });
         }
 
         let sel = if self.add_mode.is_some() {
@@ -856,30 +845,20 @@ impl App {
 
             let (search_base, pattern) = Self::parse_path_parts(&input);
 
-            let fd_cmd = std::process::Command::new("fd")
-                .args(FD_FOLDER_ARGS)
-                .arg(&pattern)
-                .current_dir(&search_base)
-                .output();
+            let results = crate::utils::list_files(&search_base, &pattern, &[], FD_OUTPUT_LINES_MAX);
 
-            if let Ok(output) = fd_cmd {
-                if output.status.success() {
-                    let stdout = String::from_utf8_lossy(&output.stdout);
-                    for line in stdout.lines().take(FD_OUTPUT_LINES_MAX) {
-                        let line = line
-                            .trim_end_matches('/')
-                            .trim_end_matches(std::path::MAIN_SEPARATOR);
-                        if line.is_empty() {
-                            continue;
-                        }
-                        let full_path = search_base.join(line).to_string_lossy().to_string();
-                        let suggestion_path = format!("{}/", full_path);
-                        mode.suggestions.push(AddSuggestion {
-                            path: suggestion_path,
-                            is_folder: true,
-                        });
-                    }
-                }
+            for line in results {
+                let cleaned = if line.ends_with('/') {
+                    &line[..line.len()-1]
+                } else {
+                    &line
+                };
+                let full_path = search_base.join(cleaned).to_string_lossy().to_string();
+                let suggestion_path = format!("{}/", full_path);
+                mode.suggestions.push(AddSuggestion {
+                    path: suggestion_path,
+                    is_folder: true,
+                });
             }
 
             if !mode.suggestions.is_empty() {

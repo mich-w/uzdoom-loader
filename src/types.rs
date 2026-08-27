@@ -95,47 +95,6 @@ pub const ADDON_EXTENSIONS: &[&str] = &["wad", "pk3"];
 /// Filesystem entries to exclude during scans
 pub const SCAN_EXCLUDE_DIRS: &[&str] = &["target", ".git", ".Trash", ".Trash-*", "Trash", "trash", "npm", ".cache"];
 
-/// Base fd arguments for interactive suggestions (AddMode - files & directories)
-pub const FD_ADDON_ARGS: &[&str] = &[
-    "-i",
-    "--no-ignore",
-    "--hidden",
-    "--exclude", "target",
-    "--exclude", ".git",
-    "--exclude", ".cache",
-    "--exclude", "npm",
-    "--max-depth", "1",
-];
-
-/// Base fd arguments for folder browsing (FolderAddMode - directories only)
-pub const FD_FOLDER_ARGS: &[&str] = &[
-    "-i",
-    "--type", "d",
-    "--no-ignore",
-    "--hidden",
-    "--exclude", "target",
-    "--exclude", ".git",
-    "--exclude", ".cache",
-    "--exclude", "npm",
-    "--max-depth", "1",
-];
-
-/// fd command arguments for searching missing addons
-pub const FD_SEARCH_ARGS: &[&str] = &[
-    "--no-ignore",
-    "--hidden",
-    "--type", "f",
-    "--exclude", "target",
-    "--exclude", ".git",
-    "--exclude", ".Trash",
-    "--exclude", ".Trash-*",
-    "--exclude", "Trash",
-    "--exclude", "trash",
-    "--exclude", "npm",
-    "--exclude", ".cache",
-    "--fixed-strings",
-];
-
 /// Default config filename
 pub const DEFAULT_CONFIG_FILE: &str = "uzdoom-loader.json";
 
