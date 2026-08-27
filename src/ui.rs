@@ -2568,7 +2568,7 @@ impl App {
                 .add_modifier(MODIFIER_BOLD),
         ));
         spans.push(Span::raw(format!(
-            " {} folder(s)  {} addon(s)  ",
+            "  |  {} folder(s)  |  {} addon(s)  |  ",
             folders, addons
         )));
         if exec_available {
@@ -3650,6 +3650,11 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str) -> io::Resul
         match event::read()? {
             Event::Key(key) => {
                 if key.code == KeyCode::Enter && !app.message.is_empty() {
+                    app.message.clear();
+                    continue;
+                }
+
+                if key.code == KeyCode::Esc && !app.message.is_empty() {
                     app.message.clear();
                     continue;
                 }
