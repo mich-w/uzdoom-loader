@@ -19,7 +19,6 @@ use ratatui::{
 use std::{
     io,
     path::{Path, PathBuf},
-    process::Stdio,
     sync::atomic::{AtomicBool, Ordering},
     sync::Arc,
     thread,
@@ -34,6 +33,7 @@ use crate::types::{
 use tracing::info;
 
 use crate::config::Config;
+use crate::run;
 
 #[derive(Debug)]
 pub enum TreeItem {
@@ -2292,10 +2292,10 @@ impl App {
             "UZdoom"
         };
 
-        let cmd_string = self.build_launch_command(binary, &selected);
+        let cmd_string = run::build_launch_command(&self.config, binary, &selected);
         info!("Executing: {}", cmd_string);
 
-        let (_, rx) = self.spawn_game_process(binary, &selected, game_name);
+        let rx = run::spawn_game_process(&self.config, binary, &selected, game_name);
 
         // Check for result immediately (errors happen quickly)
         if let Ok((is_error, error_text)) = rx.recv_timeout(std::time::Duration::from_millis(100)) {
@@ -2317,94 +2317,6 @@ impl App {
                 selected.len()
             );
         }
-    }
-
-    fn build_launch_command(&self, binary: &str, selected: &[(String, PathBuf)]) -> String {
-        let pre_args: Vec<String> = shlex::split(&self.config.settings.pre_args).unwrap_or_default();
-        let post_args: Vec<String> = shlex::split(&self.config.settings.post_args).unwrap_or_default();
-        let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
-
-        let mut cmd = std::process::Command::new(binary);
-        for arg in &pre_args {
-            cmd.arg(arg.as_str());
-        }
-        for path in &paths {
-            cmd.arg(path);
-        }
-        cmd.arg("-file");
-        for path in &paths {
-            cmd.arg(path);
-        }
-        for arg in &post_args {
-            cmd.arg(arg.as_str());
-        }
-
-        format!(
-            "{} {} -file {} {}",
-            binary,
-            paths
-                .iter()
-                .map(|p| format!("\"{}\"", p.display()))
-                .collect::<Vec<_>>()
-                .join(" "),
-            paths
-                .iter()
-                .map(|p| format!("\"{}\"", p.display()))
-                .collect::<Vec<_>>()
-                .join(" "),
-            self.config.settings.post_args
-        )
-    }
-
-    fn spawn_game_process(
-        &self,
-        binary: &str,
-        selected: &[(String, PathBuf)],
-        game_name: &str,
-    ) -> (std::sync::mpsc::Sender<(bool, String)>, std::sync::mpsc::Receiver<(bool, String)>) {
-        let pre_args: Vec<String> = shlex::split(&self.config.settings.pre_args).unwrap_or_default();
-        let post_args: Vec<String> = shlex::split(&self.config.settings.post_args).unwrap_or_default();
-        let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
-
-        let mut cmd = std::process::Command::new(binary);
-        for arg in &pre_args {
-            cmd.arg(arg.as_str());
-        }
-        for path in &paths {
-            cmd.arg(path);
-        }
-        cmd.arg("-file");
-        for path in &paths {
-            cmd.arg(path);
-        }
-        for arg in &post_args {
-            cmd.arg(arg.as_str());
-        }
-
-        use std::sync::mpsc;
-        let (tx, rx) = mpsc::channel();
-        let tx_for_thread = tx.clone();
-
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-
-        let game_name_owned = game_name.to_string();
-        std::thread::spawn(move || {
-            match cmd.output() {
-                Ok(output) => {
-                    let error_text = String::from_utf8_lossy(&output.stderr).to_string();
-                    let is_error = !error_text.is_empty() || !output.status.success();
-                    tx_for_thread.send((is_error, error_text)).ok();
-                }
-                Err(e) => {
-                    let err_output = format!("Failed to start {}:\n{}", game_name_owned, e);
-                    tx_for_thread.send((true, err_output)).ok();
-                }
-            }
-        });
-
-        (tx, rx)
     }
 
     pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
