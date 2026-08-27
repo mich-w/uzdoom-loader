@@ -263,32 +263,12 @@ impl Config {
                 }
             };
 
-            let entries = walkdir::WalkDir::new(&canonical)
-                .min_depth(1)
-                .into_iter()
-                .filter_entry(|e| {
-                    let name = e.file_name().to_str().unwrap_or("");
-                    !name.starts_with('.') && !SCAN_EXCLUDE_DIRS.contains(&name)
-                })
-                .filter_map(|e| e.ok())
-                .filter(|e| {
-                    e.file_type().is_file()
-                    && ADDON_EXTENSIONS.contains(
-                        &e.path().extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref().unwrap_or("")
-                    )
-                });
-
-            for entry in entries {
-                let path = entry.path();
-                let filename = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| path.to_string_lossy().to_string());
-
+            let addons = Self::scan_folder_for_addons(&canonical);
+            for (filename, path) in addons {
                 if self.addons.contains_key(&filename) {
                     already_known.push(filename);
                 } else {
-                    added.push((filename, path.to_string_lossy().to_string()));
+                    added.push((filename, path));
                 }
             }
         }
@@ -310,6 +290,32 @@ impl Config {
         } else if !added.is_empty() {
             info!("Folders rescan: {} new addons added", added.len());
         }
+    }
+
+    fn scan_folder_for_addons(folder: &std::path::Path) -> Vec<(String, String)> {
+        walkdir::WalkDir::new(folder)
+            .min_depth(1)
+            .into_iter()
+            .filter_entry(|e| {
+                let name = e.file_name().to_str().unwrap_or("");
+                !name.starts_with('.') && !SCAN_EXCLUDE_DIRS.contains(&name)
+            })
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_type().is_file()
+                && ADDON_EXTENSIONS.contains(
+                    &e.path().extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref().unwrap_or("")
+                )
+            })
+            .map(|entry| {
+                let path = entry.path();
+                let filename = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| path.to_string_lossy().to_string());
+                (filename, path.to_string_lossy().to_string())
+            })
+            .collect()
     }
 
     pub fn get_ordered_enabled(&self) -> Vec<(String, PathBuf)> {
@@ -519,8 +525,6 @@ impl Config {
     }
 
     pub fn add_folders(&mut self, folder_paths: &[PathBuf]) {
-        let mut new_addons = Vec::new();
-
         for folder in folder_paths {
             let canonical = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
             let folder_str = canonical.to_string_lossy().to_string();
@@ -528,43 +532,19 @@ impl Config {
             self.folders.entry(folder_str.clone())
                 .or_insert_with(|| FolderInfo { expanded: true, selected: false });
 
-            let entries = walkdir::WalkDir::new(&canonical)
-                .min_depth(1)
-                .into_iter()
-                .filter_entry(|e| {
-                    let name = e.file_name().to_str().unwrap_or("");
-                    !name.starts_with('.') && !SCAN_EXCLUDE_DIRS.contains(&name)
-                })
-                .filter_map(|e| e.ok())
-                .filter(|e| {
-                    e.file_type().is_file()
-                    && ADDON_EXTENSIONS.contains(
-                        &e.path().extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref().unwrap_or("")
-                    )
-                });
-
-            for entry in entries {
-                let path = entry.path();
-                let filename = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| path.to_string_lossy().to_string());
-
+            let addons = Self::scan_folder_for_addons(&canonical);
+            for (filename, path) in addons {
                 if !self.addons.contains_key(&filename) {
                     self.addon_order.push(filename.clone());
-                    new_addons.push((filename, path.to_string_lossy().to_string()));
+                    self.addons.insert(
+                        filename.clone(),
+                        AddonInfo {
+                            path,
+                            enabled: false,
+                        },
+                    );
                 }
             }
-        }
-
-        for (name, path) in new_addons {
-            self.addons.insert(
-                name,
-                AddonInfo {
-                    path,
-                    enabled: false,
-                },
-            );
         }
     }
 }

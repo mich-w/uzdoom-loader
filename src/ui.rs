@@ -423,6 +423,18 @@ impl App {
         }
     }
 
+    fn scroll_list_state(list: &mut ListState, count: usize, scroll_down: bool) {
+        if let Some(current) = list.selected() {
+            if scroll_down {
+                if current < count - 1 {
+                    list.select(Some(current + 1));
+                }
+            } else if current > 0 {
+                list.select(Some(current - 1));
+            }
+        }
+    }
+
     pub fn enter_add_mode(&mut self) {
         self.add_mode = Some(AddMode {
             input: String::new(),
@@ -822,150 +834,198 @@ impl App {
     pub fn execute_menu_action(&mut self, action: MenuAction) {
         self.toggle_menu();
         match action {
-            MenuAction::ToggleSelection => {
-                let items = self.get_tree_items();
-                if !items.is_empty() && self.selected_item < items.len() {
-                    let item = &items[self.selected_item];
-                    match item {
-                        TreeItem::Folder { name, .. } => {
-                            let is_expanded = self.config.get_folder_expanded(name);
-                            self.config.set_folder_expanded(name, !is_expanded);
-                        }
-                        TreeItem::File { name, .. } => {
-                            self.config.toggle_addon_by_name(name);
-                        }
-                    }
+            MenuAction::ToggleSelection => self.action_toggle_selection(),
+            MenuAction::ExpandFolder => self.action_expand_folder(),
+            MenuAction::CollapseFolder => self.action_collapse_folder(),
+            MenuAction::ExpandAll => self.action_expand_all(),
+            MenuAction::CollapseAll => self.action_collapse_all(),
+            MenuAction::MoveUp => self.action_move_up(),
+            MenuAction::MoveDown => self.action_move_down(),
+            MenuAction::SelectAll => self.action_select_all(),
+            MenuAction::DeselectAll => self.action_deselect_all(),
+            MenuAction::Delete => self.action_delete(),
+            MenuAction::LaunchDoom => self.action_launch_doom(),
+            MenuAction::AddAddon => self.action_add_addon(),
+            MenuAction::ToggleSuggestions => self.action_toggle_suggestions(),
+            MenuAction::RescanMissing => self.action_rescan_missing(),
+            MenuAction::LaunchConfig => self.action_launch_config(),
+            MenuAction::Quit => self.action_quit(),
+        }
+    }
+
+    fn action_toggle_selection(&mut self) {
+        let items = self.get_tree_items();
+        if !items.is_empty() && self.selected_item < items.len() {
+            let item = &items[self.selected_item];
+            match item {
+                TreeItem::Folder { name, .. } => {
+                    let is_expanded = self.config.get_folder_expanded(name);
+                    self.config.set_folder_expanded(name, !is_expanded);
+                }
+                TreeItem::File { name, .. } => {
+                    self.config.toggle_addon_by_name(name);
                 }
             }
-            MenuAction::ExpandFolder => {
-                let items = self.get_tree_items();
-                if !items.is_empty() && self.selected_item < items.len() {
-                    if let Some(TreeItem::Folder { name, .. }) = items.get(self.selected_item) {
-                        self.config.set_folder_expanded(name, true);
-                    }
-                }
+        }
+    }
+
+    fn action_expand_folder(&mut self) {
+        let items = self.get_tree_items();
+        if !items.is_empty() && self.selected_item < items.len() {
+            if let Some(TreeItem::Folder { name, .. }) = items.get(self.selected_item) {
+                self.config.set_folder_expanded(name, true);
             }
-            MenuAction::CollapseFolder => {
-                let items = self.get_tree_items();
-                if !items.is_empty() && self.selected_item < items.len() {
-                    if let Some(TreeItem::Folder { name, .. }) = items.get(self.selected_item) {
-                        self.config.set_folder_expanded(name, false);
-                    }
-                }
+        }
+    }
+
+    fn action_collapse_folder(&mut self) {
+        let items = self.get_tree_items();
+        if !items.is_empty() && self.selected_item < items.len() {
+            if let Some(TreeItem::Folder { name, .. }) = items.get(self.selected_item) {
+                self.config.set_folder_expanded(name, false);
             }
-            MenuAction::ExpandAll => {
-                let folders: Vec<String> = self
-                    .config
-                    .addons
-                    .iter()
-                    .filter_map(|(_name, addon)| {
-                        PathBuf::from(&addon.path)
-                            .parent()
-                            .map(|p| p.to_string_lossy().to_string())
-                    })
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
-                for folder in &folders {
-                    self.config.set_folder_expanded(folder, true);
-                }
-            }
-            MenuAction::CollapseAll => {
-                let folders: Vec<String> = self
-                    .config
-                    .addons
-                    .iter()
-                    .filter_map(|(_name, addon)| {
-                        PathBuf::from(&addon.path)
-                            .parent()
-                            .map(|p| p.to_string_lossy().to_string())
-                    })
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
-                for folder in &folders {
-                    self.config.set_folder_expanded(folder, false);
-                }
-            }
-            MenuAction::MoveUp => {
-                let items = self.get_tree_items();
-                if !items.is_empty() && self.selected_item < items.len() {
-                    let item = &items[self.selected_item];
-                    match item {
-                        TreeItem::Folder { name, .. } => {
-                            let folder_path = name.clone();
-                            let fragment: Vec<String> = items
-                                .iter()
-                                .skip(self.selected_item + 1)
-                                .take_while(|i| matches!(i, TreeItem::File { .. }))
-                                .filter_map(|i| {
-                                    if let TreeItem::File { name, .. } = i {
-                                        self.config
-                                            .addons
-                                            .get(name)
-                                            .map(|a| {
-                                                PathBuf::from(&a.path)
-                                                    .parent()
-                                                    .map(|p| p.to_string_lossy().to_string())
-                                                    .unwrap_or_else(|| "Root".to_string())
-                                                    == folder_path
-                                            })
-                                            .unwrap_or(false)
-                                            .then(|| name.clone())
-                                    } else {
-                                        None
-                                    }
-                                })
-                                .collect();
-                            if !fragment.is_empty() {
-                                let items_before = &items[..self.selected_item];
-                                let other: Vec<String> = items_before
-                                    .iter()
-                                    .rev()
-                                    .take_while(|i| matches!(i, TreeItem::File { .. }))
-                                    .filter_map(|i| {
-                                        if let TreeItem::File { name, .. } = i {
-                                            self.config
-                                                .addons
-                                                .get(name.as_str())
-                                                .map(|a| {
-                                                    PathBuf::from(&a.path)
-                                                        .parent()
-                                                        .map(|p| p.to_string_lossy().to_string())
-                                                        .unwrap_or_else(|| "Root".to_string())
-                                                        != folder_path
-                                                })
-                                                .unwrap_or(false)
-                                                .then(|| name.clone())
-                                        } else {
-                                            None
-                                        }
+        }
+    }
+
+    fn action_expand_all(&mut self) {
+        self.set_all_folders_expanded(true);
+    }
+
+    fn action_collapse_all(&mut self) {
+        self.set_all_folders_expanded(false);
+    }
+
+    fn set_all_folders_expanded(&mut self, expanded: bool) {
+        let folders: Vec<String> = self
+            .config
+            .addons
+            .iter()
+            .filter_map(|(_name, addon)| {
+                PathBuf::from(&addon.path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().to_string())
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        for folder in &folders {
+            self.config.set_folder_expanded(folder, expanded);
+        }
+    }
+
+    fn action_move_up(&mut self) {
+        let items = self.get_tree_items();
+        if !items.is_empty() && self.selected_item < items.len() {
+            let item = &items[self.selected_item];
+            match item {
+                TreeItem::Folder { name, .. } => {
+                    let folder_path = name.clone();
+                    let fragment: Vec<String> = items
+                        .iter()
+                        .skip(self.selected_item + 1)
+                        .take_while(|i| matches!(i, TreeItem::File { .. }))
+                        .filter_map(|i| {
+                            if let TreeItem::File { name, .. } = i {
+                                self.config
+                                    .addons
+                                    .get(name)
+                                    .map(|a| {
+                                        PathBuf::from(&a.path)
+                                            .parent()
+                                            .map(|p| p.to_string_lossy().to_string())
+                                            .unwrap_or_else(|| "Root".to_string())
+                                            == folder_path
                                     })
-                                    .collect();
-                                if !other.is_empty() {
-                                    let mut fragment_reversed = fragment.clone();
-                                    fragment_reversed.reverse();
-                                    self.config.swap_groups(&fragment_reversed, &other);
-                                }
+                                    .unwrap_or(false)
+                                    .then(|| name.clone())
+                            } else {
+                                None
                             }
-                        }
-                        TreeItem::File { name, .. } => {
-                            let name_clone = name.clone();
-                            self.config.move_up(&name_clone);
+                        })
+                        .collect();
+                    if !fragment.is_empty() {
+                        let items_before = &items[..self.selected_item];
+                        let other: Vec<String> = items_before
+                            .iter()
+                            .rev()
+                            .take_while(|i| matches!(i, TreeItem::File { .. }))
+                            .filter_map(|i| {
+                                if let TreeItem::File { name, .. } = i {
+                                    self.config
+                                        .addons
+                                        .get(name.as_str())
+                                        .map(|a| {
+                                            PathBuf::from(&a.path)
+                                                .parent()
+                                                .map(|p| p.to_string_lossy().to_string())
+                                                .unwrap_or_else(|| "Root".to_string())
+                                                != folder_path
+                                        })
+                                        .unwrap_or(false)
+                                        .then(|| name.clone())
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        if !other.is_empty() {
+                            let mut fragment_reversed = fragment.clone();
+                            fragment_reversed.reverse();
+                            self.config.swap_groups(&fragment_reversed, &other);
                         }
                     }
                 }
+                TreeItem::File { name, .. } => {
+                    let name_clone = name.clone();
+                    self.config.move_up(&name_clone);
+                }
             }
-            MenuAction::MoveDown => {
-                let items = self.get_tree_items();
-                if !items.is_empty() && self.selected_item < items.len() {
-                    let item = &items[self.selected_item];
-                    match item {
-                        TreeItem::Folder { name, .. } => {
-                            let folder_path = name.clone();
-                            let fragment: Vec<String> = items
+        }
+    }
+
+    fn action_move_down(&mut self) {
+        let items = self.get_tree_items();
+        if !items.is_empty() && self.selected_item < items.len() {
+            let item = &items[self.selected_item];
+            match item {
+                TreeItem::Folder { name, .. } => {
+                    let folder_path = name.clone();
+                    let fragment: Vec<String> = items
+                        .iter()
+                        .skip(self.selected_item + 1)
+                        .take_while(|i| matches!(i, TreeItem::File { .. }))
+                        .filter_map(|i| {
+                            if let TreeItem::File { name, .. } = i {
+                                self.config
+                                    .addons
+                                    .get(name)
+                                    .map(|a| {
+                                        PathBuf::from(&a.path)
+                                            .parent()
+                                            .map(|p| p.to_string_lossy().to_string())
+                                            .unwrap_or_else(|| "Root".to_string())
+                                            == folder_path
+                                    })
+                                    .unwrap_or(false)
+                                    .then(|| name.clone())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    if !fragment.is_empty() {
+                        let items_after = &items[self.selected_item + 1..];
+                        let has_folder_after = items_after
+                            .iter()
+                            .any(|i| matches!(i, TreeItem::Folder { .. }));
+                        if has_folder_after {
+                            let skip_current: Vec<&TreeItem> = items_after
                                 .iter()
-                                .skip(self.selected_item + 1)
+                                .skip_while(|i| matches!(i, TreeItem::File { .. }))
+                                .skip_while(|i| matches!(i, TreeItem::Folder { .. }))
+                                .collect();
+                            let other: Vec<String> = skip_current
+                                .iter()
                                 .take_while(|i| matches!(i, TreeItem::File { .. }))
                                 .filter_map(|i| {
                                     if let TreeItem::File { name, .. } = i {
@@ -975,9 +1035,11 @@ impl App {
                                             .map(|a| {
                                                 PathBuf::from(&a.path)
                                                     .parent()
-                                                    .map(|p| p.to_string_lossy().to_string())
+                                                    .map(|p| {
+                                                        p.to_string_lossy().to_string()
+                                                    })
                                                     .unwrap_or_else(|| "Root".to_string())
-                                                    == folder_path
+                                                    != folder_path
                                             })
                                             .unwrap_or(false)
                                             .then(|| name.clone())
@@ -986,149 +1048,117 @@ impl App {
                                     }
                                 })
                                 .collect();
-                            if !fragment.is_empty() {
-                                let items_after = &items[self.selected_item + 1..];
-                                let has_folder_after = items_after
-                                    .iter()
-                                    .any(|i| matches!(i, TreeItem::Folder { .. }));
-                                if has_folder_after {
-                                    let skip_current: Vec<&TreeItem> = items_after
-                                        .iter()
-                                        .skip_while(|i| matches!(i, TreeItem::File { .. }))
-                                        .skip_while(|i| matches!(i, TreeItem::Folder { .. }))
-                                        .collect();
-                                    let other: Vec<String> = skip_current
-                                        .iter()
-                                        .take_while(|i| matches!(i, TreeItem::File { .. }))
-                                        .filter_map(|i| {
-                                            if let TreeItem::File { name, .. } = i {
-                                                self.config
-                                                    .addons
-                                                    .get(name)
-                                                    .map(|a| {
-                                                        PathBuf::from(&a.path)
-                                                            .parent()
-                                                            .map(|p| {
-                                                                p.to_string_lossy().to_string()
-                                                            })
-                                                            .unwrap_or_else(|| "Root".to_string())
-                                                            != folder_path
-                                                    })
-                                                    .unwrap_or(false)
-                                                    .then(|| name.clone())
-                                            } else {
-                                                None
-                                            }
-                                        })
-                                        .collect();
-                                    if !other.is_empty() {
-                                        self.config.swap_groups(&fragment, &other);
-                                    }
-                                }
+                            if !other.is_empty() {
+                                self.config.swap_groups(&fragment, &other);
                             }
-                        }
-                        TreeItem::File { name, .. } => {
-                            let name_clone = name.clone();
-                            self.config.move_down(&name_clone);
                         }
                     }
                 }
+                TreeItem::File { name, .. } => {
+                    let name_clone = name.clone();
+                    self.config.move_down(&name_clone);
+                }
             }
-            MenuAction::SelectAll => {
-                for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
+        }
+    }
+
+    fn action_select_all(&mut self) {
+        for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
+            self.config.toggle_addon_by_name(&name);
+        }
+    }
+
+    fn action_deselect_all(&mut self) {
+        for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
+            if let Some(info) = self.config.addons.get(&name) {
+                if info.enabled {
                     self.config.toggle_addon_by_name(&name);
                 }
             }
-            MenuAction::DeselectAll => {
-                for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
-                    if let Some(info) = self.config.addons.get(&name) {
-                        if info.enabled {
-                            self.config.toggle_addon_by_name(&name);
-                        }
-                    }
+        }
+    }
+
+    fn action_delete(&mut self) {
+        let items = self.get_tree_items();
+        if !items.is_empty() && self.selected_item < items.len() {
+            let item = &items[self.selected_item];
+            let message = match item {
+                TreeItem::Folder { name, .. } => {
+                    self.config.delete_folder(name);
+                    format!("Deleted folder {}", name)
                 }
-            }
-            MenuAction::Delete => {
-                let items = self.get_tree_items();
-                if !items.is_empty() && self.selected_item < items.len() {
-                    let item = &items[self.selected_item];
-                    let message = match item {
-                        TreeItem::Folder { name, .. } => {
-                            self.config.delete_folder(name);
-                            format!("Deleted folder {}", name)
-                        }
-                        TreeItem::File { name, .. } => {
-                            self.config.delete_addon_by_name(name);
-                            format!("Deleted {}", name)
-                        }
-                    };
-                    if !message.is_empty() {
-                        self.message = message;
-                    }
+                TreeItem::File { name, .. } => {
+                    self.config.delete_addon_by_name(name);
+                    format!("Deleted {}", name)
                 }
-            }
-            MenuAction::LaunchDoom => {
-                if self.welcome {
-                    self.message = "No addons loaded. Import some via CLI first:".to_string();
-                } else {
-                    let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
-                    let game = if self.game_exec == "gzdoom" {
-                        "GZDoom"
-                    } else {
-                        "UZdoom"
-                    };
-                    self.message = format!("Launching {} with {} addons...", game, selected);
-                    self.run_uzdoom();
-                }
-            }
-            MenuAction::AddAddon => {
-                if !self.welcome {
-                    self.enter_add_mode();
-                }
-            }
-            MenuAction::ToggleSuggestions => {
-                self.toggle_suggestions();
-            }
-            MenuAction::RescanMissing => {
-                self.config.check_addon_paths();
-                let has_missing = !self.config.missing_addons.is_empty()
-                    || !self.config.missing_scan_paths.is_empty();
-                if has_missing {
-                    self.missing_report_mode = true;
-                    let mut report = String::new();
-                    if !self.config.missing_addons.is_empty() {
-                        report.push_str("The following addons are missing:\n\n");
-                        for name in &self.config.missing_addons {
-                            report.push_str(&format!("  - {}\n", name));
-                        }
-                        report.push_str("\n");
-                    }
-                    if !self.config.missing_scan_paths.is_empty() {
-                        report.push_str("The following scan paths are missing:\n\n");
-                        for path in &self.config.missing_scan_paths {
-                            report.push_str(&format!("  - {}\n", path));
-                        }
-                        report.push_str("\n");
-                    }
-                    report.push_str("Use R to rescan, C to clear missing, or I to ignore.\n");
-                    self.missing_report_text = report;
-                    self.missing_report_scroll_offset = 0;
-                } else {
-                    self.message = "All addons and scan paths are present.".to_string();
-                }
-            }
-            MenuAction::LaunchConfig => {
-                self.launch_config_mode = true;
-                self.launch_config_focus = 0;
-                self.launch_config_pre_cursor = 0;
-                self.launch_config_post_cursor = 0;
-                self.launch_config_btn_select = 0;
-            }
-            MenuAction::Quit => {
-                self.running = false;
-                self.message = "Exiting...".to_string();
+            };
+            if !message.is_empty() {
+                self.message = message;
             }
         }
+    }
+
+    fn action_launch_doom(&mut self) {
+        if self.welcome {
+            self.message = "No addons loaded. Import some via CLI first:".to_string();
+        } else {
+            let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
+            let game = if self.game_exec == "gzdoom" { "GZDoom" } else { "UZdoom" };
+            self.message = format!("Launching {} with {} addons...", game, selected);
+            self.run_uzdoom();
+        }
+    }
+
+    fn action_add_addon(&mut self) {
+        if !self.welcome {
+            self.enter_add_mode();
+        }
+    }
+
+    fn action_toggle_suggestions(&mut self) {
+        self.toggle_suggestions();
+    }
+
+    fn action_rescan_missing(&mut self) {
+        self.config.check_addon_paths();
+        let has_missing = !self.config.missing_addons.is_empty()
+            || !self.config.missing_scan_paths.is_empty();
+        if has_missing {
+            self.missing_report_mode = true;
+            let mut report = String::new();
+            if !self.config.missing_addons.is_empty() {
+                report.push_str("The following addons are missing:\n\n");
+                for name in &self.config.missing_addons {
+                    report.push_str(&format!("  - {}\n", name));
+                }
+                report.push_str("\n");
+            }
+            if !self.config.missing_scan_paths.is_empty() {
+                report.push_str("The following scan paths are missing:\n\n");
+                for path in &self.config.missing_scan_paths {
+                    report.push_str(&format!("  - {}\n", path));
+                }
+                report.push_str("\n");
+            }
+            report.push_str("Use R to rescan, C to clear missing, or I to ignore.\n");
+            self.missing_report_text = report;
+            self.missing_report_scroll_offset = 0;
+        } else {
+            self.message = "All addons and scan paths are present.".to_string();
+        }
+    }
+
+    fn action_launch_config(&mut self) {
+        self.launch_config_mode = true;
+        self.launch_config_focus = 0;
+        self.launch_config_pre_cursor = 0;
+        self.launch_config_post_cursor = 0;
+        self.launch_config_btn_select = 0;
+    }
+
+    fn action_quit(&mut self) {
+        self.running = false;
+        self.message = "Exiting...".to_string();
     }
 
     pub fn get_menu_commands() -> Vec<(&'static str, &'static str, MenuAction)> {
@@ -1294,36 +1324,78 @@ impl App {
 
     pub fn handle_key(&mut self, key: KeyCode) {
         if self.folder_add_mode.is_some() {
+            self.handle_folder_add_key(key);
+            return;
+        }
+        if self.add_mode.is_some() {
+            self.handle_add_key(key);
+            return;
+        }
+        if self.folder_menu_mode {
+            self.handle_folder_menu_key(key);
+            return;
+        }
+        if self.menu_mode {
+            self.handle_menu_key(key);
+            return;
+        }
+        if self.launch_error_mode {
+            self.handle_launch_error_key(key);
+            return;
+        }
+        if self.launch_config_mode {
+            self.handle_launch_config_key(key);
+            return;
+        }
+        if self.help_mode {
+            self.handle_help_key(key);
+            return;
+        }
+        if self.missing_report_mode {
+            self.handle_missing_report_key(key);
+            return;
+        }
+        if key == KeyCode::Tab || key == KeyCode::BackTab {
+            if self.menu_mode || self.help_mode || self.folder_menu_mode {
+                return;
+            }
+            if key == KeyCode::Tab {
+                self.current_tab = self.current_tab.next();
+            } else {
+                self.current_tab = self.current_tab.prev();
+            }
+            self.selected_item = 0;
+            self.list_state.select(Some(self.selected_item));
+            return;
+        }
+        if self.current_tab == Tab::ScanPaths {
+            self.handle_scanpaths_key(key);
+            return;
+        }
+        self.handle_common_keys(key);
+        if self.current_tab == Tab::Addons {
+            self.handle_addons_tab_key(key, &self.get_tree_items());
+        }
+    }
+
+    fn handle_folder_add_key(&mut self, key: KeyCode) {
+        if let Some(mode) = &mut self.folder_add_mode {
             match key {
                 KeyCode::Char('q') | KeyCode::Esc => {
                     self.folder_add_mode = None;
-                    return;
                 }
                 KeyCode::Tab => {
                     self.toggle_folder_suggestions();
-                    return;
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
-                    if self
-                        .folder_add_mode
-                        .as_ref()
-                        .map(|m| m.show_suggestions)
-                        .unwrap_or(false)
-                    {
+                    if mode.show_suggestions {
                         self.select_folder_suggestion(-1);
                     }
-                    return;
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
-                    if self
-                        .folder_add_mode
-                        .as_ref()
-                        .map(|m| m.show_suggestions)
-                        .unwrap_or(false)
-                    {
+                    if mode.show_suggestions {
                         self.select_folder_suggestion(1);
                     }
-                    return;
                 }
                 KeyCode::Enter => {
                     if let Some(mode) = self.folder_add_mode.take() {
@@ -1360,585 +1432,460 @@ impl App {
                             }
                         }
                     }
-                    return;
                 }
                 KeyCode::Backspace => {
-                    if let Some(mode) = self.folder_add_mode.as_mut() {
-                        mode.input.pop();
-                        let input_changed = true;
-                        if input_changed && self.config.settings.show_suggestions {
-                            if !mode.input.is_empty() {
-                                mode.show_suggestions = true;
-                                mode.selected_suggestion = Some(0);
-                            }
-                        }
-                        if input_changed && mode.show_suggestions {
-                            self.update_folder_suggestions();
-                        }
-                    }
-                    return;
-                }
-                KeyCode::Char(c) => {
-                    if let Some(mode) = self.folder_add_mode.as_mut() {
-                        mode.input.push(c);
-                        let input_changed = true;
-                        if input_changed && self.config.settings.show_suggestions {
+                    mode.input.pop();
+                    if self.config.settings.show_suggestions {
+                        if !mode.input.is_empty() {
                             mode.show_suggestions = true;
                             mode.selected_suggestion = Some(0);
                         }
-                        if input_changed && mode.show_suggestions {
+                        if mode.show_suggestions {
                             self.update_folder_suggestions();
                         }
                     }
-                    return;
-                }
-                _ => {
-                    return;
-                }
-            }
-        }
-
-        if self.add_mode.is_some() {
-            match key {
-                KeyCode::Char('q') | KeyCode::Esc => {
-                    self.cancel_add();
-                    return;
-                }
-                KeyCode::Tab => {
-                    self.toggle_suggestions();
-                    return;
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    if self
-                        .add_mode
-                        .as_ref()
-                        .map(|m| m.show_suggestions)
-                        .unwrap_or(false)
-                    {
-                        self.select_suggestion(-1);
-                    }
-                    return;
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    if self
-                        .add_mode
-                        .as_ref()
-                        .map(|m| m.show_suggestions)
-                        .unwrap_or(false)
-                    {
-                        self.select_suggestion(1);
-                    }
-                    return;
-                }
-                KeyCode::Enter => {
-                    if self
-                        .add_mode
-                        .as_ref()
-                        .map(|m| m.show_suggestions)
-                        .unwrap_or(false)
-                    {
-                        let selected = self
-                            .add_mode
-                            .as_ref()
-                            .and_then(|m| m.selected_suggestion)
-                            .unwrap_or(0);
-                        let count = self
-                            .add_mode
-                            .as_ref()
-                            .map(|m| m.suggestions.len())
-                            .unwrap_or(0);
-                        if selected < count {
-                            self.fill_suggestion();
-                        }
-                    } else {
-                        self.confirm_add();
-                    }
-                    return;
-                }
-                _ => {
-                    self.type_in_add_mode(key);
-                }
-            }
-            return;
-        }
-
-        if self.folder_menu_mode {
-            let count = Self::get_folder_menu_commands().len();
-            match key {
-                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
-                    self.folder_menu_mode = false;
-                    return;
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    if self.folder_menu_list_state.selected().is_some() {
-                        let current = self.folder_menu_list_state.selected().unwrap();
-                        if current > 0 {
-                            self.folder_menu_list_state.select(Some(current - 1));
-                        }
-                    }
-                    return;
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    if let Some(current) = self.folder_menu_list_state.selected() {
-                        if current < count - 1 {
-                            self.folder_menu_list_state.select(Some(current + 1));
-                        }
-                    }
-                    return;
-                }
-                KeyCode::Enter => {
-                    if let Some(selected) = self.folder_menu_list_state.selected() {
-                        let actions = Self::get_folder_menu_commands();
-                        if selected < actions.len() {
-                            self.execute_folder_menu_action(actions[selected].2);
-                        }
-                        return;
-                    }
-                }
-                _ => {
-                    return;
-                }
-            }
-        }
-
-        if self.menu_mode {
-            let count = Self::get_menu_commands().len();
-            match key {
-                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
-                    self.toggle_menu();
-                    return;
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    if self.menu_list_state.selected().is_some() {
-                        let current = self.menu_list_state.selected().unwrap();
-                        if current > 0 {
-                            self.menu_list_state.select(Some(current - 1));
-                        }
-                    }
-                    return;
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    if let Some(current) = self.menu_list_state.selected() {
-                        if current < count - 1 {
-                            self.menu_list_state.select(Some(current + 1));
-                        }
-                    }
-                    return;
-                }
-                KeyCode::Enter => {
-                    if let Some(selected) = self.menu_list_state.selected() {
-                        let actions = Self::get_menu_commands();
-                        if selected < actions.len() {
-                            self.execute_menu_action(actions[selected].2);
-                        }
-                        return;
-                    }
-                }
-                _ => {
-                    return;
-                }
-            }
-        }
-
-        if self.launch_error_mode {
-            match key {
-                KeyCode::Esc | KeyCode::Enter => {
-                    self.launch_error_mode = false;
-                    self.launch_error_output.clear();
-                    return;
-                }
-                _ => {
-                    return;
-                }
-            }
-        }
-
-        if self.launch_config_mode {
-            match key {
-                KeyCode::Esc | KeyCode::Char('q') => {
-                    self.launch_config_mode = false;
-                    return;
-                }
-                KeyCode::Tab => {
-                    // Tab cycles: 0 (pre) -> 1 (post) -> 2 (buttons) -> 0
-                    self.launch_config_focus = (self.launch_config_focus + 1) % 3;
-                    return;
-                }
-                KeyCode::BackTab => {
-                    // BackTab cycles: 0 <- 1 <- 2 <- 0
-                    if self.launch_config_focus == 0 {
-                        self.launch_config_focus = 2;
-                    } else {
-                        self.launch_config_focus -= 1;
-                    }
-                    return;
-                }
-                KeyCode::Left | KeyCode::Right => {
-                    // Move cursor in text fields OR select buttons
-                    if self.launch_config_focus == 0 {
-                        let len = self.config.settings.pre_args.chars().count();
-                        if key == KeyCode::Left && self.launch_config_pre_cursor > 0 {
-                            self.launch_config_pre_cursor -= 1;
-                        } else if key == KeyCode::Right && self.launch_config_pre_cursor < len {
-                            self.launch_config_pre_cursor += 1;
-                        }
-                        return;
-                    } else if self.launch_config_focus == 1 {
-                        let len = self.config.settings.post_args.chars().count();
-                        if key == KeyCode::Left && self.launch_config_post_cursor > 0 {
-                            self.launch_config_post_cursor -= 1;
-                        } else if key == KeyCode::Right && self.launch_config_post_cursor < len {
-                            self.launch_config_post_cursor += 1;
-                        }
-                        return;
-                    } else if self.launch_config_focus == 2 {
-                        if key == KeyCode::Left {
-                            self.launch_config_btn_select = 0;
-                        } else {
-                            self.launch_config_btn_select = 1;
-                        }
-                        return;
-                    }
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    // Switch between fields
-                    if self.launch_config_focus > 0 {
-                        self.launch_config_focus -= 1;
-                    } else {
-                        self.launch_config_focus = 2;
-                    }
-                    return;
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    // Switch between fields
-                    if self.launch_config_focus < 2 {
-                        self.launch_config_focus += 1;
-                    } else {
-                        self.launch_config_focus = 0;
-                    }
-                    return;
-                }
-                KeyCode::Enter => {
-                    if self.launch_config_focus == 2 {
-                        // Buttons focused - save if OK is selected
-                        if self.launch_config_btn_select == 0 {
-                            let _ = self.config.save(&self.config_file);
-                            self.message = "Launch configuration saved.".to_string();
-                        }
-                    }
-                    // Close the popup
-                    self.launch_config_mode = false;
-                    return;
                 }
                 KeyCode::Char(c) => {
-                    // Add character at cursor position
-                    if self.launch_config_focus == 0 {
-                        let cursor = self.launch_config_pre_cursor;
-                        let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
-                        if cursor <= chars.len() {
-                            chars.insert(cursor, c);
-                            self.config.settings.pre_args = chars.into_iter().collect();
-                            self.launch_config_pre_cursor = cursor + 1;
-                        }
-                    } else if self.launch_config_focus == 1 {
-                        let cursor = self.launch_config_post_cursor;
-                        let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
-                        if cursor <= chars.len() {
-                            chars.insert(cursor, c);
-                            self.config.settings.post_args = chars.into_iter().collect();
-                            self.launch_config_post_cursor = cursor + 1;
-                        }
+                    mode.input.push(c);
+                    if self.config.settings.show_suggestions {
+                        mode.show_suggestions = true;
+                        mode.selected_suggestion = Some(0);
                     }
-                    return;
-                }
-                KeyCode::Backspace => {
-                    // Remove character before cursor
-                    if self.launch_config_focus == 0 {
-                        if self.launch_config_pre_cursor > 0 {
-                            let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
-                            let idx = self.launch_config_pre_cursor - 1;
-                            if idx < chars.len() {
-                                chars.remove(idx);
-                                self.config.settings.pre_args = chars.into_iter().collect();
-                                self.launch_config_pre_cursor = idx;
-                            }
-                        }
-                    } else if self.launch_config_focus == 1 {
-                        if self.launch_config_post_cursor > 0 {
-                            let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
-                            let idx = self.launch_config_post_cursor - 1;
-                            if idx < chars.len() {
-                                chars.remove(idx);
-                                self.config.settings.post_args = chars.into_iter().collect();
-                                self.launch_config_post_cursor = idx;
-                            }
-                        }
+                    if mode.show_suggestions {
+                        self.update_folder_suggestions();
                     }
-                    return;
                 }
-                KeyCode::Delete => {
-                    // Remove character at cursor
-                    if self.launch_config_focus == 0 {
-                        let chars_len = self.config.settings.pre_args.chars().count();
-                        if self.launch_config_pre_cursor < chars_len {
-                            let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
-                            let idx = self.launch_config_pre_cursor;
-                            chars.remove(idx);
-                            self.config.settings.pre_args = chars.into_iter().collect();
-                            // Cursor stays at same position
-                        }
-                    } else if self.launch_config_focus == 1 {
-                        let chars_len = self.config.settings.post_args.chars().count();
-                        if self.launch_config_post_cursor < chars_len {
-                            let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
-                            let idx = self.launch_config_post_cursor;
-                            chars.remove(idx);
-                            self.config.settings.post_args = chars.into_iter().collect();
-                        }
-                    }
-                    return;
-                }
-                _ => {
-                    return;
-                }
+                _ => {}
             }
         }
+    }
 
-        if self.help_mode {
-            let count = Self::get_help_items().len();
-            match key {
-                KeyCode::Esc | KeyCode::Char('h') => {
-                    self.help_mode = false;
-                    return;
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    if self.help_list_state.selected().is_some() {
-                        let current = self.help_list_state.selected().unwrap();
-                        if current > 0 {
-                            self.help_list_state.select(Some(current - 1));
-                        }
-                    }
-                    return;
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    if let Some(current) = self.help_list_state.selected() {
-                        if current < count - 1 {
-                            self.help_list_state.select(Some(current + 1));
-                        }
-                    }
-                    return;
-                }
-                _ => {
-                    return;
-                }
-            }
-        }
-
-        if self.missing_report_mode {
-            let selected_option = self.missing_report_list_state.selected().unwrap_or(2);
-            match key {
-                KeyCode::Esc | KeyCode::Char('i') => {
-                    if self.scan_handle.is_some() {
-                        self.scan_cancel.store(true, Ordering::SeqCst);
-                        self.scan_interrupted = true;
-                    } else {
-                        self.missing_report_mode = false;
-                        return;
-                    }
-                }
-                KeyCode::Char('c') => {
-                    self.clear_missing_in_report();
-                    return;
-                }
-                KeyCode::Char('r') => {
-                    self.rescan_missing_in_report();
-                    return;
-                }
-                KeyCode::Left | KeyCode::Char('h') => {
-                    let current = self.missing_report_list_state.selected().unwrap_or(2);
-                    if current > 0 {
-                        self.missing_report_list_state.select(Some(current - 1));
-                    } else {
-                        self.missing_report_list_state.select(Some(2));
-                    }
-                    return;
-                }
-                KeyCode::Right | KeyCode::Char('l') => {
-                    let current = self.missing_report_list_state.selected().unwrap_or(2);
-                    if current < 2 {
-                        self.missing_report_list_state.select(Some(current + 1));
-                    } else {
-                        self.missing_report_list_state.select(Some(0));
-                    }
-                    return;
-                }
-                KeyCode::Tab => {
-                    let current = self.missing_report_list_state.selected().unwrap_or(2);
-                    if current < 2 {
-                        self.missing_report_list_state.select(Some(current + 1));
-                    } else {
-                        self.missing_report_list_state.select(Some(0));
-                    }
-                    return;
-                }
-                KeyCode::BackTab => {
-                    let current = self.missing_report_list_state.selected().unwrap_or(2);
-                    if current > 0 {
-                        self.missing_report_list_state.select(Some(current - 1));
-                    } else {
-                        self.missing_report_list_state.select(Some(2));
-                    }
-                    return;
-                }
-                KeyCode::Enter => {
-                    if selected_option == 0 {
-                        self.rescan_missing_in_report();
-                    } else if selected_option == 1 {
-                        self.clear_missing_in_report();
-                    } else {
-                        self.missing_report_mode = false;
-                    }
-                    return;
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    if self.missing_report_scroll_offset > 0 {
-                        self.missing_report_scroll_offset -= 1;
-                    }
-                    return;
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    self.scroll_report_down();
-                    return;
-                }
-                _ => {
-                    return;
-                }
-            }
-        }
-
-        if key == KeyCode::Tab || key == KeyCode::BackTab {
-            if self.menu_mode || self.help_mode || self.folder_menu_mode {
-                return;
-            }
-            if key == KeyCode::Tab {
-                self.current_tab = self.current_tab.next();
-            } else {
-                self.current_tab = self.current_tab.prev();
-            }
-            self.selected_item = 0;
-            self.list_state.select(Some(self.selected_item));
+    fn handle_add_key(&mut self, key: KeyCode) {
+        if self.add_mode.is_none() {
             return;
         }
-
-        if self.current_tab == Tab::ScanPaths {
-            let folder_keys: Vec<String> = self.config.folders.keys().cloned().collect();
-            match key {
-                KeyCode::Char('m') => {
-                    if self.folder_add_mode.is_none() {
-                        self.folder_menu_mode = !self.folder_menu_mode;
-                        if self.folder_menu_mode {
-                            self.folder_menu_list_state.select(Some(0));
-                        } else {
-                            self.folder_menu_list_state.select(None);
-                        }
-                    }
-                    return;
-                }
-                KeyCode::Char('a') => {
-                    self.config.select_all_folders();
-                    return;
-                }
-                KeyCode::Char('d') => {
-                    self.config.deselect_all_folders();
-                    return;
-                }
-                KeyCode::Char('p') | KeyCode::Char('P') => {
-                    self.folder_add_mode = Some(FolderAddMode {
-                        input: String::new(),
-                        suggestions: Vec::new(),
-                        selected_suggestion: None,
-                        show_suggestions: self.config.settings.show_suggestions,
-                    });
-                    return;
-                }
-                KeyCode::Delete => {
-                    if !folder_keys.is_empty() && self.selected_item < folder_keys.len() {
-                        let path = folder_keys[self.selected_item].clone();
-                        self.config.delete_folder(&path);
-                        self.message = format!("Removed folder: {}", path);
-                        if self.selected_item >= self.config.folders.len() {
-                            self.selected_item = self.config.folders.len().saturating_sub(1);
-                        }
-                        self.list_state.select(Some(self.selected_item));
-                    }
-                    return;
-                }
-                KeyCode::Char('q') => {
-                    self.running = false;
-                    self.message = "Exiting...".to_string();
-                    return;
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    if self.selected_item > 0 {
-                        self.selected_item -= 1;
-                    }
-                    self.list_state.select(Some(self.selected_item));
-                    return;
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    if self.selected_item < folder_keys.len().saturating_sub(1) {
-                        self.selected_item += 1;
-                    }
-                    self.list_state.select(Some(self.selected_item));
-                    return;
-                }
-                KeyCode::Char(' ') => {
-                    if !folder_keys.is_empty() && self.selected_item < folder_keys.len() {
-                        let path = folder_keys[self.selected_item].clone();
-                        self.config.toggle_folder_selection(&path);
-                    }
-                    return;
-                }
-                _ => {
-                    return;
+        match key {
+            KeyCode::Char('q') | KeyCode::Esc => {
+                self.cancel_add();
+            }
+            KeyCode::Tab => {
+                self.toggle_suggestions();
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
+                    self.select_suggestion(-1);
                 }
             }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if self.add_mode.as_ref().map(|m| m.show_suggestions).unwrap_or(false) {
+                    self.select_suggestion(1);
+                }
+            }
+            KeyCode::Enter => {
+                if self
+                    .add_mode
+                    .as_ref()
+                    .map(|m| m.show_suggestions)
+                    .unwrap_or(false)
+                {
+                    let selected = self
+                        .add_mode
+                        .as_ref()
+                        .and_then(|m| m.selected_suggestion)
+                        .unwrap_or(0);
+                    let count = self
+                        .add_mode
+                        .as_ref()
+                        .map(|m| m.suggestions.len())
+                        .unwrap_or(0);
+                    if selected < count {
+                        self.fill_suggestion();
+                    }
+                } else {
+                    self.confirm_add();
+                }
+            }
+            _ => {
+                self.type_in_add_mode(key);
+            }
         }
+    }
 
+    fn handle_folder_menu_key(&mut self, key: KeyCode) {
+        let count = Self::get_folder_menu_commands().len();
+        match key {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
+                self.folder_menu_mode = false;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if let Some(current) = self.folder_menu_list_state.selected() {
+                    if current > 0 {
+                        self.folder_menu_list_state.select(Some(current - 1));
+                    }
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if let Some(current) = self.folder_menu_list_state.selected() {
+                    if current < count - 1 {
+                        self.folder_menu_list_state.select(Some(current + 1));
+                    }
+                }
+            }
+            KeyCode::Enter => {
+                if let Some(selected) = self.folder_menu_list_state.selected() {
+                    let actions = Self::get_folder_menu_commands();
+                    if selected < actions.len() {
+                        self.execute_folder_menu_action(actions[selected].2);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_menu_key(&mut self, key: KeyCode) {
+        let count = Self::get_menu_commands().len();
+        match key {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
+                self.toggle_menu();
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if let Some(current) = self.menu_list_state.selected() {
+                    if current > 0 {
+                        self.menu_list_state.select(Some(current - 1));
+                    }
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if let Some(current) = self.menu_list_state.selected() {
+                    if current < count - 1 {
+                        self.menu_list_state.select(Some(current + 1));
+                    }
+                }
+            }
+            KeyCode::Enter => {
+                if let Some(selected) = self.menu_list_state.selected() {
+                    let actions = Self::get_menu_commands();
+                    if selected < actions.len() {
+                        self.execute_menu_action(actions[selected].2);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_launch_error_key(&mut self, key: KeyCode) {
+        if key == KeyCode::Esc || key == KeyCode::Enter {
+            self.launch_error_mode = false;
+            self.launch_error_output.clear();
+        }
+    }
+
+    fn handle_launch_config_key(&mut self, key: KeyCode) {
+        match key {
+            KeyCode::Esc | KeyCode::Char('q') => {
+                self.launch_config_mode = false;
+            }
+            KeyCode::Tab => {
+                self.launch_config_focus = (self.launch_config_focus + 1) % 3;
+            }
+            KeyCode::BackTab => {
+                if self.launch_config_focus == 0 {
+                    self.launch_config_focus = 2;
+                } else {
+                    self.launch_config_focus -= 1;
+                }
+            }
+            KeyCode::Left | KeyCode::Right => {
+                if self.launch_config_focus == 0 {
+                    let len = self.config.settings.pre_args.chars().count();
+                    if key == KeyCode::Left && self.launch_config_pre_cursor > 0 {
+                        self.launch_config_pre_cursor -= 1;
+                    } else if key == KeyCode::Right && self.launch_config_pre_cursor < len {
+                        self.launch_config_pre_cursor += 1;
+                    }
+                } else if self.launch_config_focus == 1 {
+                    let len = self.config.settings.post_args.chars().count();
+                    if key == KeyCode::Left && self.launch_config_post_cursor > 0 {
+                        self.launch_config_post_cursor -= 1;
+                    } else if key == KeyCode::Right && self.launch_config_post_cursor < len {
+                        self.launch_config_post_cursor += 1;
+                    }
+                } else if self.launch_config_focus == 2 {
+                    if key == KeyCode::Left {
+                        self.launch_config_btn_select = 0;
+                    } else {
+                        self.launch_config_btn_select = 1;
+                    }
+                }
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if self.launch_config_focus > 0 {
+                    self.launch_config_focus -= 1;
+                } else {
+                    self.launch_config_focus = 2;
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if self.launch_config_focus < 2 {
+                    self.launch_config_focus += 1;
+                } else {
+                    self.launch_config_focus = 0;
+                }
+            }
+            KeyCode::Enter => {
+                if self.launch_config_focus == 2 && self.launch_config_btn_select == 0 {
+                    let _ = self.config.save(&self.config_file);
+                    self.message = "Launch configuration saved.".to_string();
+                }
+                self.launch_config_mode = false;
+            }
+            KeyCode::Char(c) => {
+                if self.launch_config_focus == 0 {
+                    let cursor = self.launch_config_pre_cursor;
+                    let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
+                    if cursor <= chars.len() {
+                        chars.insert(cursor, c);
+                        self.config.settings.pre_args = chars.into_iter().collect();
+                        self.launch_config_pre_cursor = cursor + 1;
+                    }
+                } else if self.launch_config_focus == 1 {
+                    let cursor = self.launch_config_post_cursor;
+                    let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
+                    if cursor <= chars.len() {
+                        chars.insert(cursor, c);
+                        self.config.settings.post_args = chars.into_iter().collect();
+                        self.launch_config_post_cursor = cursor + 1;
+                    }
+                }
+            }
+            KeyCode::Backspace => {
+                if self.launch_config_focus == 0 && self.launch_config_pre_cursor > 0 {
+                    let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
+                    let idx = self.launch_config_pre_cursor - 1;
+                    if idx < chars.len() {
+                        chars.remove(idx);
+                        self.config.settings.pre_args = chars.into_iter().collect();
+                        self.launch_config_pre_cursor = idx;
+                    }
+                } else if self.launch_config_focus == 1 && self.launch_config_post_cursor > 0 {
+                    let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
+                    let idx = self.launch_config_post_cursor - 1;
+                    if idx < chars.len() {
+                        chars.remove(idx);
+                        self.config.settings.post_args = chars.into_iter().collect();
+                        self.launch_config_post_cursor = idx;
+                    }
+                }
+            }
+            KeyCode::Delete => {
+                if self.launch_config_focus == 0 {
+                    let chars_len = self.config.settings.pre_args.chars().count();
+                    if self.launch_config_pre_cursor < chars_len {
+                        let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
+                        let idx = self.launch_config_pre_cursor;
+                        chars.remove(idx);
+                        self.config.settings.pre_args = chars.into_iter().collect();
+                    }
+                } else if self.launch_config_focus == 1 {
+                    let chars_len = self.config.settings.post_args.chars().count();
+                    if self.launch_config_post_cursor < chars_len {
+                        let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
+                        let idx = self.launch_config_post_cursor;
+                        chars.remove(idx);
+                        self.config.settings.post_args = chars.into_iter().collect();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_help_key(&mut self, key: KeyCode) {
+        let count = Self::get_help_items().len();
+        match key {
+            KeyCode::Esc | KeyCode::Char('h') => {
+                self.help_mode = false;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if let Some(current) = self.help_list_state.selected() {
+                    if current > 0 {
+                        self.help_list_state.select(Some(current - 1));
+                    }
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if let Some(current) = self.help_list_state.selected() {
+                    if current < count - 1 {
+                        self.help_list_state.select(Some(current + 1));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_missing_report_key(&mut self, key: KeyCode) {
+        let selected_option = self.missing_report_list_state.selected().unwrap_or(2);
+        match key {
+            KeyCode::Esc | KeyCode::Char('i') => {
+                if self.scan_handle.is_some() {
+                    self.scan_cancel.store(true, Ordering::SeqCst);
+                    self.scan_interrupted = true;
+                } else {
+                    self.missing_report_mode = false;
+                }
+            }
+            KeyCode::Char('c') => {
+                self.clear_missing_in_report();
+            }
+            KeyCode::Char('r') => {
+                self.rescan_missing_in_report();
+            }
+            KeyCode::Left | KeyCode::Char('h') => {
+                let current = self.missing_report_list_state.selected().unwrap_or(2);
+                if current > 0 {
+                    self.missing_report_list_state.select(Some(current - 1));
+                } else {
+                    self.missing_report_list_state.select(Some(2));
+                }
+            }
+            KeyCode::Right | KeyCode::Char('l') => {
+                let current = self.missing_report_list_state.selected().unwrap_or(2);
+                if current < 2 {
+                    self.missing_report_list_state.select(Some(current + 1));
+                } else {
+                    self.missing_report_list_state.select(Some(0));
+                }
+            }
+            KeyCode::Tab => {
+                let current = self.missing_report_list_state.selected().unwrap_or(2);
+                if current < 2 {
+                    self.missing_report_list_state.select(Some(current + 1));
+                } else {
+                    self.missing_report_list_state.select(Some(0));
+                }
+            }
+            KeyCode::BackTab => {
+                let current = self.missing_report_list_state.selected().unwrap_or(2);
+                if current > 0 {
+                    self.missing_report_list_state.select(Some(current - 1));
+                } else {
+                    self.missing_report_list_state.select(Some(2));
+                }
+            }
+            KeyCode::Enter => {
+                if selected_option == 0 {
+                    self.rescan_missing_in_report();
+                } else if selected_option == 1 {
+                    self.clear_missing_in_report();
+                } else {
+                    self.missing_report_mode = false;
+                }
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if self.missing_report_scroll_offset > 0 {
+                    self.missing_report_scroll_offset -= 1;
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.scroll_report_down();
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_scanpaths_key(&mut self, key: KeyCode) {
+        let folder_keys: Vec<String> = self.config.folders.keys().cloned().collect();
+        match key {
+            KeyCode::Char('m') => {
+                if self.folder_add_mode.is_none() {
+                    self.folder_menu_mode = !self.folder_menu_mode;
+                    if self.folder_menu_mode {
+                        self.folder_menu_list_state.select(Some(0));
+                    } else {
+                        self.folder_menu_list_state.select(None);
+                    }
+                }
+            }
+            KeyCode::Char('a') => {
+                self.config.select_all_folders();
+            }
+            KeyCode::Char('d') => {
+                self.config.deselect_all_folders();
+            }
+            KeyCode::Char('p') | KeyCode::Char('P') => {
+                self.folder_add_mode = Some(FolderAddMode {
+                    input: String::new(),
+                    suggestions: Vec::new(),
+                    selected_suggestion: None,
+                    show_suggestions: self.config.settings.show_suggestions,
+                });
+            }
+            KeyCode::Delete => {
+                if !folder_keys.is_empty() && self.selected_item < folder_keys.len() {
+                    let path = folder_keys[self.selected_item].clone();
+                    self.config.delete_folder(&path);
+                    self.message = format!("Removed folder: {}", path);
+                    if self.selected_item >= self.config.folders.len() {
+                        self.selected_item = self.config.folders.len().saturating_sub(1);
+                    }
+                    self.list_state.select(Some(self.selected_item));
+                }
+            }
+            KeyCode::Char('q') => {
+                self.running = false;
+                self.message = "Exiting...".to_string();
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if self.selected_item > 0 {
+                    self.selected_item -= 1;
+                }
+                self.list_state.select(Some(self.selected_item));
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if self.selected_item < folder_keys.len().saturating_sub(1) {
+                    self.selected_item += 1;
+                }
+                self.list_state.select(Some(self.selected_item));
+            }
+            KeyCode::Char(' ') => {
+                if !folder_keys.is_empty() && self.selected_item < folder_keys.len() {
+                    let path = folder_keys[self.selected_item].clone();
+                    self.config.toggle_folder_selection(&path);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_common_keys(&mut self, key: KeyCode) {
         match key {
             KeyCode::Char('q') => {
                 self.running = false;
                 self.message = "Exiting...".to_string();
-                return;
             }
             KeyCode::Char('r') => {
                 if self.welcome {
                     self.message = "No addons loaded. Import some via CLI first:".to_string();
                 } else {
                     let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
-                    let game = if self.game_exec == "gzdoom" {
-                        "GZDoom"
-                    } else {
-                        "UZdoom"
-                    };
+                    let game = if self.game_exec == "gzdoom" { "GZDoom" } else { "UZdoom" };
                     self.message = format!("Launching {} with {} addons...", game, selected);
                     self.run_uzdoom();
                 }
-                return;
             }
             KeyCode::Char('p') | KeyCode::Char('P') => {
                 if !self.welcome {
                     self.enter_add_mode();
                 }
-                return;
             }
             KeyCode::Char('m') => {
                 self.toggle_menu();
-                return;
             }
             KeyCode::Char('h') => {
                 self.help_mode = !self.help_mode;
-                return;
             }
             KeyCode::Char('e') => {
                 self.launch_config_mode = true;
@@ -1946,47 +1893,21 @@ impl App {
                 self.launch_config_pre_cursor = 0;
                 self.launch_config_post_cursor = 0;
                 self.launch_config_btn_select = 0;
-                return;
             }
             _ => {}
         }
-        if self.current_tab == Tab::Addons {
-            let items = self.get_tree_items();
-            if items.is_empty() {
-                return;
-            }
+    }
 
-            match key {
-                KeyCode::Up | KeyCode::Char('k') => {
-                    if self.selected_item > 0 {
-                        loop {
-                            self.selected_item -= 1;
-                            if let Some(item) = items.get(self.selected_item) {
-                                if let TreeItem::File { name, .. } = item {
-                                    if !self.config.missing_addons.contains(name) {
-                                        break;
-                                    }
-                                } else {
-                                    break;
-                                }
-                            } else {
-                                self.selected_item += 1;
-                                break;
-                            }
-                        }
-                    }
-                    if self.selected_item < self.scroll_offset {
-                        self.scroll_offset = self.selected_item;
-                    }
-                    self.list_state.select(Some(self.selected_item));
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    let visible_items = self.list_rect.map(|r| r.height as usize).unwrap_or(1);
-                    let max_selected = (self.scroll_offset + visible_items).min(items.len());
+    fn handle_addons_tab_key(&mut self, key: KeyCode, items: &[TreeItem]) {
+        if items.is_empty() {
+            return;
+        }
+
+        match key {
+            KeyCode::Up | KeyCode::Char('k') => {
+                if self.selected_item > 0 {
                     loop {
-                        if self.selected_item < items.len().saturating_sub(1) {
-                            self.selected_item += 1;
-                        }
+                        self.selected_item -= 1;
                         if let Some(item) = items.get(self.selected_item) {
                             if let TreeItem::File { name, .. } = item {
                                 if !self.config.missing_addons.contains(name) {
@@ -1996,130 +1917,178 @@ impl App {
                                 break;
                             }
                         } else {
+                            self.selected_item += 1;
                             break;
                         }
-                        if self.selected_item >= items.len().saturating_sub(1) {
+                    }
+                }
+                if self.selected_item < self.scroll_offset {
+                    self.scroll_offset = self.selected_item;
+                }
+                self.list_state.select(Some(self.selected_item));
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                let visible_items = self.list_rect.map(|r| r.height as usize).unwrap_or(1);
+                let max_selected = (self.scroll_offset + visible_items).min(items.len());
+                loop {
+                    if self.selected_item < items.len().saturating_sub(1) {
+                        self.selected_item += 1;
+                    }
+                    if let Some(item) = items.get(self.selected_item) {
+                        if let TreeItem::File { name, .. } = item {
+                            if !self.config.missing_addons.contains(name) {
+                                break;
+                            }
+                        } else {
                             break;
                         }
+                    } else {
+                        break;
                     }
-                    if self.selected_item >= max_selected {
-                        self.scroll_offset += 1;
-                    }
-                    self.list_state.select(Some(self.selected_item));
-                }
-                KeyCode::Left => {
-                    if let Some(item) = items.get(self.selected_item) {
-                        if let TreeItem::Folder { name, .. } = item {
-                            self.config.set_folder_expanded(name, false);
-                        }
-                    }
-                    self.list_state.select(Some(self.selected_item));
-                }
-                KeyCode::Right => {
-                    if let Some(item) = items.get(self.selected_item) {
-                        if let TreeItem::Folder { name, expanded, .. } = item {
-                            if !*expanded {
-                                self.config.set_folder_expanded(name, true);
-                            }
-                        }
-                    }
-                    self.list_state.select(Some(self.selected_item));
-                }
-                KeyCode::Enter | KeyCode::Char(' ') => {
-                    let item = &items[self.selected_item];
-                    match item {
-                        TreeItem::Folder { name, .. } => {
-                            let is_expanded = self.config.get_folder_expanded(name);
-                            self.config.set_folder_expanded(name, !is_expanded);
-                        }
-                        TreeItem::File { name, .. } => {
-                            self.config.toggle_addon_by_name(name);
-                        }
-                    }
-                    self.list_state.select(Some(self.selected_item));
-                }
-                KeyCode::Char('+') | KeyCode::Char('=') => {
-                    let folders: Vec<String> = self
-                        .config
-                        .addons
-                        .iter()
-                        .filter_map(|(_name, addon)| {
-                            PathBuf::from(&addon.path)
-                                .parent()
-                                .map(|p| p.to_string_lossy().to_string())
-                        })
-                        .collect::<std::collections::BTreeSet<_>>()
-                        .into_iter()
-                        .collect();
-                    for folder in &folders {
-                        self.config.set_folder_expanded(folder, true);
-                    }
-                    let items = self.get_tree_items();
-                    if !items.is_empty() {
-                        self.list_state.select(Some(items.len() - 1));
+                    if self.selected_item >= items.len().saturating_sub(1) {
+                        break;
                     }
                 }
-                KeyCode::Char('-') => {
-                    let folders: Vec<String> = self
-                        .config
-                        .addons
-                        .iter()
-                        .filter_map(|(_name, addon)| {
-                            PathBuf::from(&addon.path)
-                                .parent()
-                                .map(|p| p.to_string_lossy().to_string())
-                        })
-                        .collect::<std::collections::BTreeSet<_>>()
-                        .into_iter()
-                        .collect();
-                    for folder in &folders {
-                        self.config.set_folder_expanded(folder, false);
-                    }
-                    let items = self.get_tree_items();
-                    if !items.is_empty() {
-                        self.list_state.select(Some(0));
+                if self.selected_item >= max_selected {
+                    self.scroll_offset += 1;
+                }
+                self.list_state.select(Some(self.selected_item));
+            }
+            KeyCode::Left => {
+                if let Some(item) = items.get(self.selected_item) {
+                    if let TreeItem::Folder { name, .. } = item {
+                        self.config.set_folder_expanded(name, false);
                     }
                 }
-                KeyCode::Char('a') => {
-                    for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
-                        self.config.toggle_addon_by_name(&name);
-                    }
-                }
-                KeyCode::Char('d') => {
-                    for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
-                        if let Some(info) = self.config.addons.get(&name) {
-                            if info.enabled {
-                                self.config.toggle_addon_by_name(&name);
-                            }
+                self.list_state.select(Some(self.selected_item));
+            }
+            KeyCode::Right => {
+                if let Some(item) = items.get(self.selected_item) {
+                    if let TreeItem::Folder { name, expanded, .. } = item {
+                        if !*expanded {
+                            self.config.set_folder_expanded(name, true);
                         }
                     }
                 }
-                KeyCode::Char('w') | KeyCode::Char('W') => {
-                    if items.is_empty() {
-                        return;
+                self.list_state.select(Some(self.selected_item));
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                let item = &items[self.selected_item];
+                match item {
+                    TreeItem::Folder { name, .. } => {
+                        let is_expanded = self.config.get_folder_expanded(name);
+                        self.config.set_folder_expanded(name, !is_expanded);
                     }
-                    let item = &items[self.selected_item];
-                    let items_before = &items[..self.selected_item];
-                    let items_after = &items[self.selected_item + 1..];
+                    TreeItem::File { name, .. } => {
+                        self.config.toggle_addon_by_name(name);
+                    }
+                }
+                self.list_state.select(Some(self.selected_item));
+            }
+            KeyCode::Char('+') | KeyCode::Char('=') => {
+                let folders: Vec<String> = self
+                    .config
+                    .addons
+                    .iter()
+                    .filter_map(|(_name, addon)| {
+                        PathBuf::from(&addon.path)
+                            .parent()
+                            .map(|p| p.to_string_lossy().to_string())
+                    })
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+                for folder in &folders {
+                    self.config.set_folder_expanded(folder, true);
+                }
+                let items = self.get_tree_items();
+                if !items.is_empty() {
+                    self.list_state.select(Some(items.len() - 1));
+                }
+            }
+            KeyCode::Char('-') => {
+                let folders: Vec<String> = self
+                    .config
+                    .addons
+                    .iter()
+                    .filter_map(|(_name, addon)| {
+                        PathBuf::from(&addon.path)
+                            .parent()
+                            .map(|p| p.to_string_lossy().to_string())
+                    })
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+                for folder in &folders {
+                    self.config.set_folder_expanded(folder, false);
+                }
+                let items = self.get_tree_items();
+                if !items.is_empty() {
+                    self.list_state.select(Some(0));
+                }
+            }
+            KeyCode::Char('a') => {
+                for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
+                    self.config.toggle_addon_by_name(&name);
+                }
+            }
+            KeyCode::Char('d') => {
+                for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
+                    if let Some(info) = self.config.addons.get(&name) {
+                        if info.enabled {
+                            self.config.toggle_addon_by_name(&name);
+                        }
+                    }
+                }
+            }
+            KeyCode::Char('w') | KeyCode::Char('W') => {
+                let item = &items[self.selected_item];
+                let items_before = &items[..self.selected_item];
+                let items_after = &items[self.selected_item + 1..];
 
-                    match item {
-                        TreeItem::Folder { name, .. } => {
-                            let folder_path = name.clone();
+                match item {
+                    TreeItem::Folder { name, .. } => {
+                        let folder_path = name.clone();
 
-                            let fragment: Vec<String> = items_after
+                        let fragment: Vec<String> = items_after
+                            .iter()
+                            .take_while(|i| matches!(i, TreeItem::File { .. }))
+                            .filter_map(|i| {
+                                if let TreeItem::File { name, .. } = i {
+                                    self.config
+                                        .addons
+                                        .get(name)
+                                        .map(|a| {
+                                            PathBuf::from(&a.path)
+                                                .parent()
+                                                .map(|p| p.to_string_lossy().to_string())
+                                                .unwrap_or_else(|| "Root".to_string())
+                                                == folder_path
+                                        })
+                                        .unwrap_or(false)
+                                        .then(|| name.clone())
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+
+                        if !fragment.is_empty() {
+                            let other: Vec<String> = items_before
                                 .iter()
+                                .rev()
                                 .take_while(|i| matches!(i, TreeItem::File { .. }))
                                 .filter_map(|i| {
                                     if let TreeItem::File { name, .. } = i {
                                         self.config
                                             .addons
-                                            .get(name)
+                                            .get(name.as_str())
                                             .map(|a| {
                                                 PathBuf::from(&a.path)
                                                     .parent()
                                                     .map(|p| p.to_string_lossy().to_string())
                                                     .unwrap_or_else(|| "Root".to_string())
-                                                    == folder_path
+                                                    != folder_path
                                             })
                                             .unwrap_or(false)
                                             .then(|| name.clone())
@@ -2129,20 +2098,76 @@ impl App {
                                 })
                                 .collect();
 
-                            if !fragment.is_empty() {
-                                let other: Vec<String> = items_before
+                            if !other.is_empty() {
+                                let mut fragment_reversed = fragment.clone();
+                                fragment_reversed.reverse();
+                                self.config.swap_groups(&fragment_reversed, &other);
+                            }
+                        }
+                    }
+                    TreeItem::File { name, .. } => {
+                        let name_clone = name.clone();
+                        self.config.move_up(&name_clone);
+                    }
+                }
+                let new_items = self.get_tree_items();
+                self.track_moved_item(item, &new_items);
+            }
+            KeyCode::Char('s') | KeyCode::Char('S') => {
+                let item = &items[self.selected_item];
+                let items_after = &items[self.selected_item + 1..];
+                match item {
+                    TreeItem::Folder { name, .. } => {
+                        let folder_path = name.clone();
+                        let fragment: Vec<String> = items_after
+                            .iter()
+                            .take_while(|i| matches!(i, TreeItem::File { .. }))
+                            .filter_map(|i| {
+                                if let TreeItem::File { name, .. } = i {
+                                    self.config
+                                        .addons
+                                        .get(name)
+                                        .map(|a| {
+                                            PathBuf::from(&a.path)
+                                                .parent()
+                                                .map(|p| p.to_string_lossy().to_string())
+                                                .unwrap_or_else(|| "Root".to_string())
+                                                == folder_path
+                                        })
+                                        .unwrap_or(false)
+                                        .then(|| name.clone())
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+
+                        if !fragment.is_empty() {
+                            let has_folder_after = items_after
+                                .iter()
+                                .any(|i| matches!(i, TreeItem::Folder { .. }));
+
+                            if has_folder_after {
+                                let skip_current: Vec<&TreeItem> = items_after
                                     .iter()
-                                    .rev()
+                                    .skip_while(|i| matches!(i, TreeItem::File { .. }))
+                                    .skip_while(|i| matches!(i, TreeItem::Folder { .. }))
+                                    .collect();
+
+                                let other: Vec<String> = skip_current
+                                    .iter()
                                     .take_while(|i| matches!(i, TreeItem::File { .. }))
                                     .filter_map(|i| {
                                         if let TreeItem::File { name, .. } = i {
                                             self.config
                                                 .addons
-                                                .get(name.as_str())
+                                                .get(name)
                                                 .map(|a| {
                                                     PathBuf::from(&a.path)
                                                         .parent()
-                                                        .map(|p| p.to_string_lossy().to_string())
+                                                        .map(|p| {
+                                                            p.to_string_lossy().to_string()
+                                                        })
                                                         .unwrap_or_else(|| "Root".to_string())
                                                         != folder_path
                                                 })
@@ -2155,132 +2180,44 @@ impl App {
                                     .collect();
 
                                 if !other.is_empty() {
-                                    let mut fragment_reversed = fragment.clone();
-                                    fragment_reversed.reverse();
-                                    self.config.swap_groups(&fragment_reversed, &other);
+                                    self.config.swap_groups(&fragment, &other);
                                 }
                             }
                         }
-                        TreeItem::File { name, .. } => {
-                            let name_clone = name.clone();
-                            self.config.move_up(&name_clone);
-                        }
                     }
-                    let new_items = self.get_tree_items();
-                    self.track_moved_item(item, &new_items);
-                }
-                KeyCode::Char('s') | KeyCode::Char('S') => {
-                    if items.is_empty() {
-                        return;
-                    }
-                    let item = &items[self.selected_item];
-                    let items_after = &items[self.selected_item + 1..];
-                    match item {
-                        TreeItem::Folder { name, .. } => {
-                            let folder_path = name.clone();
-                            let fragment: Vec<String> = items_after
-                                .iter()
-                                .take_while(|i| matches!(i, TreeItem::File { .. }))
-                                .filter_map(|i| {
-                                    if let TreeItem::File { name, .. } = i {
-                                        self.config
-                                            .addons
-                                            .get(name)
-                                            .map(|a| {
-                                                PathBuf::from(&a.path)
-                                                    .parent()
-                                                    .map(|p| p.to_string_lossy().to_string())
-                                                    .unwrap_or_else(|| "Root".to_string())
-                                                    == folder_path
-                                            })
-                                            .unwrap_or(false)
-                                            .then(|| name.clone())
-                                    } else {
-                                        None
-                                    }
-                                })
-                                .collect();
-
-                            if !fragment.is_empty() {
-                                let has_folder_after = items_after
-                                    .iter()
-                                    .any(|i| matches!(i, TreeItem::Folder { .. }));
-
-                                if has_folder_after {
-                                    let skip_current: Vec<&TreeItem> = items_after
-                                        .iter()
-                                        .skip_while(|i| matches!(i, TreeItem::File { .. }))
-                                        .skip_while(|i| matches!(i, TreeItem::Folder { .. }))
-                                        .collect();
-
-                                    let other: Vec<String> = skip_current
-                                        .iter()
-                                        .take_while(|i| matches!(i, TreeItem::File { .. }))
-                                        .filter_map(|i| {
-                                            if let TreeItem::File { name, .. } = i {
-                                                self.config
-                                                    .addons
-                                                    .get(name)
-                                                    .map(|a| {
-                                                        PathBuf::from(&a.path)
-                                                            .parent()
-                                                            .map(|p| {
-                                                                p.to_string_lossy().to_string()
-                                                            })
-                                                            .unwrap_or_else(|| "Root".to_string())
-                                                            != folder_path
-                                                    })
-                                                    .unwrap_or(false)
-                                                    .then(|| name.clone())
-                                            } else {
-                                                None
-                                            }
-                                        })
-                                        .collect();
-
-                                    if !other.is_empty() {
-                                        self.config.swap_groups(&fragment, &other);
-                                    }
-                                }
-                            }
-                        }
-                        TreeItem::File { name, .. } => {
-                            let name_clone = name.clone();
-                            self.config.move_down(&name_clone);
-                        }
-                    }
-                    let new_items = self.get_tree_items();
-                    self.track_moved_item(item, &new_items);
-                }
-                KeyCode::Delete => {
-                    if items.is_empty() {
-                        return;
-                    }
-                    let item = &items[self.selected_item];
-                    let message = match item {
-                        TreeItem::Folder { name, .. } => {
-                            self.config.delete_folder(name);
-                            format!("Deleted folder {}", name)
-                        }
-                        TreeItem::File { name, .. } => {
-                            self.config.delete_addon_by_name(name);
-                            format!("Deleted {}", name)
-                        }
-                    };
-                    if !message.is_empty() {
-                        self.message = message;
-                        let new_items = self.get_tree_items();
-                        if self.selected_item >= new_items.len() {
-                            self.selected_item = new_items.len().saturating_sub(1);
-                        }
-                        if new_items.is_empty() {
-                            self.selected_item = 0;
-                        }
-                        self.list_state.select(Some(self.selected_item));
+                    TreeItem::File { name, .. } => {
+                        let name_clone = name.clone();
+                        self.config.move_down(&name_clone);
                     }
                 }
-                _ => {}
+                let new_items = self.get_tree_items();
+                self.track_moved_item(item, &new_items);
             }
+            KeyCode::Delete => {
+                let item = &items[self.selected_item];
+                let message = match item {
+                    TreeItem::Folder { name, .. } => {
+                        self.config.delete_folder(name);
+                        format!("Deleted folder {}", name)
+                    }
+                    TreeItem::File { name, .. } => {
+                        self.config.delete_addon_by_name(name);
+                        format!("Deleted {}", name)
+                    }
+                };
+                if !message.is_empty() {
+                    self.message = message;
+                    let new_items = self.get_tree_items();
+                    if self.selected_item >= new_items.len() {
+                        self.selected_item = new_items.len().saturating_sub(1);
+                    }
+                    if new_items.is_empty() {
+                        self.selected_item = 0;
+                    }
+                    self.list_state.select(Some(self.selected_item));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -2355,74 +2292,10 @@ impl App {
             "UZdoom"
         };
 
-        // Parse pre_args and post_args into vectors
-        let pre_args: Vec<String> = shlex::split(&self.config.settings.pre_args).unwrap_or_default();
-        let post_args: Vec<String> = shlex::split(&self.config.settings.post_args).unwrap_or_default();
-
-        let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
-
-        // Build command: [pre_args...] binary [paths...] -file [names...] [post_args...]
-        let mut cmd = std::process::Command::new(binary);
-
-        // Add pre-args before the binary (e.g., prime-run)
-        for arg in &pre_args {
-            cmd.arg(arg.as_str());
-        }
-
-        // Add addon paths before -file
-        for path in &paths {
-            cmd.arg(path);
-        }
-
-        cmd.arg("-file");
-        for path in &paths {
-            cmd.arg(path);
-        }
-
-        // Add post-args after the addons
-        for arg in &post_args {
-            cmd.arg(arg.as_str());
-        }
-
-        let cmd_string = format!(
-            "{} {} -file {} {}",
-            binary,
-            paths
-                .iter()
-                .map(|p| format!("\"{}\"", p.display()))
-                .collect::<Vec<_>>()
-                .join(" "),
-            paths
-                .iter()
-                .map(|p| format!("\"{}\"", p.display()))
-                .collect::<Vec<_>>()
-                .join(" "),
-            self.config.settings.post_args
-        );
-
+        let cmd_string = self.build_launch_command(binary, &selected);
         info!("Executing: {}", cmd_string);
 
-        use std::sync::mpsc;
-        let (tx, rx) = mpsc::channel();
-
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-
-        // Spawn in background thread
-        std::thread::spawn(move || {
-            match cmd.output() {
-                Ok(output) => {
-                    let error_text = String::from_utf8_lossy(&output.stderr).to_string();
-                    let is_error = !error_text.is_empty() || !output.status.success();
-                    tx.send((is_error, error_text)).ok();
-                }
-                Err(e) => {
-                    let err_output = format!("Failed to start {}:\n{}", game_name, e);
-                    tx.send((true, err_output)).ok();
-                }
-            }
-        });
+        let (_, rx) = self.spawn_game_process(binary, &selected, game_name);
 
         // Check for result immediately (errors happen quickly)
         if let Ok((is_error, error_text)) = rx.recv_timeout(std::time::Duration::from_millis(100)) {
@@ -2446,21 +2319,162 @@ impl App {
         }
     }
 
+    fn build_launch_command(&self, binary: &str, selected: &[(String, PathBuf)]) -> String {
+        let pre_args: Vec<String> = shlex::split(&self.config.settings.pre_args).unwrap_or_default();
+        let post_args: Vec<String> = shlex::split(&self.config.settings.post_args).unwrap_or_default();
+        let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
+
+        let mut cmd = std::process::Command::new(binary);
+        for arg in &pre_args {
+            cmd.arg(arg.as_str());
+        }
+        for path in &paths {
+            cmd.arg(path);
+        }
+        cmd.arg("-file");
+        for path in &paths {
+            cmd.arg(path);
+        }
+        for arg in &post_args {
+            cmd.arg(arg.as_str());
+        }
+
+        format!(
+            "{} {} -file {} {}",
+            binary,
+            paths
+                .iter()
+                .map(|p| format!("\"{}\"", p.display()))
+                .collect::<Vec<_>>()
+                .join(" "),
+            paths
+                .iter()
+                .map(|p| format!("\"{}\"", p.display()))
+                .collect::<Vec<_>>()
+                .join(" "),
+            self.config.settings.post_args
+        )
+    }
+
+    fn spawn_game_process(
+        &self,
+        binary: &str,
+        selected: &[(String, PathBuf)],
+        game_name: &str,
+    ) -> (std::sync::mpsc::Sender<(bool, String)>, std::sync::mpsc::Receiver<(bool, String)>) {
+        let pre_args: Vec<String> = shlex::split(&self.config.settings.pre_args).unwrap_or_default();
+        let post_args: Vec<String> = shlex::split(&self.config.settings.post_args).unwrap_or_default();
+        let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
+
+        let mut cmd = std::process::Command::new(binary);
+        for arg in &pre_args {
+            cmd.arg(arg.as_str());
+        }
+        for path in &paths {
+            cmd.arg(path);
+        }
+        cmd.arg("-file");
+        for path in &paths {
+            cmd.arg(path);
+        }
+        for arg in &post_args {
+            cmd.arg(arg.as_str());
+        }
+
+        use std::sync::mpsc;
+        let (tx, rx) = mpsc::channel();
+        let tx_for_thread = tx.clone();
+
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+
+        let game_name_owned = game_name.to_string();
+        std::thread::spawn(move || {
+            match cmd.output() {
+                Ok(output) => {
+                    let error_text = String::from_utf8_lossy(&output.stderr).to_string();
+                    let is_error = !error_text.is_empty() || !output.status.success();
+                    tx_for_thread.send((is_error, error_text)).ok();
+                }
+                Err(e) => {
+                    let err_output = format!("Failed to start {}:\n{}", game_name_owned, e);
+                    tx_for_thread.send((true, err_output)).ok();
+                }
+            }
+        });
+
+        (tx, rx)
+    }
+
     pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
         self.sync_selection(items);
 
         let is_add_mode = self.is_add_mode() || self.folder_add_mode.is_some();
+        let chunks = self.calculate_layout(f, is_add_mode);
+
+        self.render_header(f, &chunks, is_add_mode);
+
+        if !is_add_mode {
+            self.render_message(f, &chunks);
+        }
+        self.render_tab_bar(f, &chunks, is_add_mode);
+
+        let should_render_addons = !is_add_mode && self.folder_add_mode.is_none() && self.current_tab == Tab::Addons;
+
+        if !is_add_mode && self.folder_add_mode.is_none() {
+            let content_chunk_index = if is_add_mode { 2 } else { 3 };
+            let content_chunk = chunks[content_chunk_index];
+
+            if self.current_tab == Tab::Addons && should_render_addons {
+                let list_items = {
+                    let welcome = self.welcome;
+                    let selected_item = self.selected_item;
+                    let missing_addons = self.config.missing_addons.clone();
+                    Self::build_list_items_owned(items, welcome, selected_item, missing_addons)
+                };
+                self.render_addons_content(f, items, content_chunk, list_items);
+            } else {
+                self.render_scan_paths_tab(f, content_chunk);
+            }
+        }
+
+        if self.menu_mode && !is_add_mode {
+            self.render_command_menu(f);
+        }
+        if self.help_mode && !is_add_mode {
+            self.render_help_popup(f);
+        }
+        if self.missing_report_mode && !is_add_mode {
+            self.render_missing_report_popup(f);
+        }
+        if self.launch_error_mode && !is_add_mode {
+            self.render_error_popup(f);
+        }
+        if self.launch_config_mode && !is_add_mode {
+            self.render_launch_config_popup(f);
+        }
+        if is_add_mode {
+            self.render_add_mode(f, &chunks);
+        }
+        if !is_add_mode {
+            self.render_footer(f, &chunks);
+        }
+    }
+
+    fn calculate_layout(&self, f: &Frame, is_add_mode: bool) -> Vec<ratatui::layout::Rect> {
         let msg_height = if self.message.is_empty() { 0 } else { 3 };
         let tab_bar_height = 3;
         let footer_height = if self.welcome || is_add_mode { 0 } else { 3 };
 
-        let chunks = if is_add_mode {
+        if is_add_mode {
             Layout::vertical([
                 Constraint::Length(3),
                 Constraint::Length(tab_bar_height),
                 Constraint::Min(0),
             ])
             .split(f.area())
+            .to_vec()
         } else {
             Layout::vertical([
                 Constraint::Length(3),
@@ -2470,12 +2484,17 @@ impl App {
                 Constraint::Length(footer_height),
             ])
             .split(f.area())
-        };
+            .to_vec()
+        }
+    }
 
+    fn render_header(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect], is_add_mode: bool) {
         let tree_block = Block::default()
             .borders(Borders::ALL)
             .title(" Addons (in load order)");
-        self.list_rect = Some(tree_block.inner(chunks[2]));
+        if !is_add_mode {
+            self.list_rect = Some(tree_block.inner(chunks[2]));
+        }
 
         let mut header_spans = vec![Span::styled(
             " UZdoom Loader ",
@@ -2529,14 +2548,18 @@ impl App {
         let header =
             Paragraph::new(Line::from(header_spans)).block(Block::default().borders(Borders::ALL));
         f.render_widget(header, chunks[0]);
+    }
 
-        if !is_add_mode && !self.message.is_empty() {
+    fn render_message(&self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
+        if !self.message.is_empty() {
             let msg = Paragraph::new(self.message.as_str())
                 .block(Block::default().borders(Borders::ALL).title(" Message "))
                 .style(Style::default().fg(Color::Yellow));
             f.render_widget(msg, chunks[1]);
         }
+    }
 
+    fn render_tab_bar(&self, f: &mut Frame, chunks: &[ratatui::layout::Rect], is_add_mode: bool) {
         let tab_titles = vec![
             Tab::Addons.title().to_string(),
             Tab::ScanPaths.title().to_string(),
@@ -2551,9 +2574,52 @@ impl App {
             .divider("|")
             .block(Block::default().borders(Borders::ALL).title(""));
         f.render_widget(tab_bar, chunks[if is_add_mode { 1 } else { 2 }]);
+    }
 
-        let list_items: Vec<ListItem> = if self.welcome && items.is_empty() {
-            vec![
+    fn render_addons_content(&mut self, f: &mut Frame, items: &[TreeItem], content_chunk: ratatui::layout::Rect, list_items: Vec<ListItem>) {
+        let tree_block = Block::default()
+            .borders(Borders::ALL)
+            .title(" Addons (in load order)");
+        self.list_rect = Some(tree_block.inner(content_chunk));
+
+        let list_area = content_chunk;
+        let list_scrollbar_area = Rect {
+            x: list_area.right().saturating_sub(1),
+            y: list_area.y,
+            width: 1,
+            height: list_area.height,
+        };
+        let list_content_area = Rect {
+            x: list_area.x.saturating_add(1),
+            y: list_area.y.saturating_add(1),
+            width: list_area.width.saturating_sub(1),
+            height: list_area.height.saturating_sub(2),
+        };
+
+        self.list_scrollbar_state =
+            ScrollbarState::new(items.len()).position(self.selected_item);
+
+        let list = List::new(list_items).style(Style::reset());
+        f.render_widget(tree_block, list_area);
+        f.render_stateful_widget(list, list_content_area, &mut self.list_state);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(Some("↑"))
+                .end_symbol(Some("↓"))
+                .style(Style::reset()),
+            list_scrollbar_area,
+            &mut self.list_scrollbar_state,
+        );
+    }
+
+    fn build_list_items_owned(
+        items: &[TreeItem],
+        welcome: bool,
+        selected_item: usize,
+        missing_addons: Vec<String>,
+    ) -> Vec<ListItem<'static>> {
+        if welcome && items.is_empty() {
+            return vec![
                 ListItem::new(Span::styled(
                     " No addons loaded yet. Import some with:",
                     Style::default().fg(Color::Yellow),
@@ -2567,688 +2633,593 @@ impl App {
                     " Then re-run the app to see the tree.",
                     Style::default().fg(Color::Yellow),
                 )),
-            ]
-        } else {
-            items
-                .iter()
-                .enumerate()
-                .map(|(idx, item)| {
-                    let is_selected = idx == self.selected_item;
-                    let prefix = if is_selected { "▸ " } else { "  " };
+            ];
+        }
 
-                    let list_item = match item {
-                        TreeItem::Folder {
-                            name,
-                            expanded,
-                            child_count,
-                            ..
-                        } => {
-                            let icon = if *expanded { "▼" } else { "▶" };
-                            let text = format!("{} {} ({})", icon, name, child_count);
-                            let style = if is_selected {
+        items
+            .iter()
+            .enumerate()
+            .map(|(idx, item)| {
+                let is_selected = idx == selected_item;
+                let prefix = if is_selected { "▸ " } else { "  " };
+
+                let list_item = match item {
+                    TreeItem::Folder {
+                        name,
+                        expanded,
+                        child_count,
+                        ..
+                    } => {
+                        let icon = if *expanded { "▼" } else { "▶" };
+                        let text = format!("{} {} ({})", icon, name, child_count);
+                        let style = if is_selected {
+                            Style::default()
+                                .fg(Color::Yellow)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+                        };
+                        ListItem::new(format!("{}{}", prefix, text)).style(style)
+                    }
+                    TreeItem::File { name, selected, .. } => {
+                        let checkbox = if *selected { "[x]" } else { "[ ]" };
+                        let is_missing = missing_addons.contains(name);
+                        let normal_style = if is_selected {
+                            if *selected {
                                 Style::default()
                                     .fg(Color::Yellow)
                                     .add_modifier(Modifier::BOLD)
                             } else {
                                 Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
-
-                            };
-                            ListItem::new(format!("{}{}", prefix, text)).style(style)
-                        }
-                        TreeItem::File { name, selected, .. } => {
-                            let checkbox = if *selected { "[x]" } else { "[ ]" };
-                            let is_missing = self.config.missing_addons.contains(name);
-                            let normal_style = if is_selected {
-                                if *selected {
-                                    Style::default()
-                                        .fg(Color::Yellow)
-                                        .add_modifier(Modifier::BOLD)
-                                } else {
-                                    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
-                                }
-                            } else if *selected {
-                                Style::default().fg(Color::Green)
-                            } else {
-                                Style::default().fg(Color::DarkGray)
-                            };
-                            if is_missing {
-                                let crossed_style = Style::default()
-                                    .fg(Color::Red)
-                                    .add_modifier(Modifier::CROSSED_OUT);
-                                let missing_style = Style::default();
-                                let line = Line::from(vec![
-                                    Span::styled(format!("{} {} ", prefix, checkbox), normal_style),
-                                    Span::styled(format!("{} ", name), crossed_style),
-                                    Span::styled("(missing)", missing_style),
-                                ]);
-                                ListItem::new(line)
-                            } else {
-                                let text = format!("{} {} {}", prefix, checkbox, name);
-                                ListItem::new(text).style(normal_style)
                             }
+                        } else if *selected {
+                            Style::default().fg(Color::Green)
+                        } else {
+                            Style::default().fg(Color::DarkGray)
+                        };
+                        if is_missing {
+                            let crossed_style = Style::default()
+                                .fg(Color::Red)
+                                .add_modifier(Modifier::CROSSED_OUT);
+                            let missing_style = Style::default();
+                            let line = Line::from(vec![
+                                Span::styled(format!("{} {} ", prefix, checkbox), normal_style),
+                                Span::styled(format!("{} ", name), crossed_style),
+                                Span::styled("(missing)", missing_style),
+                            ]);
+                            ListItem::new(line)
+                        } else {
+                            let text = format!("{} {} {}", prefix, checkbox, name);
+                            ListItem::new(text).style(normal_style)
                         }
-                    };
-                    list_item
-                })
-                .collect()
+                    }
+                };
+                list_item
+            })
+            .collect()
+    }
+
+    fn render_command_menu(&mut self, f: &mut Frame) {
+        let commands = Self::get_menu_commands();
+        let menu_height = ((f.area().height as f64) * 0.5) as u16;
+        let menu_width: u16 = ACTION_MENU_WIDTH;
+
+        let menu_x = f.area().width.saturating_sub(menu_width) / 2;
+        let menu_y = f.area().height.saturating_sub(menu_height) / 2;
+
+        let menu_rect = ratatui::layout::Rect {
+            x: menu_x,
+            y: menu_y,
+            width: menu_width.min(f.area().width.saturating_sub(menu_x)),
+            height: menu_height.min(f.area().height.saturating_sub(menu_y)),
         };
 
-        let content_chunk_index = if is_add_mode { 2 } else { 3 };
-        if !self.is_add_mode() && self.folder_add_mode.is_none() {
-            let content_chunk = chunks[content_chunk_index];
+        let clear = ClearRect::new(menu_rect);
+        f.render_widget(clear, menu_rect);
 
-            if self.current_tab == Tab::Addons {
-                let tree_block = Block::default()
-                    .borders(Borders::ALL)
-                    .title(" Addons (in load order)");
-                self.list_rect = Some(tree_block.inner(content_chunk));
+        let menu_block = Block::default()
+            .borders(Borders::ALL)
+            .title(" Commands - [M] to close ");
+        let menu_inner = menu_block.inner(menu_rect);
 
-                let list_area = content_chunk;
-                let list_scrollbar_area = Rect {
-                    x: list_area.right().saturating_sub(1),
-                    y: list_area.y,
-                    width: 1,
-                    height: list_area.height,
-                };
-                let list_content_area = Rect {
-                    x: list_area.x.saturating_add(1),
-                    y: list_area.y.saturating_add(1),
-                    width: list_area.width.saturating_sub(1),
-                    height: list_area.height.saturating_sub(2),
-                };
+        let scrollbar_area = Rect {
+            x: menu_inner.right(),
+            y: menu_inner.y,
+            width: 1,
+            height: menu_inner.height,
+        };
 
-                self.list_scrollbar_state =
-                    ScrollbarState::new(items.len()).position(self.selected_item);
+        self.menu_list_state.select(Some(
+            self.menu_list_state
+                .selected()
+                .unwrap_or(0)
+                .min(commands.len().saturating_sub(1)),
+        ));
 
-                let list = List::new(list_items).style(Style::reset());
-                f.render_widget(tree_block, list_area);
-                f.render_stateful_widget(list, list_content_area, &mut self.list_state);
-                f.render_stateful_widget(
-                    Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                        .begin_symbol(Some("↑"))
-                        .end_symbol(Some("↓"))
-                        .style(Style::reset()),
-                    list_scrollbar_area,
-                    &mut self.list_scrollbar_state,
-                );
-            } else {
-                self.render_scan_paths_tab(f, content_chunk);
-            }
+        self.menu_scrollbar_state = ScrollbarState::new(commands.len())
+            .position(self.menu_list_state.selected().unwrap_or(0));
+
+        let visible_items = menu_inner.height as usize;
+        let mut menu_list_items: Vec<ListItem> = commands
+            .iter()
+            .enumerate()
+            .map(|(idx, (cmd, shortcut, _))| {
+                let text = format!("{:<25} {}", cmd, shortcut);
+                if idx == self.menu_list_state.selected().unwrap_or(0) {
+                    ListItem::new(Line::from(text))
+                        .style(Style::default().add_modifier(Modifier::REVERSED))
+                } else {
+                    ListItem::new(Line::from(text))
+                }
+            })
+            .collect();
+
+        while menu_list_items.len() < visible_items {
+            menu_list_items.push(ListItem::new(Line::from("")));
         }
 
-        if self.menu_mode && !is_add_mode {
-            let commands = Self::get_menu_commands();
-            let menu_height = ((f.area().height as f64) * 0.5) as u16;
-            let menu_width: u16 = ACTION_MENU_WIDTH;
+        f.render_widget(menu_block, menu_rect);
+        f.render_stateful_widget(
+            List::new(menu_list_items),
+            menu_inner,
+            &mut self.menu_list_state,
+        );
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(Some("↑"))
+                .end_symbol(Some("↓")),
+            scrollbar_area,
+            &mut self.menu_scrollbar_state,
+        );
+    }
 
-            let menu_x = f.area().width.saturating_sub(menu_width) / 2;
-            let menu_y = f.area().height.saturating_sub(menu_height) / 2;
+    fn render_help_popup(&mut self, f: &mut Frame) {
+        let help_items = Self::get_help_items();
+        let help_height = ((f.area().height as f64) * 0.5) as u16;
+        let help_width: u16 = HELP_MENU_WIDTH;
 
-            let menu_rect = ratatui::layout::Rect {
-                x: menu_x,
-                y: menu_y,
-                width: menu_width.min(f.area().width.saturating_sub(menu_x)),
-                height: menu_height.min(f.area().height.saturating_sub(menu_y)),
-            };
+        let help_x = f.area().width.saturating_sub(help_width) / 2;
+        let help_y = f.area().height.saturating_sub(help_height) / 2;
 
-            let clear = ClearRect::new(menu_rect);
-            f.render_widget(clear, menu_rect);
+        let help_rect = ratatui::layout::Rect {
+            x: help_x,
+            y: help_y,
+            width: help_width.min(f.area().width.saturating_sub(help_x)),
+            height: help_height.min(f.area().height.saturating_sub(help_y)),
+        };
 
-            let menu_block = Block::default()
-                .borders(Borders::ALL)
-                .title(" Commands - [M] to close ");
-            let menu_inner = menu_block.inner(menu_rect);
+        let clear = ClearRect::new(help_rect);
+        f.render_widget(clear, help_rect);
 
-            let scrollbar_area = Rect {
-                x: menu_inner.right(),
-                y: menu_inner.y,
-                width: 1,
-                height: menu_inner.height,
-            };
+        let help_block = Block::default()
+            .borders(Borders::ALL)
+            .title(" Help - [H] to close ");
+        let help_inner = help_block.inner(help_rect);
 
-            self.menu_list_state.select(Some(
-                self.menu_list_state
-                    .selected()
-                    .unwrap_or(0)
-                    .min(commands.len().saturating_sub(1)),
-            ));
+        let help_scrollbar_area = Rect {
+            x: help_inner.right(),
+            y: help_inner.y,
+            width: 1,
+            height: help_inner.height,
+        };
 
-            self.menu_scrollbar_state = ScrollbarState::new(commands.len())
-                .position(self.menu_list_state.selected().unwrap_or(0));
+        self.help_list_state.select(Some(
+            self.help_list_state
+                .selected()
+                .unwrap_or(0)
+                .min(help_items.len().saturating_sub(1)),
+        ));
 
-            let visible_items = menu_inner.height as usize;
-            let mut menu_list_items: Vec<ListItem> = commands
-                .iter()
-                .enumerate()
-                .map(|(idx, (cmd, shortcut, _))| {
-                    let text = format!("{:<25} {}", cmd, shortcut);
-                    if idx == self.menu_list_state.selected().unwrap_or(0) {
-                        ListItem::new(Line::from(text))
-                            .style(Style::default().add_modifier(Modifier::REVERSED))
-                    } else {
-                        ListItem::new(Line::from(text))
-                    }
-                })
-                .collect();
+        self.help_scrollbar_state = ScrollbarState::new(help_items.len())
+            .position(self.help_list_state.selected().unwrap_or(0));
 
-            while menu_list_items.len() < visible_items {
-                menu_list_items.push(ListItem::new(Line::from("")));
-            }
+        let visible_items = help_inner.height as usize;
+        let mut help_list_items: Vec<ListItem> = help_items
+            .iter()
+            .enumerate()
+            .map(|(idx, (cmd, shortcut))| {
+                let text = format!("{:<25} {}", cmd, shortcut);
+                if idx == self.help_list_state.selected().unwrap_or(0) {
+                    ListItem::new(Line::from(text))
+                        .style(Style::default().add_modifier(Modifier::REVERSED))
+                } else {
+                    ListItem::new(Line::from(text))
+                }
+            })
+            .collect();
 
-            f.render_widget(menu_block, menu_rect);
-            f.render_stateful_widget(
-                List::new(menu_list_items),
-                menu_inner,
-                &mut self.menu_list_state,
-            );
-            f.render_stateful_widget(
-                Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                    .begin_symbol(Some("↑"))
-                    .end_symbol(Some("↓")),
-                scrollbar_area,
-                &mut self.menu_scrollbar_state,
-            );
+        while help_list_items.len() < visible_items {
+            help_list_items.push(ListItem::new(Line::from("")));
         }
 
-        if self.help_mode && !is_add_mode {
-            let help_items = Self::get_help_items();
-            let help_height = ((f.area().height as f64) * 0.5) as u16;
-            let help_width: u16 = HELP_MENU_WIDTH;
+        f.render_widget(help_block, help_rect);
+        f.render_stateful_widget(
+            List::new(help_list_items),
+            help_inner,
+            &mut self.help_list_state,
+        );
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(Some("↑"))
+                .end_symbol(Some("↓")),
+            help_scrollbar_area,
+            &mut self.help_scrollbar_state,
+        );
+    }
 
-            let help_x = f.area().width.saturating_sub(help_width) / 2;
-            let help_y = f.area().height.saturating_sub(help_height) / 2;
+    fn render_missing_report_popup(&mut self, f: &mut Frame) {
+        let report_height = ((f.area().height as f64) * REPORT_HEIGHT_PERCENT) as u16;
+        let report_width = (f.area().width as f64 * REPORT_WIDTH_PERCENT) as u16;
 
-            let help_rect = ratatui::layout::Rect {
-                x: help_x,
-                y: help_y,
-                width: help_width.min(f.area().width.saturating_sub(help_x)),
-                height: help_height.min(f.area().height.saturating_sub(help_y)),
-            };
+        let report_x = (f.area().width.saturating_sub(report_width)) / 2;
+        let report_y = (f.area().height.saturating_sub(report_height)) / 2;
 
-            let clear = ClearRect::new(help_rect);
-            f.render_widget(clear, help_rect);
+        let report_rect = ratatui::layout::Rect {
+            x: report_x,
+            y: report_y,
+            width: report_width.min(f.area().width.saturating_sub(report_x)),
+            height: report_height.min(f.area().height.saturating_sub(report_y)),
+        };
 
-            let help_block = Block::default()
-                .borders(Borders::ALL)
-                .title(" Help - [H] to close ");
-            let help_inner = help_block.inner(help_rect);
+        let clear = ClearRect::new(report_rect);
+        f.render_widget(clear, report_rect);
 
-            let help_scrollbar_area = Rect {
-                x: help_inner.right(),
-                y: help_inner.y,
-                width: 1,
-                height: help_inner.height,
-            };
+        let report_block = Block::default()
+            .borders(Borders::ALL)
+            .title(" Missing Addons Report ")
+            .style(Style::reset());
+        let report_inner = report_block.inner(report_rect);
 
-            self.help_list_state.select(Some(
-                self.help_list_state
-                    .selected()
-                    .unwrap_or(0)
-                    .min(help_items.len().saturating_sub(1)),
-            ));
+        let text_area_height = report_inner.height.saturating_sub(3);
+        let text_area = Rect {
+            x: report_inner.x.saturating_add(1),
+            y: report_inner.y.saturating_add(1),
+            width: report_inner.width.saturating_sub(2),
+            height: text_area_height,
+        };
 
-            self.help_scrollbar_state = ScrollbarState::new(help_items.len())
-                .position(self.help_list_state.selected().unwrap_or(0));
+        let separator_y = text_area.bottom();
+        let separator_line_y = separator_y;
+        let options_area = Rect {
+            x: report_inner.x.saturating_add(1),
+            y: separator_y.saturating_add(1),
+            width: report_inner.width.saturating_sub(2),
+            height: 1,
+        };
 
-            let visible_items = help_inner.height as usize;
-            let mut help_list_items: Vec<ListItem> = help_items
-                .iter()
-                .enumerate()
-                .map(|(idx, (cmd, shortcut))| {
-                    let text = format!("{:<25} {}", cmd, shortcut);
-                    if idx == self.help_list_state.selected().unwrap_or(0) {
-                        ListItem::new(Line::from(text))
-                            .style(Style::default().add_modifier(Modifier::REVERSED))
-                    } else {
-                        ListItem::new(Line::from(text))
-                    }
-                })
-                .collect();
+        let separator_line = Line::from(Span::styled(
+            std::iter::repeat('─')
+                .take(options_area.width as usize)
+                .collect::<String>(),
+            Style::default(),
+        ));
 
-            while help_list_items.len() < visible_items {
-                help_list_items.push(ListItem::new(Line::from("")));
-            }
+        let report_scrollbar_area = Rect {
+            x: text_area
+                .x
+                .saturating_add(text_area.width)
+                .saturating_sub(1),
+            y: text_area.y,
+            width: 1,
+            height: text_area.height,
+        };
 
-            f.render_widget(help_block, help_rect);
-            f.render_stateful_widget(
-                List::new(help_list_items),
-                help_inner,
-                &mut self.help_list_state,
-            );
-            f.render_stateful_widget(
-                Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                    .begin_symbol(Some("↑"))
-                    .end_symbol(Some("↓")),
-                help_scrollbar_area,
-                &mut self.help_scrollbar_state,
-            );
-        }
+        let total_lines = self.missing_report_text.lines().count();
+        self.missing_report_scrollbar_state =
+            ScrollbarState::new(total_lines).position(self.missing_report_scroll_offset);
 
-        if self.missing_report_mode && !is_add_mode {
-            let report_height = ((f.area().height as f64) * REPORT_HEIGHT_PERCENT) as u16;
-            let report_width = (f.area().width as f64 * REPORT_WIDTH_PERCENT) as u16;
+        let paragraph = Paragraph::new(self.missing_report_text.as_str())
+            .style(Style::reset())
+            .scroll((self.missing_report_scroll_offset as u16, 0))
+            .wrap(ratatui::widgets::Wrap { trim: true });
 
-            let report_x = (f.area().width.saturating_sub(report_width)) / 2;
-            let report_y = (f.area().height.saturating_sub(report_height)) / 2;
+        let mut options = Vec::new();
+        options.push("[R]escan");
+        options.push("        ");
+        options.push("[C]lear Missing");
+        options.push("        ");
+        options.push("[I]gnore & Continue");
+        let selected_option = self.missing_report_list_state.selected().unwrap_or(2);
+        let option_spans: Vec<Span> = options
+            .iter()
+            .enumerate()
+            .map(|(i, opt)| {
+                if i == selected_option * 2 {
+                    Span::styled(
+                        opt.to_string(),
+                        Style::default().add_modifier(Modifier::REVERSED),
+                    )
+                } else {
+                    Span::raw(opt.to_string())
+                }
+            })
+            .collect();
+        let option_line = Line::from(option_spans);
 
-            let report_rect = ratatui::layout::Rect {
-                x: report_x,
-                y: report_y,
-                width: report_width.min(f.area().width.saturating_sub(report_x)),
-                height: report_height.min(f.area().height.saturating_sub(report_y)),
-            };
-
-            let clear = ClearRect::new(report_rect);
-            f.render_widget(clear, report_rect);
-
-            let report_block = Block::default()
-                .borders(Borders::ALL)
-                .title(" Missing Addons Report ")
-                .style(Style::reset());
-            let report_inner = report_block.inner(report_rect);
-
-            let text_area_height = report_inner.height.saturating_sub(3);
-            let text_area = Rect {
-                x: report_inner.x.saturating_add(1),
-                y: report_inner.y.saturating_add(1),
-                width: report_inner.width.saturating_sub(2),
-                height: text_area_height,
-            };
-
-            let separator_y = text_area.bottom();
-            let separator_line_y = separator_y;
-            let options_area = Rect {
-                x: report_inner.x.saturating_add(1),
-                y: separator_y.saturating_add(1),
-                width: report_inner.width.saturating_sub(2),
+        f.render_widget(report_block, report_rect);
+        f.render_widget(paragraph, text_area);
+        f.render_widget(
+            Paragraph::new(separator_line),
+            Rect {
+                x: options_area.x,
+                y: separator_line_y,
+                width: options_area.width,
                 height: 1,
-            };
+            },
+        );
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(Some("↑"))
+                .end_symbol(Some("↓")),
+            report_scrollbar_area,
+            &mut self.missing_report_scrollbar_state,
+        );
+        f.render_widget(Paragraph::new(option_line), options_area);
+    }
 
-            let separator_line = Line::from(Span::styled(
-                std::iter::repeat('─')
-                    .take(options_area.width as usize)
-                    .collect::<String>(),
-                Style::default(),
+    fn render_error_popup(&mut self, f: &mut Frame) {
+        let popup_height = 12;
+        let popup_width: u16 = 80;
+
+        let popup_x = f.area().width.saturating_sub(popup_width) / 2;
+        let popup_y = f.area().height.saturating_sub(popup_height) / 2;
+
+        let popup_rect = ratatui::layout::Rect {
+            x: popup_x,
+            y: popup_y,
+            width: popup_width.min(f.area().width.saturating_sub(popup_x)),
+            height: popup_height.min(f.area().height.saturating_sub(popup_y)),
+        };
+
+        let clear = ClearRect::new(popup_rect);
+        f.render_widget(clear, popup_rect);
+
+        let popup_block = Block::default()
+            .borders(Borders::ALL)
+            .title(" Launch Error - [Enter/Esc]Close ")
+            .style(Style::reset().fg(Color::Red));
+        let popup_inner = popup_block.inner(popup_rect);
+
+        f.render_widget(popup_block, popup_rect);
+
+        let text_area = Rect {
+            x: popup_inner.x.saturating_add(1),
+            y: popup_inner.y.saturating_add(1),
+            width: popup_inner.width.saturating_sub(2),
+            height: popup_inner.height.saturating_sub(2),
+        };
+
+        let error_lines: Vec<Line> = self.launch_error_output.lines().map(Line::from).collect();
+
+        let paragraph = Paragraph::new(error_lines)
+            .style(Style::reset().fg(Color::White))
+            .wrap(ratatui::widgets::Wrap { trim: true });
+        f.render_widget(paragraph, text_area);
+    }
+
+    fn render_launch_config_popup(&mut self, f: &mut Frame) {
+        let popup_height = 15;
+        let popup_width: u16 = 90;
+
+        let popup_x = f.area().width.saturating_sub(popup_width) / 2;
+        let popup_y = f.area().height.saturating_sub(popup_height) / 2;
+
+        let popup_rect = ratatui::layout::Rect {
+            x: popup_x,
+            y: popup_y,
+            width: popup_width.min(f.area().width.saturating_sub(popup_x)),
+            height: popup_height.min(f.area().height.saturating_sub(popup_y)),
+        };
+
+        let clear = ClearRect::new(popup_rect);
+        f.render_widget(clear, popup_rect);
+
+        let popup_block = Block::default()
+            .borders(Borders::ALL)
+            .title(" Edit Args ");
+        let popup_inner = popup_block.inner(popup_rect);
+
+        f.render_widget(popup_block, popup_rect);
+
+        let field_height: u16 = 5;
+        let options_height: u16 = 1;
+
+        let total_height = 2 * field_height + options_height;
+        let start_y = popup_inner.y + (popup_inner.height - total_height) / 2;
+
+        let pre_args_box = Rect {
+            x: popup_inner.x,
+            y: start_y,
+            width: popup_inner.width,
+            height: field_height,
+        };
+
+        self.render_text_field(
+            f,
+            pre_args_box,
+            " Pre args (before game executable) ",
+            &self.config.settings.pre_args,
+            self.launch_config_pre_cursor,
+            self.launch_config_focus == 0,
+        );
+
+        let post_args_box = Rect {
+            x: popup_inner.x,
+            y: pre_args_box.y.saturating_add(field_height),
+            width: popup_inner.width,
+            height: field_height,
+        };
+
+        self.render_text_field(
+            f,
+            post_args_box,
+            " Post args (after addons) ",
+            &self.config.settings.post_args,
+            self.launch_config_post_cursor,
+            self.launch_config_focus == 1,
+        );
+
+        let options_y = post_args_box.y.saturating_add(field_height);
+        let options_area = Rect {
+            x: popup_inner.x,
+            y: options_y,
+            width: popup_inner.width,
+            height: options_height,
+        };
+
+        let btn_focused = self.launch_config_focus == 2;
+        let selected_option = if btn_focused {
+            self.launch_config_btn_select
+        } else {
+            1
+        };
+        let mut option_spans = Vec::new();
+        let options = vec!["  [OK] Save ", "  [Cancel] "];
+
+        for (i, opt) in options.iter().enumerate() {
+            if btn_focused && i == selected_option {
+                option_spans.push(Span::styled(
+                    *opt,
+                    Style::reset().add_modifier(Modifier::REVERSED),
+                ));
+            } else {
+                option_spans.push(Span::raw(*opt));
+            }
+            if i < options.len() - 1 {
+                option_spans.push(Span::raw("     "));
+            }
+        }
+
+        let option_line = Line::from(option_spans);
+        f.render_widget(Paragraph::new(option_line), options_area);
+    }
+
+    fn render_text_field(
+        &self,
+        f: &mut Frame,
+        area: Rect,
+        title: &str,
+        text: &str,
+        cursor: usize,
+        is_focused: bool,
+    ) {
+        let text_block = Block::default()
+            .borders(Borders::ALL)
+            .title(title)
+            .style(if is_focused {
+                Style::default().fg(Color::Yellow)
+            } else {
+                Style::default()
+            });
+        let text_inner = text_block.inner(area);
+
+        f.render_widget(text_block, area);
+
+        let cursor_pos = cursor.min(text.chars().count());
+        let mut spans = Vec::new();
+        let chars: Vec<char> = text.chars().collect();
+
+        for (i, c) in chars.iter().enumerate() {
+            if i == cursor_pos && is_focused {
+                spans.push(Span::styled(
+                    format!("{}", c),
+                    Style::default().add_modifier(Modifier::REVERSED),
+                ));
+            } else {
+                spans.push(Span::raw(format!("{}", c)));
+            }
+        }
+
+        if cursor_pos == chars.len() && is_focused {
+            spans.push(Span::styled(
+                " ",
+                Style::default().add_modifier(Modifier::REVERSED),
             ));
-
-            let report_scrollbar_area = Rect {
-                x: text_area
-                    .x
-                    .saturating_add(text_area.width)
-                    .saturating_sub(1),
-                y: text_area.y,
-                width: 1,
-                height: text_area.height,
-            };
-
-            let total_lines = self.missing_report_text.lines().count();
-            self.missing_report_scrollbar_state =
-                ScrollbarState::new(total_lines).position(self.missing_report_scroll_offset);
-
-            let paragraph = Paragraph::new(self.missing_report_text.as_str())
-                .style(Style::reset())
-                .scroll((self.missing_report_scroll_offset as u16, 0))
-                .wrap(ratatui::widgets::Wrap { trim: true });
-
-            let mut options = Vec::new();
-            options.push("[R]escan");
-            options.push("        ");
-            options.push("[C]lear Missing");
-            options.push("        ");
-            options.push("[I]gnore & Continue");
-            let selected_option = self.missing_report_list_state.selected().unwrap_or(2);
-            let option_spans: Vec<Span> = options
-                .iter()
-                .enumerate()
-                .map(|(i, opt)| {
-                    if i == selected_option * 2 {
-                        Span::styled(
-                            opt.to_string(),
-                            Style::default().add_modifier(Modifier::REVERSED),
-                        )
-                    } else {
-                        Span::raw(opt.to_string())
-                    }
-                })
-                .collect();
-            let option_line = Line::from(option_spans);
-
-            f.render_widget(report_block, report_rect);
-            f.render_widget(paragraph, text_area);
-            f.render_widget(
-                Paragraph::new(separator_line),
-                Rect {
-                    x: options_area.x,
-                    y: separator_line_y,
-                    width: options_area.width,
-                    height: 1,
-                },
-            );
-            f.render_stateful_widget(
-                Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                    .begin_symbol(Some("↑"))
-                    .end_symbol(Some("↓")),
-                report_scrollbar_area,
-                &mut self.missing_report_scrollbar_state,
-            );
-            f.render_widget(Paragraph::new(option_line), options_area);
         }
 
-        if self.launch_error_mode && !is_add_mode {
-            let popup_height = 12;
-            let popup_width: u16 = 80;
-
-            let popup_x = f.area().width.saturating_sub(popup_width) / 2;
-            let popup_y = f.area().height.saturating_sub(popup_height) / 2;
-
-            let popup_rect = ratatui::layout::Rect {
-                x: popup_x,
-                y: popup_y,
-                width: popup_width.min(f.area().width.saturating_sub(popup_x)),
-                height: popup_height.min(f.area().height.saturating_sub(popup_y)),
-            };
-
-            let clear = ClearRect::new(popup_rect);
-            f.render_widget(clear, popup_rect);
-
-            let popup_block = Block::default()
-                .borders(Borders::ALL)
-                .title(" Launch Error - [Enter/Esc]Close ")
-                .style(Style::reset().fg(Color::Red));
-            let popup_inner = popup_block.inner(popup_rect);
-
-            f.render_widget(popup_block, popup_rect);
-
-            let text_area = Rect {
-                x: popup_inner.x.saturating_add(1),
-                y: popup_inner.y.saturating_add(1),
-                width: popup_inner.width.saturating_sub(2),
-                height: popup_inner.height.saturating_sub(2),
-            };
-
-            let error_lines: Vec<Line> = self.launch_error_output
-                .lines()
-                .map(Line::from)
-                .collect();
-
-            let paragraph = Paragraph::new(error_lines)
-                .style(Style::reset().fg(Color::White))
-                .wrap(ratatui::widgets::Wrap { trim: true });
-            f.render_widget(paragraph, text_area);
-        }
-
-        if self.launch_config_mode && !is_add_mode {
-            let popup_height = 15;
-            let popup_width: u16 = 90;
-
-            let popup_x = f.area().width.saturating_sub(popup_width) / 2;
-            let popup_y = f.area().height.saturating_sub(popup_height) / 2;
-
-            let popup_rect = ratatui::layout::Rect {
-                x: popup_x,
-                y: popup_y,
-                width: popup_width.min(f.area().width.saturating_sub(popup_x)),
-                height: popup_height.min(f.area().height.saturating_sub(popup_y)),
-            };
-
-            let clear = ClearRect::new(popup_rect);
-            f.render_widget(clear, popup_rect);
-
-            let popup_block = Block::default()
-                .borders(Borders::ALL)
-                .title(" Edit Args ");
-            let popup_inner = popup_block.inner(popup_rect);
-
-            f.render_widget(popup_block, popup_rect);
-
-            // Layout: pre args box (5 lines), post args box (5 lines), options (1 line) - no gaps
-            let field_height: u16 = 5;
-            let options_height: u16 = 1;
-
-            let total_height = 2 * field_height + options_height;
-            let start_y = popup_inner.y + (popup_inner.height - total_height) / 2;
-
-            // Pre args bordered box
-            let pre_args_box = Rect {
-                x: popup_inner.x,
-                y: start_y,
-                width: popup_inner.width,
-                height: field_height,
-            };
-
-            let pre_is_focused = self.launch_config_focus == 0;
-            let pre_args_block = Block::default()
-                .borders(Borders::ALL)
-                .title(" Pre args (before game executable) ")
-                .style(if pre_is_focused {
-                    Style::default().fg(Color::Yellow)
-                } else {
-                    Style::default()
-                });
-            let pre_args_inner = pre_args_block.inner(pre_args_box);
-
-            f.render_widget(pre_args_block, pre_args_box);
-
-            // Build pre_args display with reversed cursor character
-            let pre_text = self.config.settings.pre_args.clone();
-            let cursor = self.launch_config_pre_cursor.min(pre_text.chars().count());
-            
-            let mut pre_spans = Vec::new();
-            let chars: Vec<char> = pre_text.chars().collect();
-            
-            for (i, c) in chars.iter().enumerate() {
-                if i == cursor && pre_is_focused {
-                    pre_spans.push(Span::styled(
-                        format!("{}", c),
-                        Style::default()
-                            // .bg(Color::White)
-                            // .fg(Color::Black)
-                            .add_modifier(Modifier::REVERSED),
-                    ));
-                } else {
-                    pre_spans.push(Span::raw(format!("{}", c)));
-                }
-            }
-            
-            // If cursor is at the end, add a cursor block
-            if cursor == chars.len() && pre_is_focused {
-                pre_spans.push(Span::styled(
-                    " ",
-                    Style::default()
-                        // .bg(Color::White)
-                        // .fg(Color::Black)
-                        .add_modifier(Modifier::REVERSED),
-                ));
-            }
-            
-            let pre_para = Paragraph::new(Line::from(pre_spans))
-                .style(if pre_is_focused {
-                    Style::default().fg(Color::Yellow)
-                } else {
-                    Style::reset()
-                })
-                .wrap(ratatui::widgets::Wrap { trim: true });
-            f.render_widget(pre_para, pre_args_inner);
-
-            // Post args bordered box (no gap)
-            let post_args_box = Rect {
-                x: popup_inner.x,
-                y: pre_args_box.y.saturating_add(field_height),
-                width: popup_inner.width,
-                height: field_height,
-            };
-
-            let post_is_focused = self.launch_config_focus == 1;
-            let post_args_block = Block::default()
-                .borders(Borders::ALL)
-                .title(" Post args (after addons) ")
-                .style(if post_is_focused {
-                    Style::default().fg(Color::Yellow)
-                } else {
-                    Style::default()
-                });
-            let post_args_inner = post_args_block.inner(post_args_box);
-
-            f.render_widget(post_args_block, post_args_box);
-
-            // Build post_args display with reversed cursor character
-            let post_text = self.config.settings.post_args.clone();
-            let cursor = self.launch_config_post_cursor.min(post_text.chars().count());
-            
-            let mut post_spans = Vec::new();
-            let chars: Vec<char> = post_text.chars().collect();
-            
-            for (i, c) in chars.iter().enumerate() {
-                if i == cursor && post_is_focused {
-                    post_spans.push(Span::styled(
-                        format!("{}", c),
-                        Style::default()
-                            // .bg(Color::White)
-                            // .fg(Color::Black)
-                            .add_modifier(Modifier::REVERSED),
-                    ));
-                } else {
-                    post_spans.push(Span::raw(format!("{}", c)));
-                }
-            }
-            
-            // If cursor is at the end, add a cursor block
-            if cursor == chars.len() && post_is_focused {
-                post_spans.push(Span::styled(
-                    " ",
-                    Style::default()
-                        // .bg(Color::White)
-                        // .fg(Color::Black)
-                        .add_modifier(Modifier::REVERSED),
-                ));
-            }
-            
-            let post_para = Paragraph::new(Line::from(post_spans))
-                .style(if post_is_focused {
-                    Style::default().fg(Color::Yellow)
-                } else {
-                    Style::reset()
-                })
-                .wrap(ratatui::widgets::Wrap { trim: true });
-            f.render_widget(post_para, post_args_inner);
-
-            // Options area at bottom (no gap)
-            let options_y = post_args_box.y.saturating_add(field_height);
-            let options_area = Rect {
-                x: popup_inner.x,
-                y: options_y,
-                width: popup_inner.width,
-                height: options_height,
-            };
-
-            // Options at bottom with selection
-            let btn_focused = self.launch_config_focus == 2;
-            let selected_option = if btn_focused {
-                self.launch_config_btn_select
+        let para = Paragraph::new(Line::from(spans))
+            .style(if is_focused {
+                Style::default().fg(Color::Yellow)
             } else {
-                1
-            };
-            let mut option_spans = Vec::new();
-            let options = vec![
-                "  [OK] Save ",
-                "  [Cancel] ",
-            ];
+                Style::reset()
+            })
+            .wrap(ratatui::widgets::Wrap { trim: true });
+        f.render_widget(para, text_inner);
+    }
 
-            for (i, opt) in options.iter().enumerate() {
-                if btn_focused && i == selected_option {
-                    option_spans.push(Span::styled(
-                        *opt,
-                        Style::reset()
-                            // .fg(Color::Black)
-                            // .bg(Color::White)
-                            .add_modifier(Modifier::REVERSED),
-                    ));
-                } else {
-                    option_spans.push(Span::raw(*opt));
-                }
-                if i < options.len() - 1 {
-                    option_spans.push(Span::raw("     "));
-                }
+    fn render_add_mode(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
+        let add_chunk = chunks[2];
+
+        if let Some(folder_add) = self.folder_add_mode.as_ref() {
+            let input_text = format!("> {}", folder_add.input);
+            let input_block = Block::default()
+                .borders(Borders::ALL)
+                .title(" Add Folder - [Enter]Confirm [Esc]Cancel ");
+            let input_para = Paragraph::new(input_text).block(input_block);
+            f.render_widget(input_para, add_chunk);
+
+            if folder_add.show_suggestions && !folder_add.suggestions.is_empty() {
+                Self::render_suggestions(
+                    f,
+                    add_chunk,
+                    &folder_add.suggestions,
+                    folder_add.selected_suggestion,
+                    " Suggestions (↑↓ Navigate, Tab Toggle, Enter Select, Esc Cancel) ",
+                    &mut self.sug_list_state,
+                );
             }
+        } else {
+            let input = self.add_mode_input();
+            let selected_idx = self.add_mode_selected();
+            let show_suggestions = self
+                .add_mode
+                .as_ref()
+                .map(|m| m.show_suggestions)
+                .unwrap_or(false);
+            let suggestions = self
+                .add_mode
+                .as_ref()
+                .map(|m| m.suggestions.as_slice())
+                .unwrap_or(&[]);
 
-            let option_line = Line::from(option_spans);
-            f.render_widget(Paragraph::new(option_line), options_area);
-        }
+            let input_text = format!("> {} ", input);
+            let input_block = Block::default()
+                .borders(Borders::ALL)
+                .title(" Add Addon/Folder ");
+            let input_para = Paragraph::new(input_text).block(input_block);
+            f.render_widget(input_para, add_chunk);
 
-        if is_add_mode {
-            let add_chunk = chunks[2];
-
-            if let Some(folder_add) = self.folder_add_mode.as_ref() {
-                let input_text = format!("> {}", folder_add.input);
-                let input_block = Block::default()
-                    .borders(Borders::ALL)
-                    .title(" Add Folder - [Enter]Confirm [Esc]Cancel ");
-                let input_para = Paragraph::new(input_text).block(input_block);
-                f.render_widget(input_para, add_chunk);
-
-                if folder_add.show_suggestions && !folder_add.suggestions.is_empty() {
-                    Self::render_suggestions(
-                        f,
-                        add_chunk,
-                        &folder_add.suggestions,
-                        folder_add.selected_suggestion,
-                        " Suggestions (↑↓ Navigate, Tab Toggle, Enter Select, Esc Cancel) ",
-                        &mut self.sug_list_state,
-                    );
-                }
-            } else {
-                let input = self.add_mode_input();
-                let selected_idx = self.add_mode_selected();
-                let show_suggestions = self
-                    .add_mode
-                    .as_ref()
-                    .map(|m| m.show_suggestions)
-                    .unwrap_or(false);
-                let suggestions = self
-                    .add_mode
-                    .as_ref()
-                    .map(|m| m.suggestions.as_slice())
-                    .unwrap_or(&[]);
-
-                let input_text = format!("> {} ", input);
-                let input_block = Block::default()
-                    .borders(Borders::ALL)
-                    .title(" Add Addon/Folder ");
-                let input_para = Paragraph::new(input_text).block(input_block);
-                f.render_widget(input_para, add_chunk);
-
-                if show_suggestions && !suggestions.is_empty() {
-                    Self::render_suggestions(
-                        f,
-                        add_chunk,
-                        suggestions,
-                        selected_idx,
-                        " Suggestions (↑↓ Navigate, Enter Select, Tab Close, Esc Cancel) ",
-                        &mut self.sug_list_state,
-                    );
-                }
+            if show_suggestions && !suggestions.is_empty() {
+                Self::render_suggestions(
+                    f,
+                    add_chunk,
+                    suggestions,
+                    selected_idx,
+                    " Suggestions (↑↓ Navigate, Enter Select, Tab Close, Esc Cancel) ",
+                    &mut self.sug_list_state,
+                );
             }
         }
+    }
 
-        if !is_add_mode {
-            let footer_text = if self.welcome {
-                " No addons loaded - use CLI to import addons, then re-run".to_string()
-            } else if self.current_tab == Tab::ScanPaths {
-                format!(
-                    " {} folder(s), {} selected  |  [Space]Toggle  [P]ath  [Del]Remove  [Tab]Switch  |  Q to quit ",
-                    self.config.folders.len(),
-                    self.config.selected_folder_count()
-                )
-            } else {
-                format!(
-                    " Selected: {}/{} addons  |  Press R to run, Delete to remove, Q to quit, or use mouse ",
-                    self.config.selected_count(),
-                    self.config.total_count()
-                )
-            };
-            let footer = Paragraph::new(footer_text).block(Block::default().borders(Borders::ALL));
-            f.render_widget(footer, chunks[4]);
-        }
+    fn render_footer(&self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
+        let footer_text = if self.welcome {
+            " No addons loaded - use CLI to import addons, then re-run".to_string()
+        } else if self.current_tab == Tab::ScanPaths {
+            format!(
+                " {} folder(s), {} selected  |  [Space]Toggle  [P]ath  [Del]Remove  [Tab]Switch  |  Q to quit ",
+                self.config.folders.len(),
+                self.config.selected_folder_count()
+            )
+        } else {
+            format!(
+                " Selected: {}/{} addons  |  Press R to run, Delete to remove, Q to quit, or use mouse ",
+                self.config.selected_count(),
+                self.config.total_count()
+            )
+        };
+        let footer = Paragraph::new(footer_text).block(Block::default().borders(Borders::ALL));
+        f.render_widget(footer, chunks[4]);
     }
 
     fn render_scan_paths_tab(&mut self, f: &mut Frame, area: ratatui::layout::Rect) {
@@ -3479,55 +3450,18 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str) -> io::Resul
             }
             Event::Mouse(mouse) => match mouse.kind {
                 MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                    let scroll_down = mouse.kind == MouseEventKind::ScrollDown;
                     if app.help_mode {
                         let count = App::get_help_items().len();
-                        if mouse.kind == MouseEventKind::ScrollDown {
-                            if let Some(current) = app.help_list_state.selected() {
-                                if current < count - 1 {
-                                    app.help_list_state.select(Some(current + 1));
-                                }
-                            }
-                        } else if mouse.kind == MouseEventKind::ScrollUp {
-                            if let Some(current) = app.help_list_state.selected() {
-                                if current > 0 {
-                                    app.help_list_state.select(Some(current - 1));
-                                }
-                            }
-                        }
+                        App::scroll_list_state(&mut app.help_list_state, count, scroll_down);
                     } else if app.missing_report_mode {
-                        app.handle_report_mouse_scroll(mouse.kind == MouseEventKind::ScrollDown);
+                        app.handle_report_mouse_scroll(scroll_down);
                     } else if app.menu_mode {
-                        let commands = App::get_menu_commands();
-                        let count = commands.len();
-                        if mouse.kind == MouseEventKind::ScrollDown {
-                            if let Some(current) = app.menu_list_state.selected() {
-                                if current < count - 1 {
-                                    app.menu_list_state.select(Some(current + 1));
-                                }
-                            }
-                        } else if mouse.kind == MouseEventKind::ScrollUp {
-                            if let Some(current) = app.menu_list_state.selected() {
-                                if current > 0 {
-                                    app.menu_list_state.select(Some(current - 1));
-                                }
-                            }
-                        }
+                        let count = App::get_menu_commands().len();
+                        App::scroll_list_state(&mut app.menu_list_state, count, scroll_down);
                     } else if app.folder_menu_mode {
-                        let commands = App::get_folder_menu_commands();
-                        let count = commands.len();
-                        if mouse.kind == MouseEventKind::ScrollDown {
-                            if let Some(current) = app.folder_menu_list_state.selected() {
-                                if current < count - 1 {
-                                    app.folder_menu_list_state.select(Some(current + 1));
-                                }
-                            }
-                        } else if mouse.kind == MouseEventKind::ScrollUp {
-                            if let Some(current) = app.folder_menu_list_state.selected() {
-                                if current > 0 {
-                                    app.folder_menu_list_state.select(Some(current - 1));
-                                }
-                            }
-                        }
+                        let count = App::get_folder_menu_commands().len();
+                        App::scroll_list_state(&mut app.folder_menu_list_state, count, scroll_down);
                     } else if app.current_tab == Tab::ScanPaths {
                         if let Some(folder_rect) = app.folder_list_rect {
                             let mouse_row = mouse.row as usize;
