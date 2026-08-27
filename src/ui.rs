@@ -55,9 +55,9 @@ pub struct App {
     selected_item: usize,
     message: String,
     running: bool,
-    prime: bool,
     game_exec: String,
     welcome: bool,
+    launch_config_mode: bool,
     last_mouse_click: Option<Instant>,
     last_mouse_pos: Option<(u16, u16)>,
     last_click_item: Option<usize>,
@@ -83,6 +83,10 @@ pub struct App {
     missing_report_scrollbar_state: ScrollbarState,
     missing_report_scroll_offset: usize,
     missing_report_text: String,
+    launch_config_focus: usize,
+    launch_config_pre_cursor: usize,
+    launch_config_post_cursor: usize,
+    launch_config_btn_select: usize,
     list_scrollbar_state: ScrollbarState,
     scan_cancel: Arc<AtomicBool>,
     scan_handle: Option<thread::JoinHandle<(String, Config, PathBuf)>>,
@@ -260,11 +264,12 @@ pub enum MenuAction {
     AddAddon,
     ToggleSuggestions,
     RescanMissing,
+    LaunchConfig,
     Quit,
 }
 
 impl App {
-    pub fn new(config: Config, prime: bool, config_file: PathBuf, game_exec: &str) -> Self {
+    pub fn new(config: Config, config_file: PathBuf, game_exec: &str) -> Self {
         let welcome = config.addons.is_empty();
         let mut list_state = ListState::default();
         if !welcome {
@@ -277,9 +282,9 @@ impl App {
             selected_item: 0,
             message: String::new(),
             running: true,
-            prime,
             game_exec: game_exec.to_string(),
             welcome,
+            launch_config_mode: false,
             last_mouse_click: None,
             last_mouse_pos: None,
             last_click_item: None,
@@ -305,6 +310,10 @@ impl App {
             missing_report_scrollbar_state: ScrollbarState::default(),
             missing_report_scroll_offset: 0,
             missing_report_text: String::new(),
+            launch_config_focus: 0,
+            launch_config_pre_cursor: 0,
+            launch_config_post_cursor: 0,
+            launch_config_btn_select: 0,
             list_scrollbar_state: ScrollbarState::default(),
             scan_cancel: Arc::new(AtomicBool::new(false)),
             scan_handle: None,
@@ -1104,6 +1113,13 @@ impl App {
                     self.message = "All addons and scan paths are present.".to_string();
                 }
             }
+            MenuAction::LaunchConfig => {
+                self.launch_config_mode = true;
+                self.launch_config_focus = 0;
+                self.launch_config_pre_cursor = 0;
+                self.launch_config_post_cursor = 0;
+                self.launch_config_btn_select = 0;
+            }
             MenuAction::Quit => {
                 self.running = false;
                 self.message = "Exiting...".to_string();
@@ -1127,6 +1143,7 @@ impl App {
             ("Add Addon", "P   ", MenuAction::AddAddon),
             ("Toggle Suggestions", "Tab ", MenuAction::ToggleSuggestions),
             ("Rescan Missing", "    ", MenuAction::RescanMissing),
+            ("Edit Args", "E   ", MenuAction::LaunchConfig),
             ("Quit", "Q   ", MenuAction::Quit),
         ]
     }
@@ -1519,6 +1536,157 @@ impl App {
             }
         }
 
+        if self.launch_config_mode {
+            match key {
+                KeyCode::Esc | KeyCode::Char('q') => {
+                    self.launch_config_mode = false;
+                    return;
+                }
+                KeyCode::Tab => {
+                    // Tab cycles: 0 (pre) -> 1 (post) -> 2 (buttons) -> 0
+                    self.launch_config_focus = (self.launch_config_focus + 1) % 3;
+                    return;
+                }
+                KeyCode::BackTab => {
+                    // BackTab cycles: 0 <- 1 <- 2 <- 0
+                    if self.launch_config_focus == 0 {
+                        self.launch_config_focus = 2;
+                    } else {
+                        self.launch_config_focus -= 1;
+                    }
+                    return;
+                }
+                KeyCode::Left | KeyCode::Right => {
+                    // Move cursor in text fields OR select buttons
+                    if self.launch_config_focus == 0 {
+                        let len = self.config.settings.pre_args.chars().count();
+                        if key == KeyCode::Left && self.launch_config_pre_cursor > 0 {
+                            self.launch_config_pre_cursor -= 1;
+                        } else if key == KeyCode::Right && self.launch_config_pre_cursor < len {
+                            self.launch_config_pre_cursor += 1;
+                        }
+                        return;
+                    } else if self.launch_config_focus == 1 {
+                        let len = self.config.settings.post_args.chars().count();
+                        if key == KeyCode::Left && self.launch_config_post_cursor > 0 {
+                            self.launch_config_post_cursor -= 1;
+                        } else if key == KeyCode::Right && self.launch_config_post_cursor < len {
+                            self.launch_config_post_cursor += 1;
+                        }
+                        return;
+                    } else if self.launch_config_focus == 2 {
+                        if key == KeyCode::Left {
+                            self.launch_config_btn_select = 0;
+                        } else {
+                            self.launch_config_btn_select = 1;
+                        }
+                        return;
+                    }
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    // Switch between fields
+                    if self.launch_config_focus > 0 {
+                        self.launch_config_focus -= 1;
+                    } else {
+                        self.launch_config_focus = 2;
+                    }
+                    return;
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    // Switch between fields
+                    if self.launch_config_focus < 2 {
+                        self.launch_config_focus += 1;
+                    } else {
+                        self.launch_config_focus = 0;
+                    }
+                    return;
+                }
+                KeyCode::Enter => {
+                    if self.launch_config_focus == 2 {
+                        // Buttons focused - save if OK is selected
+                        if self.launch_config_btn_select == 0 {
+                            let _ = self.config.save(&self.config_file);
+                            self.message = "Launch configuration saved.".to_string();
+                        }
+                    }
+                    // Close the popup
+                    self.launch_config_mode = false;
+                    return;
+                }
+                KeyCode::Char(c) => {
+                    // Add character at cursor position
+                    if self.launch_config_focus == 0 {
+                        let cursor = self.launch_config_pre_cursor;
+                        let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
+                        if cursor <= chars.len() {
+                            chars.insert(cursor, c);
+                            self.config.settings.pre_args = chars.into_iter().collect();
+                            self.launch_config_pre_cursor = cursor + 1;
+                        }
+                    } else if self.launch_config_focus == 1 {
+                        let cursor = self.launch_config_post_cursor;
+                        let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
+                        if cursor <= chars.len() {
+                            chars.insert(cursor, c);
+                            self.config.settings.post_args = chars.into_iter().collect();
+                            self.launch_config_post_cursor = cursor + 1;
+                        }
+                    }
+                    return;
+                }
+                KeyCode::Backspace => {
+                    // Remove character before cursor
+                    if self.launch_config_focus == 0 {
+                        if self.launch_config_pre_cursor > 0 {
+                            let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
+                            let idx = self.launch_config_pre_cursor - 1;
+                            if idx < chars.len() {
+                                chars.remove(idx);
+                                self.config.settings.pre_args = chars.into_iter().collect();
+                                self.launch_config_pre_cursor = idx;
+                            }
+                        }
+                    } else if self.launch_config_focus == 1 {
+                        if self.launch_config_post_cursor > 0 {
+                            let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
+                            let idx = self.launch_config_post_cursor - 1;
+                            if idx < chars.len() {
+                                chars.remove(idx);
+                                self.config.settings.post_args = chars.into_iter().collect();
+                                self.launch_config_post_cursor = idx;
+                            }
+                        }
+                    }
+                    return;
+                }
+                KeyCode::Delete => {
+                    // Remove character at cursor
+                    if self.launch_config_focus == 0 {
+                        let chars_len = self.config.settings.pre_args.chars().count();
+                        if self.launch_config_pre_cursor < chars_len {
+                            let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
+                            let idx = self.launch_config_pre_cursor;
+                            chars.remove(idx);
+                            self.config.settings.pre_args = chars.into_iter().collect();
+                            // Cursor stays at same position
+                        }
+                    } else if self.launch_config_focus == 1 {
+                        let chars_len = self.config.settings.post_args.chars().count();
+                        if self.launch_config_post_cursor < chars_len {
+                            let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
+                            let idx = self.launch_config_post_cursor;
+                            chars.remove(idx);
+                            self.config.settings.post_args = chars.into_iter().collect();
+                        }
+                    }
+                    return;
+                }
+                _ => {
+                    return;
+                }
+            }
+        }
+
         if self.help_mode {
             let count = Self::get_help_items().len();
             match key {
@@ -1753,6 +1921,14 @@ impl App {
             }
             KeyCode::Char('h') => {
                 self.help_mode = !self.help_mode;
+                return;
+            }
+            KeyCode::Char('e') => {
+                self.launch_config_mode = true;
+                self.launch_config_focus = 0;
+                self.launch_config_pre_cursor = 0;
+                self.launch_config_post_cursor = 0;
+                self.launch_config_btn_select = 0;
                 return;
             }
             _ => {}
@@ -2155,11 +2331,6 @@ impl App {
     pub fn run_uzdoom(&mut self) {
         let selected: Vec<(String, PathBuf)> = self.config.get_ordered_enabled();
 
-        if selected.is_empty() {
-            self.message = "No addons selected!".to_string();
-            return;
-        }
-
         let binary = &self.game_exec;
         let game_name = if self.game_exec == "gzdoom" {
             "GZDoom"
@@ -2167,41 +2338,50 @@ impl App {
             "UZdoom"
         };
 
-        let mut cmd = if self.prime {
-            let mut c = std::process::Command::new("prime-run");
-            c.arg(binary);
-            c
-        } else {
-            std::process::Command::new(binary)
-        };
+        // Parse pre_args and post_args into vectors
+        let pre_args: Vec<String> = shlex::split(&self.config.settings.pre_args).unwrap_or_default();
+        let post_args: Vec<String> = shlex::split(&self.config.settings.post_args).unwrap_or_default();
 
         let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
+
+        // Build command: [pre_args...] binary [paths...] -file [names...] [post_args...]
+        let mut cmd = std::process::Command::new(binary);
+
+        // Add pre-args before the binary (e.g., prime-run)
+        for arg in &pre_args {
+            cmd.arg(arg.as_str());
+        }
+
+        // Add addon paths before -file
+        for path in &paths {
+            cmd.arg(path);
+        }
+
         cmd.arg("-file");
         for path in &paths {
             cmd.arg(path);
         }
 
-        let cmd_string = if self.prime {
-            format!(
-                "prime-run {} -file {}",
-                binary,
-                paths
-                    .iter()
-                    .map(|p| format!("\"{}\"", p.display()))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            )
-        } else {
-            format!(
-                "{} -file {}",
-                binary,
-                paths
-                    .iter()
-                    .map(|p| format!("\"{}\"", p.display()))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            )
-        };
+        // Add post-args after the addons
+        for arg in &post_args {
+            cmd.arg(arg.as_str());
+        }
+
+        let cmd_string = format!(
+            "{} {} -file {} {}",
+            binary,
+            paths
+                .iter()
+                .map(|p| format!("\"{}\"", p.display()))
+                .collect::<Vec<_>>()
+                .join(" "),
+            paths
+                .iter()
+                .map(|p| format!("\"{}\"", p.display()))
+                .collect::<Vec<_>>()
+                .join(" "),
+            self.config.settings.post_args
+        );
 
         info!("Executing: {}", cmd_string);
 
@@ -2711,6 +2891,204 @@ impl App {
             f.render_widget(Paragraph::new(option_line), options_area);
         }
 
+        if self.launch_config_mode && !is_add_mode {
+            let popup_height = 15;
+            let popup_width: u16 = 90;
+
+            let popup_x = f.area().width.saturating_sub(popup_width) / 2;
+            let popup_y = f.area().height.saturating_sub(popup_height) / 2;
+
+            let popup_rect = ratatui::layout::Rect {
+                x: popup_x,
+                y: popup_y,
+                width: popup_width.min(f.area().width.saturating_sub(popup_x)),
+                height: popup_height.min(f.area().height.saturating_sub(popup_y)),
+            };
+
+            let clear = ClearRect::new(popup_rect);
+            f.render_widget(clear, popup_rect);
+
+            let popup_block = Block::default()
+                .borders(Borders::ALL)
+                .title(" Edit Args ");
+            let popup_inner = popup_block.inner(popup_rect);
+
+            f.render_widget(popup_block, popup_rect);
+
+            // Layout: pre args box (5 lines), post args box (5 lines), options (1 line) - no gaps
+            let field_height: u16 = 5;
+            let options_height: u16 = 1;
+
+            let total_height = 2 * field_height + options_height;
+            let start_y = popup_inner.y + (popup_inner.height - total_height) / 2;
+
+            // Pre args bordered box
+            let pre_args_box = Rect {
+                x: popup_inner.x,
+                y: start_y,
+                width: popup_inner.width,
+                height: field_height,
+            };
+
+            let pre_is_focused = self.launch_config_focus == 0;
+            let pre_args_block = Block::default()
+                .borders(Borders::ALL)
+                .title(" Pre args (before game executable) ")
+                .style(if pre_is_focused {
+                    Style::default().fg(Color::Yellow)
+                } else {
+                    Style::default()
+                });
+            let pre_args_inner = pre_args_block.inner(pre_args_box);
+
+            f.render_widget(pre_args_block, pre_args_box);
+
+            // Build pre_args display with reversed cursor character
+            let pre_text = self.config.settings.pre_args.clone();
+            let cursor = self.launch_config_pre_cursor.min(pre_text.chars().count());
+            
+            let mut pre_spans = Vec::new();
+            let chars: Vec<char> = pre_text.chars().collect();
+            
+            for (i, c) in chars.iter().enumerate() {
+                if i == cursor && pre_is_focused {
+                    pre_spans.push(Span::styled(
+                        format!("{}", c),
+                        Style::default()
+                            // .bg(Color::White)
+                            // .fg(Color::Black)
+                            .add_modifier(Modifier::REVERSED),
+                    ));
+                } else {
+                    pre_spans.push(Span::raw(format!("{}", c)));
+                }
+            }
+            
+            // If cursor is at the end, add a cursor block
+            if cursor == chars.len() && pre_is_focused {
+                pre_spans.push(Span::styled(
+                    " ",
+                    Style::default()
+                        // .bg(Color::White)
+                        // .fg(Color::Black)
+                        .add_modifier(Modifier::REVERSED),
+                ));
+            }
+            
+            let pre_para = Paragraph::new(Line::from(pre_spans))
+                .style(if pre_is_focused {
+                    Style::default().fg(Color::Yellow)
+                } else {
+                    Style::reset()
+                })
+                .wrap(ratatui::widgets::Wrap { trim: true });
+            f.render_widget(pre_para, pre_args_inner);
+
+            // Post args bordered box (no gap)
+            let post_args_box = Rect {
+                x: popup_inner.x,
+                y: pre_args_box.y.saturating_add(field_height),
+                width: popup_inner.width,
+                height: field_height,
+            };
+
+            let post_is_focused = self.launch_config_focus == 1;
+            let post_args_block = Block::default()
+                .borders(Borders::ALL)
+                .title(" Post args (after addons) ")
+                .style(if post_is_focused {
+                    Style::default().fg(Color::Yellow)
+                } else {
+                    Style::default()
+                });
+            let post_args_inner = post_args_block.inner(post_args_box);
+
+            f.render_widget(post_args_block, post_args_box);
+
+            // Build post_args display with reversed cursor character
+            let post_text = self.config.settings.post_args.clone();
+            let cursor = self.launch_config_post_cursor.min(post_text.chars().count());
+            
+            let mut post_spans = Vec::new();
+            let chars: Vec<char> = post_text.chars().collect();
+            
+            for (i, c) in chars.iter().enumerate() {
+                if i == cursor && post_is_focused {
+                    post_spans.push(Span::styled(
+                        format!("{}", c),
+                        Style::default()
+                            // .bg(Color::White)
+                            // .fg(Color::Black)
+                            .add_modifier(Modifier::REVERSED),
+                    ));
+                } else {
+                    post_spans.push(Span::raw(format!("{}", c)));
+                }
+            }
+            
+            // If cursor is at the end, add a cursor block
+            if cursor == chars.len() && post_is_focused {
+                post_spans.push(Span::styled(
+                    " ",
+                    Style::default()
+                        // .bg(Color::White)
+                        // .fg(Color::Black)
+                        .add_modifier(Modifier::REVERSED),
+                ));
+            }
+            
+            let post_para = Paragraph::new(Line::from(post_spans))
+                .style(if post_is_focused {
+                    Style::default().fg(Color::Yellow)
+                } else {
+                    Style::reset()
+                })
+                .wrap(ratatui::widgets::Wrap { trim: true });
+            f.render_widget(post_para, post_args_inner);
+
+            // Options area at bottom (no gap)
+            let options_y = post_args_box.y.saturating_add(field_height);
+            let options_area = Rect {
+                x: popup_inner.x,
+                y: options_y,
+                width: popup_inner.width,
+                height: options_height,
+            };
+
+            // Options at bottom with selection
+            let btn_focused = self.launch_config_focus == 2;
+            let selected_option = if btn_focused {
+                self.launch_config_btn_select
+            } else {
+                1
+            };
+            let mut option_spans = Vec::new();
+            let options = vec![
+                "  [OK] Save ",
+                "  [Cancel] ",
+            ];
+
+            for (i, opt) in options.iter().enumerate() {
+                if btn_focused && i == selected_option {
+                    option_spans.push(Span::styled(
+                        *opt,
+                        Style::reset()
+                            // .fg(Color::Black)
+                            // .bg(Color::White)
+                            .add_modifier(Modifier::REVERSED),
+                    ));
+                } else {
+                    option_spans.push(Span::raw(*opt));
+                }
+                if i < options.len() - 1 {
+                    option_spans.push(Span::raw("     "));
+                }
+            }
+
+            let option_line = Line::from(option_spans);
+            f.render_widget(Paragraph::new(option_line), options_area);
+        }
+
         if is_add_mode {
             let add_chunk = chunks[2];
 
@@ -2941,14 +3319,14 @@ impl App {
     }
 }
 
-pub fn run_tui(config: Config, prime: bool, config_file: &Path, game_exec: &str) -> io::Result<()> {
+pub fn run_tui(config: Config, config_file: &Path, game_exec: &str) -> io::Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let mut app = App::new(config, prime, config_file.to_path_buf(), game_exec);
+    let mut app = App::new(config, config_file.to_path_buf(), game_exec);
 
     let has_missing =
         !app.config.missing_addons.is_empty() || !app.config.missing_scan_paths.is_empty();

@@ -28,12 +28,18 @@ pub struct Config {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Settings {
     pub show_suggestions: bool,
+    #[serde(default)]
+    pub pre_args: String,
+    #[serde(default)]
+    pub post_args: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             show_suggestions: true,
+            pre_args: String::new(),
+            post_args: String::new(),
         }
     }
 }

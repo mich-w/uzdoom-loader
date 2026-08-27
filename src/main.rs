@@ -13,7 +13,7 @@ use tracing::{error, info, warn};
 use crate::cli::AppArgs;
 use crate::config::Config;
 use crate::log::init_log_file;
-use crate::run::{config_path, launch_uzdoom};
+use crate::run::config_path;
 use crate::utils::resolve_game_exec;
 use crate::scan::import_from_files;
 use crate::ui::run_tui;
@@ -57,8 +57,7 @@ fn main() -> std::io::Result<()> {
     init_logging(args.logging);
 
     info!(
-        "Starting uzdoom-loader (prime={}, folders={}, files={}, logging={})",
-        args.prime,
+        "Starting uzdoom-loader (folders={}, files={}, logging={})",
         args.folder.len(),
         args.files.len(),
         args.logging
@@ -98,22 +97,8 @@ fn main() -> std::io::Result<()> {
         Config::default()
     };
 
-    if config.addons.is_empty() && args.prime {
-        error!("No addons configured, cannot launch {}", game_exec);
-        eprintln!("No addons configured. Import some first:");
-        eprintln!("  uzdoom-loader --folder /path/to/doom/pack");
-        eprintln!("  uzdoom-loader file1.pk3 file2.wad");
-        return Ok(());
-    }
-
     if config.addons.is_empty() {
         warn!("No addons configured, starting in empty mode");
-    }
-
-    if args.prime {
-        info!("Running in prime mode with {}", game_exec);
-        launch_uzdoom(&config, args.prime, game_exec);
-        return Ok(());
     }
 
     if !is_tty() {
@@ -140,12 +125,11 @@ fn main() -> std::io::Result<()> {
                 eprintln!("  [ ] {} ({})", path.display(), addon_name);
             }
         }
-        eprintln!("\nUse --prime to launch {}", game_exec);
         return Ok(());
     }
 
     info!("Starting TUI with {}", game_exec);
-    let result = run_tui(config, args.prime, &config_file, game_exec);
+    let result = run_tui(config, &config_file, game_exec);
     if let Err(e) = &result {
         error!("TUI error: {}", e);
     } else {

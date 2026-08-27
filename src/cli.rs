@@ -12,10 +12,6 @@ pub struct AppArgs {
     #[arg(num_args = 0..)]
     pub files: Vec<PathBuf>,
 
-    /// Run uzdoom/gzdoom with selected addons (prime for GPU)
-    #[arg(long)]
-    pub prime: bool,
-
     /// Config file path (default: ./uzdoom-loader.json)
     #[arg(long, short)]
     pub config: Option<PathBuf>,
