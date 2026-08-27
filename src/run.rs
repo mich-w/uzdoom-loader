@@ -1,6 +1,8 @@
+use std::io::BufRead;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::mpsc;
+use std::thread;
 
 use crate::config::Config;
 use crate::types::DEFAULT_CONFIG_FILE;
@@ -70,7 +72,7 @@ pub fn spawn_game_process(
     binary: &str,
     selected: &[(String, PathBuf)],
     game_name: &str,
-) -> mpsc::Receiver<(bool, String)> {
+) -> (mpsc::Receiver<(bool, String)>, mpsc::Receiver<String>) {
     let pre_args: Vec<String> = shlex::split(&config.settings.pre_args).unwrap_or_default();
     let post_args: Vec<String> = shlex::split(&config.settings.post_args).unwrap_or_default();
     let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
@@ -104,27 +106,69 @@ pub fn spawn_game_process(
         cmd.arg(arg.as_str());
     }
 
-    let (tx, rx) = mpsc::channel();
-    let tx_for_thread = tx.clone();
+    let (error_tx, error_rx) = mpsc::channel();
+    let (output_tx, output_rx) = mpsc::channel();
+    let output_tx_for_error = output_tx.clone();
 
     cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
     let game_name_owned = game_name.to_string();
-    std::thread::spawn(move || {
-        match cmd.output() {
-            Ok(output) => {
-                let error_text = String::from_utf8_lossy(&output.stderr).to_string();
-                let is_error = !error_text.is_empty() || !output.status.success();
-                tx_for_thread.send((is_error, error_text)).ok();
+    thread::spawn(move || {
+        match cmd.spawn() {
+            Ok(mut child) => {
+                let stdout = child.stdout.take().expect("failed to take stdout");
+                let stderr = child.stderr.take().expect("failed to take stderr");
+
+                let output_tx1 = output_tx.clone();
+                let output_tx2 = output_tx.clone();
+
+                thread::spawn(move || {
+                    let reader = std::io::BufReader::new(stdout);
+                    for line in reader.lines() {
+                        match line {
+                            Ok(l) => {
+                                let _ = output_tx1.send(l);
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                });
+
+                let reader = std::io::BufReader::new(stderr);
+                for line in reader.lines() {
+                    match line {
+                        Ok(l) => {
+                            let _ = output_tx2.send(l.clone());
+                            let _ = error_tx.send((false, l));
+                        }
+                        Err(_) => break,
+                    }
+                }
+
+                let status = child.wait();
+                match status {
+                    Ok(s) => {
+                        if !s.success() {
+                            let _ = error_tx.send((true, format!("{} exited with status {:?}", game_name_owned, s)));
+                        } else {
+                            let _ = error_tx.send((false, format!("{} exited cleanly", game_name_owned)));
+                        }
+                    }
+                    Err(e) => {
+                        let err_output = format!("Failed to wait for {}:\n{}", game_name_owned, e);
+                        let _ = error_tx.send((true, err_output));
+                    }
+                }
             }
             Err(e) => {
                 let err_output = format!("Failed to start {}:\n{}", game_name_owned, e);
-                tx_for_thread.send((true, err_output)).ok();
+                let _ = error_tx.send((true, err_output.clone()));
+                let _ = output_tx_for_error.send(err_output);
             }
         }
     });
 
-    rx
+    (error_rx, output_rx)
 }

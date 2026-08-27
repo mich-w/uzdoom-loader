@@ -20,6 +20,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
+    sync::mpsc,
     sync::Arc,
     thread,
     time::{Duration, Instant},
@@ -99,6 +100,12 @@ pub struct App {
     scan_cancel: Arc<AtomicBool>,
     scan_handle: Option<thread::JoinHandle<(String, Config, PathBuf)>>,
     scan_interrupted: bool,
+    console_output: Vec<String>,
+    console_scroll_offset: usize,
+    console_scrollbar_state: ScrollbarState,
+    console_rect: Option<ratatui::layout::Rect>,
+    game_process_rx: Option<mpsc::Receiver<String>>,
+    game_process_running: bool,
 }
 
 #[derive(Debug)]
@@ -121,20 +128,23 @@ pub struct AddSuggestion {
 pub enum Tab {
     Addons,
     ScanPaths,
+    Console,
 }
 
 impl Tab {
     fn next(self) -> Self {
         match self {
             Tab::Addons => Tab::ScanPaths,
-            Tab::ScanPaths => Tab::Addons,
+            Tab::ScanPaths => Tab::Console,
+            Tab::Console => Tab::Addons,
         }
     }
 
     fn prev(self) -> Self {
         match self {
-            Tab::Addons => Tab::ScanPaths,
+            Tab::Addons => Tab::Console,
             Tab::ScanPaths => Tab::Addons,
+            Tab::Console => Tab::ScanPaths,
         }
     }
 
@@ -142,6 +152,7 @@ impl Tab {
         match self {
             Tab::Addons => " Addons ",
             Tab::ScanPaths => " Scan Paths ",
+            Tab::Console => " Console ",
         }
     }
 }
@@ -331,6 +342,12 @@ impl App {
             scan_cancel: Arc::new(AtomicBool::new(false)),
             scan_handle: None,
             scan_interrupted: false,
+            console_output: Vec::new(),
+            console_scroll_offset: 0,
+            console_scrollbar_state: ScrollbarState::default(),
+            console_rect: None,
+            game_process_rx: None,
+            game_process_running: false,
         }
     }
 
@@ -340,6 +357,27 @@ impl App {
             let _ = handle.join();
         }
         self.scan_cancel.store(false, Ordering::SeqCst);
+    }
+
+    fn check_console_output(&mut self) {
+        if let Some(rx) = &self.game_process_rx {
+            loop {
+                match rx.try_recv() {
+                    Ok(line) => {
+                        self.console_output.push(line);
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        self.game_process_running = false;
+                        break;
+                    }
+                }
+            }
+            if self.console_output.len() > 1000 {
+                self.console_output.drain(..500);
+                self.console_scroll_offset = self.console_scroll_offset.saturating_sub(500);
+            }
+        }
     }
 
     fn set_report_text(&mut self, text: String, autoscroll: bool) {
@@ -2392,28 +2430,31 @@ impl App {
         let cmd_string = run::build_launch_command(&self.config, binary, &selected);
         info!("Executing: {}", cmd_string);
 
-        let rx = run::spawn_game_process(&self.config, binary, &selected, game_name);
+        let (error_rx, output_rx) = run::spawn_game_process(&self.config, binary, &selected, game_name);
+
+        self.game_process_rx = Some(output_rx);
+        self.game_process_running = true;
+        self.console_output.clear();
+        self.console_scroll_offset = 0;
+
+        // Switch to console automaticly when we run the game
+        self.current_tab = Tab::Console;
 
         // Check for result immediately (errors happen quickly)
-        if let Ok((is_error, error_text)) = rx.recv_timeout(std::time::Duration::from_millis(100)) {
-            if is_error {
-                self.launch_error_output = error_text;
+        if let Ok(error_text) = error_rx.try_recv() {
+            if error_text.0 {
+                self.launch_error_output = error_text.1;
                 self.launch_error_mode = true;
+                self.game_process_running = false;
                 return;
             }
-            self.message = format!(
-                "{} launched with {} addons (background)",
-                game_name,
-                selected.len()
-            );
-        } else {
-            // Process is still running, that's OK
-            self.message = format!(
-                "{} launched with {} addons (detached)",
-                game_name,
-                selected.len()
-            );
         }
+
+        self.message = format!(
+            "{} launched with {} addons (background)",
+            game_name,
+            selected.len()
+        );
     }
 
     pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
@@ -2445,6 +2486,8 @@ impl App {
                     Self::build_list_items_owned(items, welcome, selected_item, missing_addons, missing_scan_paths)
                 };
                 self.render_addons_content(f, items, content_chunk, list_items);
+            } else if self.current_tab == Tab::Console {
+                self.render_console_tab(f, content_chunk);
             } else {
                 self.render_scan_paths_tab(f, content_chunk);
             }
@@ -2586,11 +2629,13 @@ impl App {
         let tab_titles = vec![
             Tab::Addons.title().to_string(),
             Tab::ScanPaths.title().to_string(),
+            Tab::Console.title().to_string(),
         ];
         let tab_bar = Tabs::new(tab_titles)
             .select(match self.current_tab {
                 Tab::Addons => 0,
                 Tab::ScanPaths => 1,
+                Tab::Console => 2,
             })
             .style(Style::reset())
             .highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED))
@@ -3323,6 +3368,8 @@ impl App {
                 self.config.folders.len(),
                 self.config.selected_folder_count(),
             ))
+        } else if self.current_tab == Tab::Console {
+            Line::raw(" Game output console - auto-scrolls to bottom ")
         } else {
             Self::styled_title(&crate::types::footer_addons(
                 self.config.selected_count(),
@@ -3331,6 +3378,51 @@ impl App {
         };
         let footer = Paragraph::new(footer_line).block(Block::default().borders(Borders::ALL));
         f.render_widget(footer, chunks[4]);
+    }
+
+    fn render_console_tab(&mut self, f: &mut Frame, area: ratatui::layout::Rect) {
+        let console_block = Block::default()
+            .borders(Borders::ALL)
+            .title(format!(
+                " Console {} ",
+                if self.game_process_running { "●" } else { "○" }
+            ));
+        self.console_rect = Some(console_block.inner(area));
+        let console_inner = console_block.inner(area);
+
+        let scrollbar_area = ratatui::layout::Rect {
+            x: console_inner.right(),
+            y: console_inner.y,
+            width: 1,
+            height: console_inner.height,
+        };
+
+        let visible_lines = console_inner.height as usize;
+
+        let console_text: String = self
+            .console_output
+            .iter()
+            .skip(self.console_scroll_offset)
+            .take(visible_lines)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        self.console_scrollbar_state = ScrollbarState::new(self.console_output.len()).position(self.console_scroll_offset);
+
+        let paragraph = Paragraph::new(console_text)
+            .style(Style::reset())
+            .wrap(ratatui::widgets::Wrap { trim: true });
+
+        f.render_widget(console_block, area);
+        f.render_widget(paragraph, console_inner);
+        f.render_stateful_widget(
+            Scrollbar::new(ratatui::widgets::ScrollbarOrientation::VerticalRight)
+                .begin_symbol(Some("↑"))
+                .end_symbol(Some("↓")),
+            scrollbar_area,
+            &mut self.console_scrollbar_state,
+        );
     }
 
     fn render_scan_paths_tab(&mut self, f: &mut Frame, area: ratatui::layout::Rect) {
@@ -3539,6 +3631,7 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str) -> io::Resul
 
     loop {
         app.check_scan_complete();
+        app.check_console_output();
 
         terminal.draw(|f| {
             let items = app.get_tree_items();
@@ -3658,6 +3751,25 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str) -> io::Resul
                     } else if app.folder_menu_mode {
                         let count = App::get_folder_menu_commands().len();
                         App::scroll_list_state(&mut app.folder_menu_list_state, count, scroll_down);
+                    } else if app.current_tab == Tab::Console {
+                        if let Some(console_rect) = app.console_rect {
+                            let mouse_row = mouse.row as usize;
+                            if mouse_row >= console_rect.top() as usize
+                                && mouse_row <= console_rect.bottom() as usize
+                            {
+                                let visible_lines = console_rect.height as usize;
+                                let max_offset = app.console_output.len().saturating_sub(visible_lines);
+                                if scroll_down {
+                                    if app.console_scroll_offset < max_offset {
+                                        app.console_scroll_offset += 5;
+                                    }
+                                } else {
+                                    if app.console_scroll_offset > 0 {
+                                        app.console_scroll_offset -= 5;
+                                    }
+                                }
+                            }
+                        }
                     } else if app.current_tab == Tab::ScanPaths {
                         if let Some(folder_rect) = app.folder_list_rect {
                             let mouse_row = mouse.row as usize;
@@ -3732,6 +3844,21 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str) -> io::Resul
                                 };
                                 app.selected_item = actual_item;
                                 app.folder_list_state.select(Some(actual_item));
+                            }
+                        }
+                    } else if app.current_tab == Tab::Console {
+                        if let Some(console_rect) = app.console_rect {
+                            let mouse_row = mouse.row as usize;
+                            if mouse_row >= console_rect.top() as usize
+                                && mouse_row <= console_rect.bottom() as usize
+                            {
+                                let relative_row = mouse_row.saturating_sub(console_rect.top() as usize);
+                                let visible_lines = console_rect.height as usize;
+                                app.console_scroll_offset = app
+                                    .console_output
+                                    .len()
+                                    .saturating_sub(relative_row + app.console_scroll_offset + 1)
+                                    .min(app.console_output.len().saturating_sub(visible_lines));
                             }
                         }
                     } else {
