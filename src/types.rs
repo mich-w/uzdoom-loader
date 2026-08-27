@@ -66,3 +66,18 @@ pub const FD_SEARCH_ARGS: &[&str] = &[
 
 /// Default config filename
 pub const DEFAULT_CONFIG_FILE: &str = "uzdoom-loader.json";
+
+pub const FOOTER_LEGEND_COMMON: &str = "[R]Run | [Space]Toggle | [P]Add Path/Addon | [Del]Remove | [Tab]Switch | [H]elp | [Q]uit ";
+
+/// Footer legend for the Addons tab
+pub fn footer_addons(selected: usize, total: usize) -> String {
+    format!(" Selected: {}/{} addons  |  {} ", selected, total, FOOTER_LEGEND_COMMON)
+}
+
+/// Footer legend for the Scan Paths tab
+pub fn footer_scan_paths(folders: usize, selected: usize) -> String {
+    format!(" {} folder(s), {} selected  |  {}", folders, selected, FOOTER_LEGEND_COMMON)
+}
+
+/// Footer legend for welcome/empty state
+pub const FOOTER_WELCOME: &str = " No addons loaded - use CLI to import addons, then re-run ";

@@ -2483,20 +2483,33 @@ impl App {
             self.list_rect = Some(tree_block.inner(chunks[2]));
         }
 
-        let mut header_spans = vec![Span::styled(
+        let folders = self.config.folders.len();
+        let addons = self.config.total_count();
+        let exec_available = crate::utils::is_command_available(&self.game_exec);
+
+        let mut spans = Vec::new();
+        spans.push(Span::styled(
             " UZdoom Loader ",
             Style::default()
                 .fg(Color::White)
                 .bg(Color::LightRed)
                 .add_modifier(Modifier::BOLD),
-        )];
-
-        if !self.welcome && self.current_tab == Tab::Addons {
-            header_spans.push(Span::styled(" [R]un ", Style::default().fg(Color::Yellow)));
+        ));
+        spans.push(Span::raw(format!(" {} folder(s)  {} addon(s)  ", folders, addons)));
+        if exec_available {
+            spans.push(Span::styled(
+                format!("[{} detected]", self.game_exec),
+                Style::default().fg(Color::Green),
+            ));
+        } else {
+            spans.push(Span::styled(
+                "[no executable detected]",
+                Style::default().fg(Color::Yellow),
+            ));
         }
 
         if self.folder_add_mode.is_some() {
-            header_spans.push(Span::styled(
+            spans.push(Span::styled(
                 " [ADD FOLDER] ",
                 Style::default()
                     .fg(Color::Magenta)
@@ -2508,32 +2521,23 @@ impl App {
             } else {
                 "OFF"
             };
-            header_spans.push(Span::styled(
+            spans.push(Span::styled(
                 format!(" [ADD MODE] [Sug:{}] ", sug_state),
                 Style::default()
                     .fg(Color::Magenta)
                     .add_modifier(Modifier::BOLD),
             ));
         } else if self.menu_mode {
-            header_spans.push(Span::styled(
+            spans.push(Span::styled(
                 " [MENU] ",
                 Style::default()
                     .fg(Color::Magenta)
                     .add_modifier(Modifier::BOLD),
             ));
-        } else if self.current_tab == Tab::ScanPaths {
-            header_spans.push(Span::styled(
-                " [A]dd Path ",
-                Style::default().fg(Color::Yellow),
-            ));
-        } else {
-            header_spans.push(Span::styled(" [P]ath ", Style::default().fg(Color::Yellow)));
         }
 
-        header_spans.push(Span::styled(" [H]elp ", Style::default().fg(Color::Cyan)));
-
-        let header =
-            Paragraph::new(Line::from(header_spans)).block(Block::default().borders(Borders::ALL));
+        let header_block = Block::default().borders(Borders::ALL);
+        let header = Paragraph::new(Line::from(spans)).block(header_block);
         f.render_widget(header, chunks[0]);
     }
 
@@ -3139,6 +3143,45 @@ impl App {
         spans
     }
 
+    fn styled_title(text: &str) -> Line<'static> {
+        let mut spans = Vec::new();
+        let chars: Vec<char> = text.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            if chars[i] == '[' {
+                let mut key = String::from("[");
+                i += 1;
+                while i < chars.len() && chars[i] != ']' {
+                    key.push(chars[i]);
+                    i += 1;
+                }
+                if i < chars.len() {
+                    key.push(']');
+                    i += 1;
+                    let mut action = String::new();
+                    if i < chars.len() && chars[i] == ' ' {
+                        i += 1;
+                        while i < chars.len() && chars[i] != '[' {
+                            action.push(chars[i]);
+                            i += 1;
+                        }
+                        let action = action.trim_end().to_string();
+                        if !action.is_empty() {
+                            spans.push(Span::styled(key, Style::default().fg(Color::Yellow)));
+                            spans.push(Span::raw(format!(" {} ", action)));
+                            continue;
+                        }
+                    }
+                    spans.push(Span::styled(key, Style::default().fg(Color::Yellow)));
+                }
+            } else {
+                spans.push(Span::raw(chars[i].to_string()));
+                i += 1;
+            }
+        }
+        Line::from(spans)
+    }
+
     fn render_add_mode(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
         let add_chunk = chunks[2];
 
@@ -3155,7 +3198,7 @@ impl App {
             spans.push(Span::raw(" "));
             let input_block = Block::default()
                 .borders(Borders::ALL)
-                .title(" Add Folder - [Enter]Confirm [Esc]Cancel ");
+                .title(Self::styled_title(" Add Folder - [Enter]Confirm [Esc]Cancel "));
             let input_para = Paragraph::new(Line::from(spans)).block(input_block);
             f.render_widget(input_para, add_chunk);
 
@@ -3212,22 +3255,20 @@ impl App {
     }
 
     fn render_footer(&self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
-        let footer_text = if self.welcome {
-            " No addons loaded - use CLI to import addons, then re-run".to_string()
+        let footer_line = if self.welcome {
+            Line::raw(crate::types::FOOTER_WELCOME)
         } else if self.current_tab == Tab::ScanPaths {
-            format!(
-                " {} folder(s), {} selected  |  [Space]Toggle  [P]ath  [Del]Remove  [Tab]Switch  |  Q to quit ",
+            Self::styled_title(&crate::types::footer_scan_paths(
                 self.config.folders.len(),
-                self.config.selected_folder_count()
-            )
+                self.config.selected_folder_count(),
+            ))
         } else {
-            format!(
-                " Selected: {}/{} addons  |  Press R to run, Delete to remove, Q to quit, or use mouse ",
+            Self::styled_title(&crate::types::footer_addons(
                 self.config.selected_count(),
-                self.config.total_count()
-            )
+                self.config.total_count(),
+            ))
         };
-        let footer = Paragraph::new(footer_text).block(Block::default().borders(Borders::ALL));
+        let footer = Paragraph::new(footer_line).block(Block::default().borders(Borders::ALL));
         f.render_widget(footer, chunks[4]);
     }
 
