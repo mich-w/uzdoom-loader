@@ -1727,11 +1727,13 @@ impl App {
                 }
             }
             KeyCode::Enter => {
-                if self.launch_config_focus == 2 && self.launch_config_btn_select == 0 {
-                    let _ = self.config.save(&self.config_file);
-                    self.message = "Launch configuration saved.".to_string();
+                if self.launch_config_focus == 2 {
+                    if self.launch_config_btn_select == 0 {
+                        let _ = self.config.save(&self.config_file);
+                        self.message = "Launch configuration saved.".to_string();
+                    }
+                    self.launch_config_mode = false;
                 }
-                self.launch_config_mode = false;
             }
             KeyCode::Char(c) => {
                 if self.launch_config_focus == 0 {
@@ -3642,6 +3644,9 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str) -> io::Resul
             Event::Mouse(mouse) => match mouse.kind {
                 MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
                     let scroll_down = mouse.kind == MouseEventKind::ScrollDown;
+                    if app.launch_config_mode || app.launch_error_mode {
+                        continue;
+                    }
                     if app.help_mode {
                         let count = App::get_help_items().len();
                         App::scroll_list_state(&mut app.help_list_state, count, scroll_down);
