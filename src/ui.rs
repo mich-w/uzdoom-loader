@@ -87,6 +87,8 @@ pub struct App {
     launch_config_pre_cursor: usize,
     launch_config_post_cursor: usize,
     launch_config_btn_select: usize,
+    launch_error_output: String,
+    launch_error_mode: bool,
     list_scrollbar_state: ScrollbarState,
     scan_cancel: Arc<AtomicBool>,
     scan_handle: Option<thread::JoinHandle<(String, Config, PathBuf)>>,
@@ -314,6 +316,8 @@ impl App {
             launch_config_pre_cursor: 0,
             launch_config_post_cursor: 0,
             launch_config_btn_select: 0,
+            launch_error_output: String::new(),
+            launch_error_mode: false,
             list_scrollbar_state: ScrollbarState::default(),
             scan_cancel: Arc::new(AtomicBool::new(false)),
             scan_handle: None,
@@ -1536,6 +1540,19 @@ impl App {
             }
         }
 
+        if self.launch_error_mode {
+            match key {
+                KeyCode::Esc | KeyCode::Enter => {
+                    self.launch_error_mode = false;
+                    self.launch_error_output.clear();
+                    return;
+                }
+                _ => {
+                    return;
+                }
+            }
+        }
+
         if self.launch_config_mode {
             match key {
                 KeyCode::Esc | KeyCode::Char('q') => {
@@ -2385,21 +2402,47 @@ impl App {
 
         info!("Executing: {}", cmd_string);
 
+        use std::sync::mpsc;
+        let (tx, rx) = mpsc::channel();
+
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
 
-        match cmd.spawn() {
-            Ok(_child) => {
-                self.message = format!(
-                    "{} launched with {} addons (detached)",
-                    game_name,
-                    selected.len()
-                );
+        // Spawn in background thread
+        std::thread::spawn(move || {
+            match cmd.output() {
+                Ok(output) => {
+                    let error_text = String::from_utf8_lossy(&output.stderr).to_string();
+                    let is_error = !error_text.is_empty() || !output.status.success();
+                    tx.send((is_error, error_text)).ok();
+                }
+                Err(e) => {
+                    let err_output = format!("Failed to start {}:\n{}", game_name, e);
+                    tx.send((true, err_output)).ok();
+                }
             }
-            Err(e) => {
-                self.message = format!("Failed to start {}: {}", game_name, e);
+        });
+
+        // Check for result immediately (errors happen quickly)
+        if let Ok((is_error, error_text)) = rx.recv_timeout(std::time::Duration::from_millis(100)) {
+            if is_error {
+                self.launch_error_output = error_text;
+                self.launch_error_mode = true;
+                return;
             }
+            self.message = format!(
+                "{} launched with {} addons (background)",
+                game_name,
+                selected.len()
+            );
+        } else {
+            // Process is still running, that's OK
+            self.message = format!(
+                "{} launched with {} addons (detached)",
+                game_name,
+                selected.len()
+            );
         }
     }
 
@@ -2889,6 +2932,49 @@ impl App {
                 &mut self.missing_report_scrollbar_state,
             );
             f.render_widget(Paragraph::new(option_line), options_area);
+        }
+
+        if self.launch_error_mode && !is_add_mode {
+            let popup_height = 12;
+            let popup_width: u16 = 80;
+
+            let popup_x = f.area().width.saturating_sub(popup_width) / 2;
+            let popup_y = f.area().height.saturating_sub(popup_height) / 2;
+
+            let popup_rect = ratatui::layout::Rect {
+                x: popup_x,
+                y: popup_y,
+                width: popup_width.min(f.area().width.saturating_sub(popup_x)),
+                height: popup_height.min(f.area().height.saturating_sub(popup_y)),
+            };
+
+            let clear = ClearRect::new(popup_rect);
+            f.render_widget(clear, popup_rect);
+
+            let popup_block = Block::default()
+                .borders(Borders::ALL)
+                .title(" Launch Error - [Enter/Esc]Close ")
+                .style(Style::reset().fg(Color::Red));
+            let popup_inner = popup_block.inner(popup_rect);
+
+            f.render_widget(popup_block, popup_rect);
+
+            let text_area = Rect {
+                x: popup_inner.x.saturating_add(1),
+                y: popup_inner.y.saturating_add(1),
+                width: popup_inner.width.saturating_sub(2),
+                height: popup_inner.height.saturating_sub(2),
+            };
+
+            let error_lines: Vec<Line> = self.launch_error_output
+                .lines()
+                .map(Line::from)
+                .collect();
+
+            let paragraph = Paragraph::new(error_lines)
+                .style(Style::reset().fg(Color::White))
+                .wrap(ratatui::widgets::Wrap { trim: true });
+            f.render_widget(paragraph, text_area);
         }
 
         if self.launch_config_mode && !is_add_mode {
