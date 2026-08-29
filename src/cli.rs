@@ -27,4 +27,8 @@ pub struct AppArgs {
     /// Launch a fake game process that simulates pedioric output to console instead of the real game
     #[arg(long)]
     pub fake_launch: bool,
+
+    /// Enable debug logging (e.g. key events)
+    #[arg(long)]
+    pub debug: bool,
 }

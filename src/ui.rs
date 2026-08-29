@@ -594,6 +594,10 @@ impl App {
         self.add_mode.is_some()
     }
 
+    pub fn is_popup_active(&self) -> bool {
+        self.launch_config_mode || self.menu_mode || self.help_mode || self.folder_menu_mode || self.missing_report_mode || self.launch_error_mode
+    }
+
     pub fn add_mode_input(&self) -> &str {
         self.add_mode
             .as_ref()
@@ -1313,6 +1317,8 @@ impl App {
         vec![
             ("Navigate Up", "↑ / K"),
             ("Navigate Down", "↓ / J"),
+            ("Jump 10 Up", "PageUp"),
+            ("Jump 10 Down", "PageDown"),
             ("Toggle Selection", "Space / Enter"),
             ("Expand Folder", "→ / Enter"),
             ("Collapse Folder", "←"),
@@ -1325,11 +1331,16 @@ impl App {
             ("Delete", "Delete"),
             ("Launch Game", "R"),
             ("Add Addon", "P"),
-            ("Toggle Suggestions", "Tab"),
+            ("Edit Launch Args", "E"),
+            ("Toggle Suggestions", "Tab (in add mode)"),
             ("Switch Tabs", "Tab / Shift+Tab"),
-            ("Folder Commands", "M (on Scan Paths tab)"),
             ("Toggle Menu", "M"),
+            ("Folder Commands", "M (on Scan Paths tab)"),
             ("Toggle Help", "H"),
+            ("Console: Scroll Bottom", "G"),
+            ("Console: Scroll Top", "Shift+G"),
+            ("Console: Page Up", "PageUp"),
+            ("Console: Page Down", "PageDown"),
             ("Quit", "Q / Esc"),
         ]
     }
@@ -1449,7 +1460,7 @@ impl App {
         items
     }
 
-    pub fn handle_key(&mut self, key: KeyCode) {
+    pub fn handle_key(&mut self, key: KeyCode, _modifiers: crossterm::event::KeyModifiers) {
         if self.folder_add_mode.is_some() {
             self.handle_folder_add_key(key);
             return;
@@ -1505,7 +1516,21 @@ impl App {
         }
         self.handle_common_keys(key);
         if self.current_tab == Tab::Addons {
-            self.handle_addons_tab_key(key, &self.get_tree_items());
+            let items = self.get_tree_items();
+            if !items.is_empty() {
+                if key == KeyCode::PageUp {
+                    self.selected_item = self.selected_item.saturating_sub(10);
+                    if self.selected_item >= items.len() {
+                        self.selected_item = items.len().saturating_sub(1);
+                    }
+                    self.list_state.select(Some(self.selected_item));
+                } else if key == KeyCode::PageDown {
+                    self.selected_item = (self.selected_item + 10).min(items.len().saturating_sub(1));
+                    self.list_state.select(Some(self.selected_item));
+                } else {
+                    self.handle_addons_tab_key(key, &items);
+                }
+            }
         }
     }
 
@@ -3747,12 +3772,13 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str, fake_launch:
 
         match event::read()? {
             Event::Key(key) => {
-                if key.code == KeyCode::Enter && !app.message.is_empty() {
+                tracing::debug!("Key event: {:?} modifiers: {:?}", key.code, key.modifiers);
+                if key.code == KeyCode::Enter && !app.message.is_empty() && !app.is_popup_active() {
                     app.message.clear();
                     continue;
                 }
 
-                if key.code == KeyCode::Esc && !app.message.is_empty() {
+                if key.code == KeyCode::Esc && !app.message.is_empty() && !app.is_popup_active() {
                     app.message.clear();
                     continue;
                 }
@@ -3835,7 +3861,7 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str, fake_launch:
                     }
                 }
 
-                app.handle_key(key.code);
+                app.handle_key(key.code, key.modifiers);
             }
             Event::Mouse(mouse) => match mouse.kind {
                 MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {

@@ -22,7 +22,15 @@ fn is_tty() -> bool {
     atty::is(atty::Stream::Stdout)
 }
 
-fn init_logging(logging: bool) {
+fn init_logging(logging: bool, debug: bool) {
+    let filter = if debug {
+        "debug"
+    } else if logging {
+        "debug"
+    } else {
+        "info"
+    };
+
     if logging {
         if let Some((path, log_file)) = init_log_file() {
             let path_str = path.display();
@@ -30,7 +38,7 @@ fn init_logging(logging: bool) {
             tracing_subscriber::fmt()
                 .with_env_filter(
                     tracing_subscriber::EnvFilter::try_from_default_env()
-                        .unwrap_or_else(|_| "debug".into()),
+                        .unwrap_or_else(|_| filter.into()),
                 )
                 .with_target(false)
                 .with_ansi(false)
@@ -43,7 +51,7 @@ fn init_logging(logging: bool) {
 
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| filter.into()),
         )
         .with_target(false)
         .with_ansi(false)
@@ -54,7 +62,7 @@ fn init_logging(logging: bool) {
 
 fn main() -> std::io::Result<()> {
     let args = AppArgs::parse();
-    init_logging(args.logging);
+    init_logging(args.logging, args.debug);
 
     info!(
         "Starting uzdoom-loader (folders={}, files={}, logging={})",
