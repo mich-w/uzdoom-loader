@@ -27,13 +27,16 @@ use std::{
 };
 
 use crate::types::{
-    ACTION_MENU_WIDTH, COLOR_ADD_MODE_TEXT, COLOR_DESELECTED_ADDON, COLOR_ERROR_BORDER,
-    COLOR_ERROR_TEXT, COLOR_EXEC_FOUND, COLOR_EXEC_MISSING, COLOR_FOLDER_ENTRY, COLOR_MESSAGE_TEXT,
-    COLOR_MISSING_ADDON_NAME, COLOR_SELECTED_ADDON, COLOR_SELECTED_FOLDER, COLOR_SELECTION,
-    COLOR_SUGGESTION_FILE, COLOR_SUGGESTION_FOLDER, COLOR_TEXT_FIELD_FOCUSED, COLOR_TITLE_BAR_BG,
-    COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT, FD_OUTPUT_LINES_MAX, HELP_MENU_WIDTH,
-    MODIFIER_BOLD, MODIFIER_CROSSED_OUT, MODIFIER_REVERSED, REPORT_HEIGHT_PERCENT,
-    REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT, TUI_POLL_INTERVAL_MS,
+    ACTION_MENU_WIDTH, ADD_MODE_INPUT_HEIGHT, COLOR_ADD_MODE_TEXT, COLOR_DESELECTED_ADDON,
+    COLOR_ERROR_BORDER, COLOR_ERROR_TEXT, COLOR_EXEC_FOUND, COLOR_EXEC_MISSING,
+    COLOR_FOLDER_ENTRY, COLOR_MESSAGE_TEXT, COLOR_MISSING_ADDON_NAME, COLOR_SELECTED_ADDON,
+    COLOR_SELECTED_FOLDER, COLOR_SELECTION, COLOR_SUGGESTION_FILE, COLOR_SUGGESTION_FOLDER,
+    COLOR_TEXT_FIELD_FOCUSED, COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR,
+    COLOR_WELCOME_TEXT, CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, FD_OUTPUT_LINES_MAX,
+    FOOTER_HEIGHT, HELP_MENU_WIDTH, HEADER_HEIGHT, MESSAGE_HEIGHT, MODIFIER_BOLD,
+    MODIFIER_CROSSED_OUT, MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS,
+    POPUP_HEIGHT_PERCENT, REPORT_HEIGHT_PERCENT, REPORT_SCROLL_INCREMENT, REPORT_VISIBLE_ITEMS,
+    REPORT_WIDTH_PERCENT, TAB_BAR_HEIGHT, TUI_POLL_INTERVAL_MS, WIDGET_PADDING,
 };
 
 use tracing::info;
@@ -384,9 +387,9 @@ impl App {
                     }
                 }
             }
-            if self.console_output.len() > 1000 {
-                self.console_output.drain(..500);
-                self.console_scroll_offset = self.console_scroll_offset.saturating_sub(500);
+            if self.console_output.len() > CONSOLE_OUTPUT_MAX_LINES {
+                self.console_output.drain(..CONSOLE_OUTPUT_DRAIN_AMOUNT);
+                self.console_scroll_offset = self.console_scroll_offset.saturating_sub(CONSOLE_OUTPUT_DRAIN_AMOUNT);
             }
         }
     }
@@ -463,13 +466,13 @@ impl App {
         let total_lines = self.missing_report_text.lines().count();
         let max_offset = total_lines;
         if self.missing_report_scroll_offset < max_offset {
-            self.missing_report_scroll_offset += 2;
+            self.missing_report_scroll_offset += REPORT_SCROLL_INCREMENT;
         }
     }
 
     fn scroll_report_up(&mut self) {
         if self.missing_report_scroll_offset > 0 {
-            self.missing_report_scroll_offset -= 2;
+            self.missing_report_scroll_offset -= REPORT_SCROLL_INCREMENT;
         }
     }
 
@@ -568,11 +571,11 @@ impl App {
         title: &str,
         list_state: &mut ListState,
     ) {
-        let sug_height = (add_chunk.height as u16).saturating_sub(2);
+        let sug_height = (add_chunk.height as u16).saturating_sub(WIDGET_PADDING);
         if sug_height > 0 {
             let sug_rect = ratatui::layout::Rect {
                 x: add_chunk.x,
-                y: add_chunk.y + 2,
+                y: add_chunk.y + WIDGET_PADDING,
                 width: add_chunk.width,
                 height: sug_height,
             };
@@ -1519,13 +1522,13 @@ impl App {
             let items = self.get_tree_items();
             if !items.is_empty() {
                 if key == KeyCode::PageUp {
-                    self.selected_item = self.selected_item.saturating_sub(10);
+                    self.selected_item = self.selected_item.saturating_sub(PAGE_JUMP_ITEMS);
                     if self.selected_item >= items.len() {
                         self.selected_item = items.len().saturating_sub(1);
                     }
                     self.list_state.select(Some(self.selected_item));
                 } else if key == KeyCode::PageDown {
-                    self.selected_item = (self.selected_item + 10).min(items.len().saturating_sub(1));
+                    self.selected_item = (self.selected_item + PAGE_JUMP_ITEMS).min(items.len().saturating_sub(1));
                     self.list_state.select(Some(self.selected_item));
                 } else {
                     self.handle_addons_tab_key(key, &items);
@@ -2471,7 +2474,7 @@ impl App {
 
         let is_double_click = if let Some(last_click) = self.last_mouse_click {
             let now = Instant::now();
-            if now.duration_since(last_click) < Duration::from_millis(500)
+            if now.duration_since(last_click) < Duration::from_millis(MOUSE_DOUBLE_CLICK_MS)
                 && self.last_mouse_pos == Some((row, col))
                 && self.last_click_item == Some(actual_item)
             {
@@ -2633,13 +2636,13 @@ impl App {
     }
 
     fn calculate_layout(&self, f: &Frame, is_add_mode: bool) -> Vec<ratatui::layout::Rect> {
-        let msg_height = if self.message.is_empty() { 0 } else { 3 };
-        let tab_bar_height = 3;
-        let footer_height = if self.welcome || is_add_mode { 0 } else { 3 };
+        let msg_height = if self.message.is_empty() { 0 } else { MESSAGE_HEIGHT };
+        let tab_bar_height = TAB_BAR_HEIGHT;
+        let footer_height = if self.welcome || is_add_mode { 0 } else { FOOTER_HEIGHT };
 
         if is_add_mode {
             Layout::vertical([
-                Constraint::Length(3),
+                Constraint::Length(ADD_MODE_INPUT_HEIGHT),
                 Constraint::Length(tab_bar_height),
                 Constraint::Min(0),
             ])
@@ -2647,7 +2650,7 @@ impl App {
             .to_vec()
         } else {
             Layout::vertical([
-                Constraint::Length(3),
+                Constraint::Length(HEADER_HEIGHT),
                 Constraint::Length(msg_height),
                 Constraint::Length(tab_bar_height),
                 Constraint::Min(0),
@@ -2908,7 +2911,7 @@ impl App {
 
     fn render_command_menu(&mut self, f: &mut Frame) {
         let commands = self.get_menu_commands();
-        let menu_height = ((f.area().height as f64) * 0.5) as u16;
+        let menu_height = ((f.area().height as f64) * POPUP_HEIGHT_PERCENT) as u16;
         let menu_width: u16 = ACTION_MENU_WIDTH;
 
         let menu_x = f.area().width.saturating_sub(menu_width) / 2;
@@ -2982,7 +2985,7 @@ impl App {
 
     fn render_help_popup(&mut self, f: &mut Frame) {
         let help_items = Self::get_help_items();
-        let help_height = ((f.area().height as f64) * 0.5) as u16;
+        let help_height = ((f.area().height as f64) * POPUP_HEIGHT_PERCENT) as u16;
         let help_width: u16 = HELP_MENU_WIDTH;
 
         let help_x = f.area().width.saturating_sub(help_width) / 2;

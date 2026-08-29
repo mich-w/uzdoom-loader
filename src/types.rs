@@ -79,6 +79,9 @@ pub const REPORT_VISIBLE_ITEMS: usize = 15;
 pub const REPORT_WIDTH_PERCENT: f64 = 0.8;
 pub const REPORT_HEIGHT_PERCENT: f64 = 0.5;
 
+/// Menu and help popup height (as fraction of terminal height)
+pub const POPUP_HEIGHT_PERCENT: f64 = 0.6;
+
 /// Menu dimensions
 pub const ACTION_MENU_WIDTH: u16 = 70;
 pub const HELP_MENU_WIDTH: u16 = 60;
@@ -97,6 +100,45 @@ pub const SCAN_EXCLUDE_DIRS: &[&str] = &[".*", ".git", ".Trash", ".Trash-*", "Tr
 
 /// Default config filename
 pub const DEFAULT_CONFIG_FILE: &str = "uzdoom-loader.json";
+
+// ── UI Layout Constants ────────────────────────────────────────────────────
+
+/// Height of the header/title bar area
+pub const HEADER_HEIGHT: u16 = 3;
+
+/// Height of the message display area
+pub const MESSAGE_HEIGHT: u16 = 3;
+
+/// Height of the tab bar
+pub const TAB_BAR_HEIGHT: u16 = 3;
+
+/// Height of the footer bar
+pub const FOOTER_HEIGHT: u16 = 3;
+
+/// Height of the add mode input field
+pub const ADD_MODE_INPUT_HEIGHT: u16 = 3;
+
+/// Padding used when calculating suggestion and scrollbar areas
+pub const WIDGET_PADDING: u16 = 2;
+
+// ── Scrolling & Navigation Constants ───────────────────────────────────────
+
+/// Number of lines to scroll when using report scroll buttons
+pub const REPORT_SCROLL_INCREMENT: usize = 2;
+
+/// Number of items to jump when using PageUp/PageDown in addons list
+pub const PAGE_JUMP_ITEMS: usize = 10;
+
+/// Maximum number of lines to keep in console output buffer
+pub const CONSOLE_OUTPUT_MAX_LINES: usize = 1000;
+
+/// Number of lines to drain when console output exceeds maximum
+pub const CONSOLE_OUTPUT_DRAIN_AMOUNT: usize = 500;
+
+// ── Mouse Constants ────────────────────────────────────────────────────────
+
+/// Duration in milliseconds for double-click detection
+pub const MOUSE_DOUBLE_CLICK_MS: u64 = 500;
 
 pub const FOOTER_LEGEND_COMMON: &str = "[R]un | [Space]Toggle | [P]Add Path/Addon | [Del]Remove | [Tab]Switch | [H]elp | [Q]uit ";
 
