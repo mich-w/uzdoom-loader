@@ -265,6 +265,7 @@ pub struct FakeProcessHandles {
     pub output_rx: mpsc::Receiver<String>,
     pub stop_flag: Arc<AtomicBool>,
     pub thread_handle: Option<thread::JoinHandle<()>>,
+    pub launch_command: String,
 }
 
 pub fn spawn_fake_process(
@@ -288,7 +289,6 @@ pub fn spawn_fake_process(
         }
     }
     let launch_cmd = launch_parts.join(" ");
-    eprintln!("{}", launch_cmd);
 
     let (error_tx, error_rx) = mpsc::channel();
     let (output_tx, output_rx) = mpsc::channel();
@@ -362,5 +362,6 @@ pub fn spawn_fake_process(
         output_rx,
         stop_flag,
         thread_handle: Some(thread_handle),
+        launch_command: launch_cmd,
     }
 }

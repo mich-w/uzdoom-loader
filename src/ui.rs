@@ -2488,6 +2488,7 @@ impl App {
             self.fake_thread_handle = handles.thread_handle;
             self.console_output.clear();
             self.console_scroll_offset = 0;
+            self.console_output.push(format!("[00:00.000] {}", handles.launch_command));
 
             self.current_tab = Tab::Console;
 
