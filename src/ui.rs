@@ -968,8 +968,7 @@ impl App {
             let item = &items[self.selected_item];
             match item {
                 TreeItem::Folder { name, .. } => {
-                    let is_expanded = self.config.get_folder_expanded(name);
-                    self.config.set_folder_expanded(name, !is_expanded);
+                    self.config.toggle_addons_in_folder(name);
                 }
                 TreeItem::File { name, .. } => {
                     self.config.toggle_addon_by_name(name);
@@ -2160,12 +2159,24 @@ impl App {
                 }
                 self.list_state.select(Some(self.selected_item));
             }
-            KeyCode::Enter | KeyCode::Char(' ') => {
+            KeyCode::Enter => {
                 let item = &items[self.selected_item];
                 match item {
                     TreeItem::Folder { name, .. } => {
                         let is_expanded = self.config.get_folder_expanded(name);
                         self.config.set_folder_expanded(name, !is_expanded);
+                    }
+                    TreeItem::File { name, .. } => {
+                        self.config.toggle_addon_by_name(name);
+                    }
+                }
+                self.list_state.select(Some(self.selected_item));
+            }
+            KeyCode::Char(' ') => {
+                let item = &items[self.selected_item];
+                match item {
+                    TreeItem::Folder { name, .. } => {
+                        self.config.toggle_addons_in_folder(name);
                     }
                     TreeItem::File { name, .. } => {
                         self.config.toggle_addon_by_name(name);

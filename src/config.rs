@@ -345,6 +345,41 @@ impl Config {
         }
     }
 
+    pub fn toggle_addons_in_folder(&mut self, folder_path: &str) {
+        let addon_names: Vec<String> = self
+            .addon_order
+            .iter()
+            .filter(|name| {
+                self.addons
+                    .get(*name)
+                    .map(|a| {
+                        PathBuf::from(&a.path)
+                            .parent()
+                            .map(|p| p.to_string_lossy().to_string())
+                            .unwrap_or_default()
+                            == folder_path
+                    })
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect();
+
+        if addon_names.is_empty() {
+            return;
+        }
+
+        let all_enabled = addon_names
+            .iter()
+            .all(|name| self.addons.get(name).map(|a| a.enabled).unwrap_or(false));
+
+        for name in addon_names {
+            let current_state = self.addons.get(&name).map(|a| a.enabled).unwrap_or(false);
+            if current_state != !all_enabled {
+                self.addons.get_mut(&name).unwrap().enabled = !all_enabled;
+            }
+        }
+    }
+
     pub fn select_all_folders(&mut self) {
         for folder in self.folders.values_mut() {
             folder.selected = true;
