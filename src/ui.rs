@@ -105,6 +105,7 @@ pub struct App {
     console_scroll_offset: usize,
     console_scrollbar_state: ScrollbarState,
     console_rect: Option<ratatui::layout::Rect>,
+    console_autoscroll: bool,
     game_process_rx: Option<mpsc::Receiver<String>>,
     game_process_running: bool,
     fake_stop: Arc<AtomicBool>,
@@ -291,6 +292,7 @@ pub enum MenuAction {
     RescanMissing,
     LaunchConfig,
     TerminateFake,
+    ToggleConsoleAutoscroll,
     Quit,
 }
 
@@ -352,6 +354,7 @@ impl App {
             console_scroll_offset: 0,
             console_scrollbar_state: ScrollbarState::default(),
             console_rect: None,
+            console_autoscroll: true,
             game_process_rx: None,
             game_process_running: false,
             fake_stop: Arc::new(AtomicBool::new(false)),
@@ -954,6 +957,7 @@ impl App {
             MenuAction::RescanMissing => self.action_rescan_missing(),
             MenuAction::LaunchConfig => self.action_launch_config(),
             MenuAction::TerminateFake => self.action_terminate_fake(),
+            MenuAction::ToggleConsoleAutoscroll => self.console_autoscroll = !self.console_autoscroll,
             MenuAction::Quit => self.action_quit(),
         }
     }
@@ -1297,6 +1301,7 @@ impl App {
             ("Toggle Suggestions", "Tab ", MenuAction::ToggleSuggestions),
             ("Rescan Missing", "    ", MenuAction::RescanMissing),
             ("Edit Args", "E   ", MenuAction::LaunchConfig),
+            ("Toggle Console AutScroll", "    ", MenuAction::ToggleConsoleAutoscroll),
         ];
         if self.fake_running {
             commands.push(("Terminate Fake", "T   ", MenuAction::TerminateFake));
@@ -1489,6 +1494,10 @@ impl App {
             }
             self.selected_item = 0;
             self.list_state.select(Some(self.selected_item));
+            return;
+        }
+        if self.current_tab == Tab::Console {
+            self.handle_console_key(key);
             return;
         }
         if self.current_tab == Tab::ScanPaths {
@@ -1994,6 +2003,42 @@ impl App {
                     let path = folder_keys[self.selected_item].clone();
                     self.config.toggle_folder_selection(&path);
                 }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_console_key(&mut self, key: KeyCode) {
+        match key {
+            KeyCode::PageUp => {
+                self.console_autoscroll = false;
+                let visible_lines = self.console_rect.map(|r| r.height as usize).unwrap_or(1);
+                self.console_scroll_offset = self.console_scroll_offset.saturating_sub(visible_lines);
+            }
+            KeyCode::PageDown => {
+                let visible_lines = self.console_rect.map(|r| r.height as usize).unwrap_or(1);
+                let max_offset = self.console_output.len().saturating_sub(visible_lines);
+                self.console_scroll_offset = (self.console_scroll_offset + visible_lines).min(max_offset);
+                if self.console_scroll_offset >= max_offset {
+                    self.console_autoscroll = true;
+                }
+            }
+            KeyCode::Char('g') => {
+                let visible_lines = self.console_rect.map(|r| r.height as usize).unwrap_or(1);
+                let max_offset = self.console_output.len().saturating_sub(visible_lines);
+                self.console_scroll_offset = max_offset;
+                self.console_autoscroll = true;
+            }
+            KeyCode::Char('G') => {
+                self.console_scroll_offset = 0;
+                self.console_autoscroll = false;
+            }
+            KeyCode::Char('m') => {
+                self.toggle_menu();
+            }
+            KeyCode::Char('q') => {
+                self.running = false;
+                self.message = "Exiting...".to_string();
             }
             _ => {}
         }
@@ -3403,7 +3448,7 @@ impl App {
                 self.config.selected_folder_count(),
             ))
         } else if self.current_tab == Tab::Console {
-            Line::raw(" Game output console - auto-scrolls to bottom ")
+            Self::styled_title(crate::types::FOOTER_CONSOLE)
         } else {
             Self::styled_title(&crate::types::footer_addons(
                 self.config.selected_count(),
@@ -3417,36 +3462,43 @@ impl App {
     fn render_console_tab(&mut self, f: &mut Frame, area: ratatui::layout::Rect) {
         let console_block = Block::default()
             .borders(Borders::ALL)
-            .title(format!(
-                " Console {} ",
-                if self.game_process_running { "●" } else { "○" }
+            .title(format!(" Console {} | Autoscroll: {} ", 
+                if self.game_process_running { "●" } else { "○" },
+                if self.console_autoscroll { "ON" } else { "OFF" }
             ));
         self.console_rect = Some(console_block.inner(area));
         let console_inner = console_block.inner(area);
 
-        let scrollbar_area = ratatui::layout::Rect {
-            x: console_inner.right(),
-            y: console_inner.y,
+        let scrollbar_area = Rect {
+            x: area.right().saturating_sub(1),
+            y: area.y.saturating_add(1),
             width: 1,
-            height: console_inner.height,
+            height: area.height.saturating_sub(2),
         };
 
         let visible_lines = console_inner.height as usize;
 
+        if self.console_autoscroll && self.game_process_running {
+            let max_offset = self.console_output.len().saturating_sub(visible_lines);
+            self.console_scroll_offset = max_offset;
+        }
+
+        let max_offset = self.console_output.len().saturating_sub(visible_lines);
+        let display_offset = self.console_scroll_offset.min(max_offset);
         let console_text: String = self
             .console_output
             .iter()
-            .skip(self.console_scroll_offset)
-            .take(visible_lines)
             .cloned()
             .collect::<Vec<_>>()
             .join("\n");
 
-        self.console_scrollbar_state = ScrollbarState::new(self.console_output.len()).position(self.console_scroll_offset);
-
         let paragraph = Paragraph::new(console_text)
             .style(Style::reset())
+            .scroll((display_offset as u16, 0))
             .wrap(ratatui::widgets::Wrap { trim: true });
+
+        let total_scrollable = self.console_output.len().saturating_add(visible_lines);
+        self.console_scrollbar_state = ScrollbarState::new(total_scrollable).position(display_offset + visible_lines);
 
         f.render_widget(console_block, area);
         f.render_widget(paragraph, console_inner);
@@ -3802,9 +3854,13 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str, fake_launch:
                                     if app.console_scroll_offset < max_offset {
                                         app.console_scroll_offset += 5;
                                     }
+                                    if app.console_scroll_offset >= max_offset {
+                                        app.console_autoscroll = true;
+                                    }
                                 } else {
                                     if app.console_scroll_offset > 0 {
-                                        app.console_scroll_offset -= 5;
+                                        app.console_scroll_offset = app.console_scroll_offset.saturating_sub(5);
+                                        app.console_autoscroll = false;
                                     }
                                 }
                             }
@@ -3898,6 +3954,12 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str, fake_launch:
                                     .len()
                                     .saturating_sub(relative_row + app.console_scroll_offset + 1)
                                     .min(app.console_output.len().saturating_sub(visible_lines));
+                                let max_offset = app.console_output.len().saturating_sub(visible_lines);
+                                if app.console_scroll_offset >= max_offset {
+                                    app.console_autoscroll = true;
+                                } else {
+                                    app.console_autoscroll = false;
+                                }
                             }
                         }
                     } else {

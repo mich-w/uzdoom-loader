@@ -110,5 +110,8 @@ pub fn footer_scan_paths(folders: usize, selected: usize) -> String {
     format!(" {} folder(s), {} selected  |  {}", folders, selected, FOOTER_LEGEND_COMMON)
 }
 
+/// Footer legend for the Console tab
+pub const FOOTER_CONSOLE: &str = "[PgUp/PgDn]Scroll | [g/G]Bottom/Top | [m]Menu | [Q]uit ";
+
 /// Footer legend for welcome/empty state
 pub const FOOTER_WELCOME: &str = " No addons loaded - use CLI to import addons, then re-run ";
