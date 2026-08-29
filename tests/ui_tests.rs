@@ -15,7 +15,9 @@ fn sample_config() -> Config {
 
 #[test]
 fn test_menu_commands_list() {
-    let commands = App::get_menu_commands();
+    let config = Config::default();
+    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
+    let commands = app.get_menu_commands();
     assert!(commands.len() > 0);
     let action_names: Vec<_> = commands.iter().map(|(name, _, _)| *name).collect();
     assert!(action_names.contains(&"Toggle Selection"));
@@ -50,7 +52,9 @@ fn test_help_items_list() {
 
 #[test]
 fn test_menu_action_tuple_count() {
-    let commands = App::get_menu_commands();
+    let config = Config::default();
+    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
+    let commands = app.get_menu_commands();
     for (name, key, _action) in commands {
         assert!(!name.is_empty(), "Menu action name should not be empty");
         assert!(!key.is_empty(), "Menu action key should not be empty");
@@ -69,21 +73,21 @@ fn test_folder_menu_action_tuple_count() {
 #[test]
 fn test_app_new_empty_config() {
     let config = Config::default();
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom");
+    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
     assert!(app.is_add_mode() == false);
 }
 
 #[test]
 fn test_app_new_with_config() {
     let config = sample_config();
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom");
+    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
     assert!(app.get_tree_items().len() > 0);
 }
 
 #[test]
 fn test_get_tree_items_basic() {
     let config = sample_config();
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom");
+    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
     let items = app.get_tree_items();
     assert!(items.len() > 0);
     assert!(matches!(items[0], TreeItem::Folder { .. }));
@@ -92,7 +96,7 @@ fn test_get_tree_items_basic() {
 #[test]
 fn test_get_tree_items_empty_config() {
     let config = Config::default();
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom");
+    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
     let items = app.get_tree_items();
     assert!(items.is_empty());
 }
@@ -102,7 +106,7 @@ fn test_get_tree_items_folder_structure() {
     let mut config = sample_config();
     config.set_folder_expanded("/home/user/doom/addons", true);
     config.set_folder_expanded("/home/user/doom", true);
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom");
+    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
     let items = app.get_tree_items();
     
     let folders: Vec<_> = items.iter().filter(|i| matches!(i, TreeItem::Folder { .. })).collect();

@@ -1,1 +1,3 @@
-- Add gzdoom fallback
+- Config in .config
+- Enhance concole control (page down etc. autoscroll when at the bottom)
+- Fake console output 

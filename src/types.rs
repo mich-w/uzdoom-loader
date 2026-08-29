@@ -93,12 +93,12 @@ pub const FD_OUTPUT_LINES_MAX: usize = 50;
 pub const ADDON_EXTENSIONS: &[&str] = &["wad", "pk3"];
 
 /// Filesystem entries to exclude during scans
-pub const SCAN_EXCLUDE_DIRS: &[&str] = &["target", ".git", ".Trash", ".Trash-*", "Trash", "trash", "npm", ".cache"];
+pub const SCAN_EXCLUDE_DIRS: &[&str] = &[".*", ".git", ".Trash", ".Trash-*", "Trash"];
 
 /// Default config filename
 pub const DEFAULT_CONFIG_FILE: &str = "uzdoom-loader.json";
 
-pub const FOOTER_LEGEND_COMMON: &str = "[R]Run | [Space]Toggle | [P]Add Path/Addon | [Del]Remove | [Tab]Switch | [H]elp | [Q]uit ";
+pub const FOOTER_LEGEND_COMMON: &str = "[R]un | [Space]Toggle | [P]Add Path/Addon | [Del]Remove | [Tab]Switch | [H]elp | [Q]uit ";
 
 /// Footer legend for the Addons tab
 pub fn footer_addons(selected: usize, total: usize) -> String {

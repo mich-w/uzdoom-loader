@@ -63,6 +63,8 @@ pub struct App {
     running: bool,
     game_exec: String,
     welcome: bool,
+    fake_launch: bool,
+    fake_running: bool,
     launch_config_mode: bool,
     last_mouse_click: Option<Instant>,
     last_mouse_pos: Option<(u16, u16)>,
@@ -105,6 +107,8 @@ pub struct App {
     console_rect: Option<ratatui::layout::Rect>,
     game_process_rx: Option<mpsc::Receiver<String>>,
     game_process_running: bool,
+    fake_stop: Arc<AtomicBool>,
+    fake_thread_handle: Option<thread::JoinHandle<()>>,
 }
 
 #[derive(Debug)]
@@ -286,11 +290,12 @@ pub enum MenuAction {
     ToggleSuggestions,
     RescanMissing,
     LaunchConfig,
+    TerminateFake,
     Quit,
 }
 
 impl App {
-    pub fn new(config: Config, config_file: PathBuf, game_exec: &str) -> Self {
+    pub fn new(config: Config, config_file: PathBuf, game_exec: &str, fake_launch: bool) -> Self {
         let welcome = config.addons.is_empty();
         let mut list_state = ListState::default();
         if !welcome {
@@ -305,6 +310,8 @@ impl App {
             running: true,
             game_exec: game_exec.to_string(),
             welcome,
+            fake_launch,
+            fake_running: false,
             launch_config_mode: false,
             last_mouse_click: None,
             last_mouse_pos: None,
@@ -347,6 +354,8 @@ impl App {
             console_rect: None,
             game_process_rx: None,
             game_process_running: false,
+            fake_stop: Arc::new(AtomicBool::new(false)),
+            fake_thread_handle: None,
         }
     }
 
@@ -919,7 +928,7 @@ impl App {
     pub fn toggle_menu(&mut self) {
         self.menu_mode = !self.menu_mode;
         if self.menu_mode {
-            let _commands = Self::get_menu_commands();
+            let _commands = self.get_menu_commands();
             self.menu_list_state.select(Some(0));
         } else {
             self.menu_list_state.select(None);
@@ -944,6 +953,7 @@ impl App {
             MenuAction::ToggleSuggestions => self.action_toggle_suggestions(),
             MenuAction::RescanMissing => self.action_rescan_missing(),
             MenuAction::LaunchConfig => self.action_launch_config(),
+            MenuAction::TerminateFake => self.action_terminate_fake(),
             MenuAction::Quit => self.action_quit(),
         }
     }
@@ -1258,8 +1268,20 @@ impl App {
         self.message = "Exiting...".to_string();
     }
 
-    pub fn get_menu_commands() -> Vec<(&'static str, &'static str, MenuAction)> {
-        vec![
+    fn action_terminate_fake(&mut self) {
+        if self.fake_running {
+            self.fake_stop.store(true, Ordering::SeqCst);
+            if let Some(handle) = self.fake_thread_handle.take() {
+                let _ = handle.join();
+            }
+            self.fake_running = false;
+            self.game_process_running = false;
+            self.message = "Fake game process terminated.".to_string();
+        }
+    }
+
+    pub fn get_menu_commands(&self) -> Vec<(&'static str, &'static str, MenuAction)> {
+        let mut commands = vec![
             ("Toggle Selection", "Space", MenuAction::ToggleSelection),
             ("Expand Folder", "Enter", MenuAction::ExpandFolder),
             ("Collapse Folder", "Left", MenuAction::CollapseFolder),
@@ -1275,8 +1297,12 @@ impl App {
             ("Toggle Suggestions", "Tab ", MenuAction::ToggleSuggestions),
             ("Rescan Missing", "    ", MenuAction::RescanMissing),
             ("Edit Args", "E   ", MenuAction::LaunchConfig),
-            ("Quit", "Q   ", MenuAction::Quit),
-        ]
+        ];
+        if self.fake_running {
+            commands.push(("Terminate Fake", "T   ", MenuAction::TerminateFake));
+        }
+        commands.push(("Quit", "Q   ", MenuAction::Quit));
+        commands
     }
 
     pub fn get_help_items() -> Vec<(&'static str, &'static str)> {
@@ -1653,7 +1679,8 @@ impl App {
     }
 
     fn handle_menu_key(&mut self, key: KeyCode) {
-        let count = Self::get_menu_commands().len();
+        let commands = self.get_menu_commands();
+        let count = commands.len();
         match key {
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
                 self.toggle_menu();
@@ -1674,7 +1701,7 @@ impl App {
             }
             KeyCode::Enter => {
                 if let Some(selected) = self.menu_list_state.selected() {
-                    let actions = Self::get_menu_commands();
+                    let actions = self.get_menu_commands();
                     if selected < actions.len() {
                         self.execute_menu_action(actions[selected].2);
                     }
@@ -2406,34 +2433,62 @@ impl App {
             "UZdoom"
         };
 
-        let cmd_string = run::build_launch_command(&self.config, binary, &selected);
-        info!("Executing: {}", cmd_string);
+        if self.fake_launch {
+            let handles = run::spawn_fake_process(&self.config, binary, &selected, game_name);
 
-        let (error_rx, output_rx) = run::spawn_game_process(&self.config, binary, &selected, game_name);
+            self.game_process_rx = Some(handles.output_rx);
+            self.game_process_running = true;
+            self.fake_running = true;
+            self.fake_stop = handles.stop_flag;
+            self.fake_thread_handle = handles.thread_handle;
+            self.console_output.clear();
+            self.console_scroll_offset = 0;
 
-        self.game_process_rx = Some(output_rx);
-        self.game_process_running = true;
-        self.console_output.clear();
-        self.console_scroll_offset = 0;
+            self.current_tab = Tab::Console;
 
-        // Switch to console automaticly when we run the game
-        self.current_tab = Tab::Console;
-
-        // Check for result immediately (errors happen quickly)
-        if let Ok(error_text) = error_rx.try_recv() {
-            if error_text.0 {
-                self.launch_error_output = error_text.1;
-                self.launch_error_mode = true;
-                self.game_process_running = false;
-                return;
+            if let Ok(error_text) = handles.error_rx.try_recv() {
+                if error_text.0 {
+                    self.launch_error_output = error_text.1;
+                    self.launch_error_mode = true;
+                    self.game_process_running = false;
+                    self.fake_running = false;
+                    return;
+                }
             }
-        }
 
-        self.message = format!(
-            "{} launched with {} addons (background)",
-            game_name,
-            selected.len()
-        );
+            self.message = format!(
+                "{} (fake) launched with {} addons (background)",
+                game_name,
+                selected.len()
+            );
+        } else {
+            let cmd_string = run::build_launch_command(&self.config, binary, &selected);
+            info!("Executing: {}", cmd_string);
+
+            let (error_rx, output_rx) = run::spawn_game_process(&self.config, binary, &selected, game_name);
+
+            self.game_process_rx = Some(output_rx);
+            self.game_process_running = true;
+            self.console_output.clear();
+            self.console_scroll_offset = 0;
+
+            self.current_tab = Tab::Console;
+
+            if let Ok(error_text) = error_rx.try_recv() {
+                if error_text.0 {
+                    self.launch_error_output = error_text.1;
+                    self.launch_error_mode = true;
+                    self.game_process_running = false;
+                    return;
+                }
+            }
+
+            self.message = format!(
+                "{} launched with {} addons (background)",
+                game_name,
+                selected.len()
+            );
+        }
     }
 
     pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
@@ -2770,7 +2825,7 @@ impl App {
     }
 
     fn render_command_menu(&mut self, f: &mut Frame) {
-        let commands = Self::get_menu_commands();
+        let commands = self.get_menu_commands();
         let menu_height = ((f.area().height as f64) * 0.5) as u16;
         let menu_width: u16 = ACTION_MENU_WIDTH;
 
@@ -3572,14 +3627,14 @@ impl App {
     }
 }
 
-pub fn run_tui(config: Config, config_file: &Path, game_exec: &str) -> io::Result<()> {
+pub fn run_tui(config: Config, config_file: &Path, game_exec: &str, fake_launch: bool) -> io::Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let mut app = App::new(config, config_file.to_path_buf(), game_exec);
+    let mut app = App::new(config, config_file.to_path_buf(), game_exec, fake_launch);
 
     let has_missing =
         !app.config.missing_addons.is_empty() || !app.config.missing_scan_paths.is_empty();
@@ -3730,7 +3785,7 @@ pub fn run_tui(config: Config, config_file: &Path, game_exec: &str) -> io::Resul
                     } else if app.missing_report_mode {
                         app.handle_report_mouse_scroll(scroll_down);
                     } else if app.menu_mode {
-                        let count = App::get_menu_commands().len();
+                        let count = app.get_menu_commands().len();
                         App::scroll_list_state(&mut app.menu_list_state, count, scroll_down);
                     } else if app.folder_menu_mode {
                         let count = App::get_folder_menu_commands().len();

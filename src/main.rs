@@ -128,8 +128,8 @@ fn main() -> std::io::Result<()> {
         return Ok(());
     }
 
-    info!("Starting TUI with {}", game_exec);
-    let result = run_tui(config, &config_file, game_exec);
+    info!("Starting TUI with {} (fake_launch={})", game_exec, args.fake_launch);
+    let result = run_tui(config, &config_file, game_exec, args.fake_launch);
     if let Err(e) = &result {
         error!("TUI error: {}", e);
     } else {

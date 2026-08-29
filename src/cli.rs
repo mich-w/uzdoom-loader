@@ -23,4 +23,8 @@ pub struct AppArgs {
     /// Executable to use for launching (uzdoom or gzdoom, auto-detected if not specified)
     #[arg(long)]
     pub exec: Option<String>,
+
+    /// Launch a fake game process that simulates pedioric output to console instead of the real game
+    #[arg(long)]
+    pub fake_launch: bool,
 }
