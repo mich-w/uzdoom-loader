@@ -7,7 +7,7 @@ use crossterm::{
 };
 use ratatui::{
     backend::CrosstermBackend,
-    layout::{Constraint, Layout, Rect},
+    layout::{Alignment, Constraint, Layout, Rect},
     style::Style,
     text::{Line, Span},
     widgets::{
@@ -28,15 +28,15 @@ use std::{
 
 use crate::types::{
     ACTION_MENU_WIDTH, ADD_MODE_INPUT_HEIGHT, COLOR_ADD_MODE_TEXT, COLOR_DESELECTED_ADDON,
-    COLOR_ERROR_BORDER, COLOR_ERROR_TEXT, COLOR_EXEC_FOUND, COLOR_EXEC_MISSING,
-    COLOR_FOLDER_ENTRY, COLOR_MESSAGE_TEXT, COLOR_MISSING_ADDON_NAME, COLOR_SELECTED_ADDON,
-    COLOR_SELECTED_FOLDER, COLOR_SELECTION, COLOR_SUGGESTION_FILE, COLOR_SUGGESTION_FOLDER,
-    COLOR_TEXT_FIELD_FOCUSED, COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR,
-    COLOR_WELCOME_TEXT, CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, FD_OUTPUT_LINES_MAX,
-    FOOTER_HEIGHT, HELP_MENU_WIDTH, HEADER_HEIGHT, MESSAGE_HEIGHT, MODIFIER_BOLD,
-    MODIFIER_CROSSED_OUT, MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS,
-    POPUP_HEIGHT_PERCENT, REPORT_HEIGHT_PERCENT, REPORT_SCROLL_INCREMENT, REPORT_VISIBLE_ITEMS,
-    REPORT_WIDTH_PERCENT, TAB_BAR_HEIGHT, TUI_POLL_INTERVAL_MS, WIDGET_PADDING,
+    COLOR_ERROR_BORDER, COLOR_ERROR_TEXT, COLOR_EXEC_FOUND, COLOR_EXEC_MISSING, COLOR_FOLDER_ENTRY,
+    COLOR_MESSAGE_TEXT, COLOR_MISSING_ADDON_NAME, COLOR_SELECTED_ADDON, COLOR_SELECTED_FOLDER,
+    COLOR_SELECTION, COLOR_SUGGESTION_FILE, COLOR_SUGGESTION_FOLDER, COLOR_TEXT_FIELD_FOCUSED,
+    COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT,
+    CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, FD_OUTPUT_LINES_MAX, FOOTER_HEIGHT,
+    HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
+    MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS, POPUP_HEIGHT_PERCENT,
+    REPORT_HEIGHT_PERCENT, REPORT_SCROLL_INCREMENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT,
+    TAB_BAR_HEIGHT, TUI_POLL_INTERVAL_MS, WIDGET_PADDING,
 };
 
 use tracing::info;
@@ -389,7 +389,9 @@ impl App {
             }
             if self.console_output.len() > CONSOLE_OUTPUT_MAX_LINES {
                 self.console_output.drain(..CONSOLE_OUTPUT_DRAIN_AMOUNT);
-                self.console_scroll_offset = self.console_scroll_offset.saturating_sub(CONSOLE_OUTPUT_DRAIN_AMOUNT);
+                self.console_scroll_offset = self
+                    .console_scroll_offset
+                    .saturating_sub(CONSOLE_OUTPUT_DRAIN_AMOUNT);
             }
         }
     }
@@ -598,7 +600,12 @@ impl App {
     }
 
     pub fn is_popup_active(&self) -> bool {
-        self.launch_config_mode || self.menu_mode || self.help_mode || self.folder_menu_mode || self.missing_report_mode || self.launch_error_mode
+        self.launch_config_mode
+            || self.menu_mode
+            || self.help_mode
+            || self.folder_menu_mode
+            || self.missing_report_mode
+            || self.launch_error_mode
     }
 
     pub fn add_mode_input(&self) -> &str {
@@ -641,7 +648,7 @@ impl App {
 
         for line in results {
             let cleaned = if line.ends_with('/') {
-                &line[..line.len()-1]
+                &line[..line.len() - 1]
             } else {
                 &line
             };
@@ -864,11 +871,12 @@ impl App {
 
             let (search_base, pattern) = Self::parse_path_parts(&input);
 
-            let results = crate::utils::list_files(&search_base, &pattern, &[], FD_OUTPUT_LINES_MAX);
+            let results =
+                crate::utils::list_files(&search_base, &pattern, &[], FD_OUTPUT_LINES_MAX);
 
             for line in results {
                 let cleaned = if line.ends_with('/') {
-                    &line[..line.len()-1]
+                    &line[..line.len() - 1]
                 } else {
                     &line
                 };
@@ -1528,7 +1536,8 @@ impl App {
                     }
                     self.list_state.select(Some(self.selected_item));
                 } else if key == KeyCode::PageDown {
-                    self.selected_item = (self.selected_item + PAGE_JUMP_ITEMS).min(items.len().saturating_sub(1));
+                    self.selected_item =
+                        (self.selected_item + PAGE_JUMP_ITEMS).min(items.len().saturating_sub(1));
                     self.list_state.select(Some(self.selected_item));
                 } else {
                     self.handle_addons_tab_key(key, &items);
@@ -2602,7 +2611,13 @@ impl App {
                     let selected_item = self.selected_item;
                     let missing_addons = self.config.missing_addons.clone();
                     let missing_scan_paths = self.config.missing_scan_paths.clone();
-                    Self::build_list_items_owned(items, welcome, selected_item, missing_addons, missing_scan_paths)
+                    Self::build_list_items_owned(
+                        items,
+                        welcome,
+                        selected_item,
+                        missing_addons,
+                        missing_scan_paths,
+                    )
                 };
                 self.render_addons_content(f, items, content_chunk, list_items);
             } else if self.current_tab == Tab::Console {
@@ -2665,40 +2680,30 @@ impl App {
         &mut self,
         f: &mut Frame,
         chunks: &[ratatui::layout::Rect],
-        is_add_mode: bool,
+        _is_add_mode: bool,
     ) {
-        let tree_block = Block::default()
-            .borders(Borders::ALL)
-            .title(" Addons (in load order)");
-        if !is_add_mode {
-            self.list_rect = Some(tree_block.inner(chunks[2]));
-        }
-
         let folders = self.config.folders.len();
         let addons = self.config.total_count();
         let exec_available = crate::utils::is_command_available(&self.game_exec);
 
         let mut spans = Vec::new();
-        spans.push(Span::styled(
-            " UZdoom Loader ",
-            Style::reset()
-                .fg(COLOR_TITLE_TEXT)
-                .bg(COLOR_TITLE_BAR_BG)
-                .add_modifier(MODIFIER_BOLD),
-        ));
         spans.push(Span::raw(format!(
-            "  |  {} folder(s)  |  {} addon(s)  |  ",
+            "  {} folder(s)  |  {} addon(s)  |  ",
             folders, addons
         )));
         if exec_available {
             spans.push(Span::styled(
                 format!("[{} detected]", self.game_exec).to_ascii_uppercase(),
-                Style::default().fg(COLOR_EXEC_FOUND).add_modifier(MODIFIER_BOLD),
+                Style::default()
+                    .fg(COLOR_EXEC_FOUND)
+                    .add_modifier(MODIFIER_BOLD),
             ));
         } else {
             spans.push(Span::styled(
                 "[no executable detected]",
-                Style::default().fg(COLOR_EXEC_MISSING).add_modifier(MODIFIER_BOLD),
+                Style::default()
+                    .fg(COLOR_EXEC_MISSING)
+                    .add_modifier(MODIFIER_BOLD),
             ));
         }
 
@@ -2730,7 +2735,18 @@ impl App {
             ));
         }
 
-        let header_block = Block::default().borders(Borders::ALL);
+        let title_line = Line::from(Span::styled(
+            "   UZDOOM LOADER   ",
+            Style::reset()
+                .fg(COLOR_TITLE_TEXT)
+                .bg(COLOR_TITLE_BAR_BG)
+                .add_modifier(MODIFIER_BOLD),
+        ));
+        let header_block = Block::default()
+            .borders(Borders::ALL)
+            .title(title_line)
+            .title_alignment(Alignment::Center)
+            .border_type(ratatui::widgets::BorderType::Double);
         let header = Paragraph::new(Line::from(spans)).block(header_block);
         f.render_widget(header, chunks[0]);
     }
@@ -3538,7 +3554,8 @@ impl App {
             .wrap(ratatui::widgets::Wrap { trim: true });
 
         let total_scrollable = self.console_output.len().saturating_add(visible_lines);
-        self.console_scrollbar_state = ScrollbarState::new(total_scrollable).position(display_offset + visible_lines);
+        self.console_scrollbar_state =
+            ScrollbarState::new(total_scrollable).position(display_offset + visible_lines);
 
         f.render_widget(console_block, area);
         f.render_widget(paragraph, console_inner);
@@ -3609,9 +3626,12 @@ impl App {
                     if is_missing {
                         let line = Line::from(vec![
                             Span::styled(format!("{} {} ", prefix, checkbox), base_style),
-                            Span::styled(format!("{} ", path), Style::reset()
-                                .fg(COLOR_MISSING_ADDON_NAME)
-                                .add_modifier(MODIFIER_CROSSED_OUT)),
+                            Span::styled(
+                                format!("{} ", path),
+                                Style::reset()
+                                    .fg(COLOR_MISSING_ADDON_NAME)
+                                    .add_modifier(MODIFIER_CROSSED_OUT),
+                            ),
                             Span::styled("(missing)", Style::reset()),
                         ]);
                         ListItem::new(line)
@@ -3719,7 +3739,12 @@ impl App {
     }
 }
 
-pub fn run_tui(config: Config, config_file: &Path, game_exec: &str, fake_launch: bool) -> io::Result<()> {
+pub fn run_tui(
+    config: Config,
+    config_file: &Path,
+    game_exec: &str,
+    fake_launch: bool,
+) -> io::Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
