@@ -121,6 +121,9 @@ pub const ADD_MODE_INPUT_HEIGHT: u16 = 3;
 /// Padding used when calculating suggestion and scrollbar areas
 pub const WIDGET_PADDING: u16 = 2;
 
+/// Whitespace padding around the title text in the header bar
+pub const TITLE_PADDING: &str = "   ";
+
 // ── Scrolling & Navigation Constants ───────────────────────────────────────
 
 /// Number of lines to scroll when using report scroll buttons
@@ -140,7 +143,7 @@ pub const CONSOLE_OUTPUT_DRAIN_AMOUNT: usize = 500;
 /// Duration in milliseconds for double-click detection
 pub const MOUSE_DOUBLE_CLICK_MS: u64 = 500;
 
-pub const FOOTER_LEGEND_COMMON: &str = "[R]un | [Space]Toggle | [P]Add Path/Addon | [Del]Remove | [Tab]Switch | [H]elp | [Q]uit ";
+pub const FOOTER_LEGEND_COMMON: &str = "[R]un | [Space]Toggle | [P]Add Path/Addon | [m]Menu | [Tab]Switch | [H]elp | [Q]uit ";
 
 /// Footer legend for the Addons tab
 pub fn footer_addons(selected: usize, total: usize) -> String {
@@ -152,8 +155,12 @@ pub fn footer_scan_paths(folders: usize, selected: usize) -> String {
     format!(" {} folder(s), {} selected  |  {}", folders, selected, FOOTER_LEGEND_COMMON)
 }
 
-/// Footer legend for the Console tab
-pub const FOOTER_CONSOLE: &str = "[PgUp/PgDn]Scroll | [g/G]Bottom/Top | [m]Menu | [Q]uit ";
+/// Footer text for the Console tab with status indicators
+pub fn footer_console(running: bool, autoscroll: bool) -> String {
+    let status = if running { "●" } else { "○" };
+    let scroll = if autoscroll { "ON" } else { "OFF" };
+    format!(" Console {} | Autoscroll: {}  |  [PgUp/PgDn]Scroll | [m]Menu | [H]elp | [Q]uit ", status, scroll)
+}
 
 /// Footer legend for welcome/empty state
 pub const FOOTER_WELCOME: &str = " No addons loaded - use CLI to import addons, then re-run ";

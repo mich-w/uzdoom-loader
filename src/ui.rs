@@ -8,7 +8,7 @@ use crossterm::{
 use ratatui::{
     backend::CrosstermBackend,
     layout::{Alignment, Constraint, Layout, Rect},
-    style::Style,
+    style::{Color, Style},
     text::{Line, Span},
     widgets::{
         Block, Borders, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation,
@@ -36,7 +36,7 @@ use crate::types::{
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
     MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS, POPUP_HEIGHT_PERCENT,
     REPORT_HEIGHT_PERCENT, REPORT_SCROLL_INCREMENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT,
-    TAB_BAR_HEIGHT, TUI_POLL_INTERVAL_MS, WIDGET_PADDING,
+    TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, WIDGET_PADDING,
 };
 
 use tracing::info;
@@ -58,61 +58,61 @@ pub enum TreeItem {
 }
 
 pub struct App {
-    config: Config,
+    add_mode: Option<AddMode>,
     config_file: PathBuf,
-    list_state: ListState,
-    selected_item: usize,
-    message: String,
-    running: bool,
-    game_exec: String,
-    welcome: bool,
+    config: Config,
+    console_autoscroll: bool,
+    console_output: Vec<String>,
+    console_rect: Option<ratatui::layout::Rect>,
+    console_scroll_offset: usize,
+    console_scrollbar_state: ScrollbarState,
+    current_tab: Tab,
     fake_launch: bool,
     fake_running: bool,
-    launch_config_mode: bool,
+    fake_stop: Arc<AtomicBool>,
+    fake_thread_handle: Option<thread::JoinHandle<()>>,
+    folder_add_mode: Option<FolderAddMode>,
+    folder_list_rect: Option<ratatui::layout::Rect>,
+    folder_list_state: ListState,
+    folder_menu_list_state: ListState,
+    folder_menu_mode: bool,
+    folder_menu_scrollbar_state: ScrollbarState,
+    game_exec: String,
+    game_process_running: bool,
+    game_process_rx: Option<mpsc::Receiver<String>>,
+    help_list_state: ListState,
+    help_mode: bool,
+    help_scrollbar_state: ScrollbarState,
+    last_click_item: Option<usize>,
     last_mouse_click: Option<Instant>,
     last_mouse_pos: Option<(u16, u16)>,
-    last_click_item: Option<usize>,
-    list_rect: Option<ratatui::layout::Rect>,
-    scroll_offset: usize,
-    add_mode: Option<AddMode>,
-    sug_list_state: ListState,
-    current_tab: Tab,
-    folder_list_state: ListState,
-    folder_list_rect: Option<ratatui::layout::Rect>,
-    folder_add_mode: Option<FolderAddMode>,
-    folder_menu_mode: bool,
-    folder_menu_list_state: ListState,
-    folder_menu_scrollbar_state: ScrollbarState,
-    menu_mode: bool,
-    menu_list_state: ListState,
-    menu_scrollbar_state: ScrollbarState,
-    help_mode: bool,
-    help_list_state: ListState,
-    help_scrollbar_state: ScrollbarState,
-    missing_report_mode: bool,
-    missing_report_list_state: ListState,
-    missing_report_scrollbar_state: ScrollbarState,
-    missing_report_scroll_offset: usize,
-    missing_report_text: String,
-    launch_config_focus: usize,
-    launch_config_pre_cursor: usize,
-    launch_config_post_cursor: usize,
     launch_config_btn_select: usize,
-    launch_error_output: String,
+    launch_config_focus: usize,
+    launch_config_mode: bool,
+    launch_config_post_cursor: usize,
+    launch_config_pre_cursor: usize,
     launch_error_mode: bool,
+    launch_error_output: String,
+    list_rect: Option<ratatui::layout::Rect>,
     list_scrollbar_state: ScrollbarState,
+    list_state: ListState,
+    menu_list_state: ListState,
+    menu_mode: bool,
+    menu_scrollbar_state: ScrollbarState,
+    message: String,
+    missing_report_list_state: ListState,
+    missing_report_mode: bool,
+    missing_report_scroll_offset: usize,
+    missing_report_scrollbar_state: ScrollbarState,
+    missing_report_text: String,
+    running: bool,
     scan_cancel: Arc<AtomicBool>,
     scan_handle: Option<thread::JoinHandle<(String, Config, PathBuf)>>,
     scan_interrupted: bool,
-    console_output: Vec<String>,
-    console_scroll_offset: usize,
-    console_scrollbar_state: ScrollbarState,
-    console_rect: Option<ratatui::layout::Rect>,
-    console_autoscroll: bool,
-    game_process_rx: Option<mpsc::Receiver<String>>,
-    game_process_running: bool,
-    fake_stop: Arc<AtomicBool>,
-    fake_thread_handle: Option<thread::JoinHandle<()>>,
+    scroll_offset: usize,
+    selected_item: usize,
+    sug_list_state: ListState,
+    welcome: bool,
 }
 
 #[derive(Debug)]
@@ -2059,16 +2059,6 @@ impl App {
                     self.console_autoscroll = true;
                 }
             }
-            KeyCode::Char('g') => {
-                let visible_lines = self.console_rect.map(|r| r.height as usize).unwrap_or(1);
-                let max_offset = self.console_output.len().saturating_sub(visible_lines);
-                self.console_scroll_offset = max_offset;
-                self.console_autoscroll = true;
-            }
-            KeyCode::Char('G') => {
-                self.console_scroll_offset = 0;
-                self.console_autoscroll = false;
-            }
             KeyCode::Char('m') => {
                 self.toggle_menu();
             }
@@ -2735,13 +2725,23 @@ impl App {
             ));
         }
 
-        let title_line = Line::from(Span::styled(
-            "   UZDOOM LOADER   ",
-            Style::reset()
-                .fg(COLOR_TITLE_TEXT)
-                .bg(COLOR_TITLE_BAR_BG)
-                .add_modifier(MODIFIER_BOLD),
-        ));
+        let title_line = Line::from(vec![
+            Span::styled(
+                TITLE_PADDING,
+                Style::reset().bg(Color::Reset),
+            ),
+            Span::styled(
+                " UZDOOM LOADER ",
+                Style::reset()
+                    .fg(COLOR_TITLE_TEXT)
+                    .bg(COLOR_TITLE_BAR_BG)
+                    .add_modifier(MODIFIER_BOLD),
+            ),
+            Span::styled(
+                TITLE_PADDING,
+                Style::reset().bg(Color::Reset),
+            ),
+        ]);
         let header_block = Block::default()
             .borders(Borders::ALL)
             .title(title_line)
@@ -3504,7 +3504,10 @@ impl App {
                 self.config.selected_folder_count(),
             ))
         } else if self.current_tab == Tab::Console {
-            Self::styled_title(crate::types::FOOTER_CONSOLE)
+            Self::styled_title(&crate::types::footer_console(
+                self.game_process_running,
+                self.console_autoscroll,
+            ))
         } else {
             Self::styled_title(&crate::types::footer_addons(
                 self.config.selected_count(),
@@ -3518,10 +3521,7 @@ impl App {
     fn render_console_tab(&mut self, f: &mut Frame, area: ratatui::layout::Rect) {
         let console_block = Block::default()
             .borders(Borders::ALL)
-            .title(format!(" Console {} | Autoscroll: {} ", 
-                if self.game_process_running { "●" } else { "○" },
-                if self.console_autoscroll { "ON" } else { "OFF" }
-            ));
+            .title(" Console ");
         self.console_rect = Some(console_block.inner(area));
         let console_inner = console_block.inner(area);
 
