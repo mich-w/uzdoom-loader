@@ -588,6 +588,18 @@ impl Config {
         }
     }
 
+    /// Enable all of `keys`, or disable them all if they are all enabled already.
+    pub fn toggle_group(&mut self, keys: &[String]) {
+        let all_enabled = keys
+            .iter()
+            .all(|k| self.addons.get(k).is_some_and(|a| a.enabled));
+        for key in keys {
+            if let Some(addon) = self.addons.get_mut(key) {
+                addon.enabled = !all_enabled;
+            }
+        }
+    }
+
     pub fn toggle_addons_in_folder(&mut self, folder_path: &str) {
         let addon_names: Vec<String> = self
             .addon_order
@@ -607,20 +619,7 @@ impl Config {
             .cloned()
             .collect();
 
-        if addon_names.is_empty() {
-            return;
-        }
-
-        let all_enabled = addon_names
-            .iter()
-            .all(|name| self.addons.get(name).map(|a| a.enabled).unwrap_or(false));
-
-        for name in addon_names {
-            let current_state = self.addons.get(&name).map(|a| a.enabled).unwrap_or(false);
-            if current_state != !all_enabled {
-                self.addons.get_mut(&name).unwrap().enabled = !all_enabled;
-            }
-        }
+        self.toggle_group(&addon_names);
     }
 
     pub fn select_all_folders(&mut self) {

@@ -284,9 +284,21 @@ impl App {
         content_chunk: ratatui::layout::Rect,
         list_items: Vec<ListItem>,
     ) {
+        let mut title = vec![Span::raw(" Addons (in load order) ")];
+        if self.filter_cursor.is_some() || self.is_filtering() {
+            let matches = items.iter().filter(|i| matches!(i, TreeItem::File { .. })).count();
+            title.push(Span::styled("filter: ", Style::reset().fg(COLOR_SELECTION)));
+            match self.filter_cursor {
+                Some(cursor) => title.extend(Self::cursor_spans(&self.filter, cursor, true)),
+                None => title.push(Span::raw(self.filter.clone())),
+            }
+            title.push(Span::raw(format!(" ({} match{}) ", matches, if matches == 1 { "" } else { "es" })));
+            let hint = if self.filter_cursor.is_some() { "[Enter]Keep [Esc]Clear " } else { "[/]Edit [Esc]Clear " };
+            title.extend(Self::styled_title(hint).spans);
+        }
         let tree_block = Block::default()
             .borders(Borders::ALL)
-            .title(" Addons (in load order)");
+            .title(Line::from(title));
         self.list_rect = Some(tree_block.inner(content_chunk));
 
         let list_area = content_chunk;

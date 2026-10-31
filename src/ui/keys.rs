@@ -73,6 +73,10 @@ impl App {
             self.handle_missing_report_key(key);
             return;
         }
+        if self.filter_cursor.is_some() && self.current_tab == Tab::Addons {
+            self.handle_filter_key(event);
+            return;
+        }
         if key == KeyCode::Tab || key == KeyCode::BackTab {
             self.current_tab = if key == KeyCode::Tab {
                 self.current_tab.next()
@@ -503,7 +507,48 @@ impl App {
             KeyCode::Char('w') | KeyCode::Char('W') => self.action_move_up(),
             KeyCode::Char('s') | KeyCode::Char('S') => self.action_move_down(),
             KeyCode::Delete => self.action_delete(),
+            KeyCode::Char('/') => self.filter_cursor = Some(self.filter.chars().count()),
+            KeyCode::Esc if self.is_filtering() => self.set_filter(String::new()),
             _ => {}
+        }
+    }
+
+    /// Typing the Addons filter: text edits apply live, ↑↓ move in the list, Enter/Tab keep the filter,
+    /// Esc clears it.
+    pub(super) fn handle_filter_key(&mut self, key: KeyEvent) {
+        let last = self.get_tree_items().len().saturating_sub(1);
+        match key.code {
+            KeyCode::Esc => {
+                self.filter_cursor = None;
+                self.set_filter(String::new());
+            }
+            KeyCode::Enter | KeyCode::Tab | KeyCode::BackTab => self.filter_cursor = None,
+            KeyCode::Up => self.select_item(self.selected_item.saturating_sub(1)),
+            KeyCode::Down => self.select_item((self.selected_item + 1).min(last)),
+            _ => {
+                let mut text = self.filter.clone();
+                let mut cursor = self.filter_cursor.unwrap_or(0);
+                if crate::input::edit_text(&mut text, &mut cursor, key) == Edit::Changed {
+                    self.set_filter(text);
+                }
+                self.filter_cursor = Some(cursor);
+            }
+        }
+    }
+
+    /// Change the filter and move the cursor to the first match (or back to the item it was on).
+    pub(super) fn set_filter(&mut self, filter: String) {
+        let item = self.current_item();
+        self.filter = filter;
+        if self.is_filtering() {
+            let first = self
+                .get_tree_items()
+                .iter()
+                .position(|i| matches!(i, TreeItem::File { .. }))
+                .unwrap_or(0);
+            self.select_item(first);
+        } else {
+            self.reselect(item);
         }
     }
 

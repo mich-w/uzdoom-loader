@@ -497,3 +497,53 @@ fn test_missing_addons_can_be_selected_with_keyboard() {
         .count();
     assert_eq!(files, 29, "Down from the folder lands on its first addon (even if missing)");
 }
+
+fn file_labels(app: &App) -> Vec<String> {
+    app.get_tree_items()
+        .into_iter()
+        .filter_map(|i| match i {
+            TreeItem::File { label, .. } => Some(label),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn test_filter_limits_tree_and_select_all() {
+    use crossterm::event::KeyCode;
+    let mut app = tree_app();
+    press(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, "ADDON1");
+    let labels = file_labels(&app);
+    assert_eq!(labels.len(), 10, "addon10..addon19: {:?}", labels);
+    assert!(labels.iter().all(|l| l.starts_with("addon1")));
+
+    press(&mut app, KeyCode::Enter); // keep the filter, leave the input
+    press(&mut app, KeyCode::Char('a')); // select all matches only
+    press(&mut app, KeyCode::Esc); // clear the filter
+    assert_eq!(file_labels(&app).len(), 30);
+    let enabled: Vec<String> = app
+        .get_tree_items()
+        .into_iter()
+        .filter_map(|i| match i {
+            TreeItem::File { label, selected: true, .. } => Some(label),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(enabled.len(), 10, "{:?}", enabled);
+}
+
+#[test]
+fn test_filter_refuses_reorder_and_shows_collapsed_matches() {
+    use crossterm::event::KeyCode;
+    let mut app = tree_app();
+    press(&mut app, KeyCode::Char('-')); // collapse all
+    assert_eq!(file_labels(&app).len(), 0);
+    press(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, "addon2");
+    assert_eq!(file_labels(&app).len(), 10, "filtering shows matches inside collapsed folders");
+    press(&mut app, KeyCode::Enter);
+    let before = file_labels(&app);
+    press(&mut app, KeyCode::Char('w'));
+    assert_eq!(file_labels(&app), before, "no reordering while filtered");
+}

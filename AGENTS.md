@@ -187,7 +187,13 @@ stored. Each tab has its own cursor: `selected_item` (Addons tree index, kept in
 hit-testing uses `ListState::offset()`. Tree operations use `current_item()` / `reselect()`, which put
 the cursor back on the same addon or folder after the tree changes. The Console wraps lines by hand in
 `render_console_tab`, so `console_scroll_offset` / `console_total_rows` count display rows.
-`get_menu_commands()` depends on the tab, and the Console gets a short menu. On launch, enabled addons
+`get_menu_commands()` depends on the tab, and the Console gets a short menu.
+
+The tree filter (`App::filter`, edited while `filter_cursor` is `Some`) is applied in
+`get_tree_items()`: only addons whose label contains it (case-insensitive) are listed, and all folders
+are expanded. While filtering, `a`/`d` and Space on a folder act on the listed addons only
+(`visible_addon_keys`), and `w`/`s` are refused. The event loop dismisses the message bar with Esc only
+when no text input is active; Enter clears it and still acts. On launch, enabled addons
 whose files are missing are skipped and named in the message.
 
 Addons tab keys (`handle_addons_tab_key`) and command-menu entries (`MenuAction`) call the same
@@ -211,6 +217,7 @@ returned an error.
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |
 |                               | `w`/`s` move addon or folder group up/down · `Delete` remove addon or folder                      |
+|                               | `/` filter by file name (`Enter` keep, `Esc` clear) · `Esc` clears an active filter              |
 | Scan Paths                    | `↑↓`/`k j` `PgUp/PgDn` `Home/End` · `Space` check · `a`/`d` check/uncheck all · `p` add folder     |
 |                               | `r` rescan · `Delete` remove checked (or current) scan paths and their addons · `m` folder menu   |
 | Console                       | `↑↓`/`k j` `PgUp/PgDn` scroll · `g`/`Home` top · `G`/`End` bottom + autoscroll · `a` autoscroll    |

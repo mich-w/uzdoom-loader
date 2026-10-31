@@ -163,7 +163,7 @@ pub const FOOTER_LEGEND_COMMON: &str = "[R]un | [Space]Toggle | [P]Add Path/Addo
 
 /// Footer legend for the Addons tab
 pub fn footer_addons(selected: usize, total: usize) -> String {
-    format!(" Selected: {}/{} addons  |  {} ", selected, total, FOOTER_LEGEND_COMMON)
+    format!(" Selected: {}/{} addons  |  [/]Filter | {} ", selected, total, FOOTER_LEGEND_COMMON)
 }
 
 /// Footer legend for the Scan Paths tab

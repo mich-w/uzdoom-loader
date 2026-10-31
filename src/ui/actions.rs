@@ -80,6 +80,17 @@ impl App {
 
     pub(super) fn action_toggle_selection(&mut self) {
         match self.current_item() {
+            Some(TreeItem::Folder { .. }) if self.is_filtering() => {
+                // Only the matching addons listed under this folder header.
+                let keys: Vec<String> = self.get_tree_items()[self.selected_item + 1..]
+                    .iter()
+                    .map_while(|i| match i {
+                        TreeItem::File { name, .. } => Some(name.clone()),
+                        TreeItem::Folder { .. } => None,
+                    })
+                    .collect();
+                self.config.toggle_group(&keys);
+            }
             Some(TreeItem::Folder { name, .. }) => self.config.toggle_addons_in_folder(&name),
             Some(TreeItem::File { name, .. }) => self.config.toggle_addon_by_name(&name),
             None => {}
@@ -136,6 +147,9 @@ impl App {
     }
 
     pub(super) fn action_move_up(&mut self) {
+        if self.refuse_reorder_while_filtering() {
+            return;
+        }
         let items = self.get_tree_items();
         if !items.is_empty() && self.selected_item < items.len() {
             let item = &items[self.selected_item];
@@ -209,6 +223,9 @@ impl App {
     }
 
     pub(super) fn action_move_down(&mut self) {
+        if self.refuse_reorder_while_filtering() {
+            return;
+        }
         let items = self.get_tree_items();
         if !items.is_empty() && self.selected_item < items.len() {
             let item = &items[self.selected_item];
@@ -288,12 +305,33 @@ impl App {
         }
     }
 
+    /// Enable every addon (only the matching ones while filtering).
     pub(super) fn action_select_all(&mut self) {
-        self.config.set_all_enabled(true);
+        self.set_visible_enabled(true);
     }
 
     pub(super) fn action_deselect_all(&mut self) {
-        self.config.set_all_enabled(false);
+        self.set_visible_enabled(false);
+    }
+
+    fn set_visible_enabled(&mut self, enabled: bool) {
+        if !self.is_filtering() {
+            self.config.set_all_enabled(enabled);
+            return;
+        }
+        for key in self.visible_addon_keys() {
+            if let Some(addon) = self.config.addons.get_mut(&key) {
+                addon.enabled = enabled;
+            }
+        }
+    }
+
+    /// Reordering a filtered view would swap with hidden addons, so it is refused.
+    fn refuse_reorder_while_filtering(&mut self) -> bool {
+        if self.is_filtering() {
+            self.message = "Clear the filter (Esc) to change the load order.".to_string();
+        }
+        self.is_filtering()
     }
 
     pub(super) fn action_delete(&mut self) {
@@ -473,6 +511,7 @@ impl App {
             ("Expand / Collapse Folder", "→ / ←"),
             ("Expand / Collapse All", "+ / -"),
             ("Move Up / Down", "W / S"),
+            ("Filter Addons", "/ (Esc clears)"),
             ("Select All", "A"),
             ("Deselect All", "D"),
             ("Delete", "Delete"),

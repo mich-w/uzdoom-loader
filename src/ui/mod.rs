@@ -99,6 +99,10 @@ pub struct App {
     last_mouse_pos: Option<(u16, u16)>,
     launch_options: Option<LaunchOptionsEdit>,
     profiles_popup: Option<ProfilesPopup>,
+    /// Addons tree filter (case-insensitive substring of the file name); empty = no filter.
+    filter: String,
+    /// Cursor in `filter` while it is being edited (`/`); `None` when not editing.
+    filter_cursor: Option<usize>,
     launch_error_mode: bool,
     launch_error_output: String,
     list_rect: Option<ratatui::layout::Rect>,
@@ -471,14 +475,17 @@ fn event_loop(
         match event::read()? {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
                 tracing::debug!("Key event: {:?} modifiers: {:?}", key.code, key.modifiers);
-                if key.code == KeyCode::Enter && !app.message.is_empty() && !app.is_popup_active() {
-                    app.message.clear();
-                    continue;
-                }
-
-                if key.code == KeyCode::Esc && !app.message.is_empty() && !app.is_popup_active() {
-                    app.message.clear();
-                    continue;
+                // Esc first dismisses the message bar; Enter clears it and still does its normal job.
+                let typing = app.add_mode.is_some() || app.folder_add_mode.is_some() || app.filter_cursor.is_some();
+                if !app.message.is_empty() && !app.is_popup_active() && !typing {
+                    match key.code {
+                        KeyCode::Esc => {
+                            app.message.clear();
+                            continue;
+                        }
+                        KeyCode::Enter => app.message.clear(),
+                        _ => {}
+                    }
                 }
 
                 if key.code == KeyCode::Esc && app.missing_report_mode {

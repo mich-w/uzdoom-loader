@@ -49,6 +49,8 @@ impl App {
             missing_report_text: String::new(),
             launch_options: None,
             profiles_popup: None,
+            filter: String::new(),
+            filter_cursor: None,
             launch_error_output: String::new(),
             launch_error_mode: false,
             list_scrollbar_state: ScrollbarState::default(),
@@ -384,78 +386,68 @@ impl App {
         }
     }
 
+    /// Folder headers and addons in load order. A folder header starts each run of addons from the same
+    /// directory; collapsed folders hide their addons. With a filter, only matching addons are listed
+    /// and every folder is shown expanded.
     pub fn get_tree_items(&self) -> Vec<TreeItem> {
-        let mut items = Vec::new();
+        let needle = self.filter.trim().to_lowercase();
+        let filtering = !needle.is_empty();
+        let visible: Vec<(&String, String, String)> = self
+            .config
+            .addon_order
+            .iter()
+            .filter_map(|key| {
+                let addon = self.config.addons.get(key)?;
+                let folder = Path::new(&addon.path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "Root".to_string());
+                Some((key, folder, self.config.addon_label(key)))
+            })
+            .filter(|(_, _, label)| !filtering || label.to_lowercase().contains(&needle))
+            .collect();
 
-        for addon_name in &self.config.addon_order {
-            let addon = self.config.addons.get(addon_name);
-            let selected = addon.map(|a| a.enabled).unwrap_or(false);
-
-            let folder_path = addon
-                .map(|a| {
-                    PathBuf::from(&a.path)
-                        .parent()
-                        .map(|p| p.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "Root".to_string())
-                })
-                .unwrap_or_else(|| "Root".to_string());
-
-            let folder_changed = match items.last() {
-                None => true,
-                Some(TreeItem::Folder { name, .. }) => name != &folder_path,
-                Some(TreeItem::File { name, .. }) => {
-                    if let Some(prev_addon) = self.config.addons.get(name) {
-                        let prev_folder = PathBuf::from(&prev_addon.path)
-                            .parent()
-                            .map(|p| p.to_string_lossy().to_string())
-                            .unwrap_or_else(|| "Root".to_string());
-                        prev_folder != folder_path
-                    } else {
-                        true
-                    }
-                }
-            };
-
-            let is_expanded = self.config.get_folder_expanded(&folder_path);
-
-            if folder_changed {
-                let items_in_folder = self
-                    .config
-                    .addon_order
-                    .iter()
-                    .filter(|n| {
-                        self.config
-                            .addons
-                            .get(*n)
-                            .map(|a| {
-                                PathBuf::from(&a.path)
-                                    .parent()
-                                    .map(|p| p.to_string_lossy().to_string())
-                                    .unwrap_or_else(|| "Root".to_string())
-                                    == folder_path
-                            })
-                            .unwrap_or(false)
-                    })
-                    .count();
-                items.push(TreeItem::Folder {
-                    name: folder_path.clone(),
-                    expanded: is_expanded,
-                    child_count: items_in_folder,
-                });
-            }
-
-            if let Some(_addon) = addon {
-                if is_expanded {
-                    items.push(TreeItem::File {
-                        name: addon_name.clone(),
-                        label: self.config.addon_label(addon_name),
-                        selected,
-                    });
-                }
-            }
+        let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for (_, folder, _) in &visible {
+            *counts.entry(folder.as_str()).or_default() += 1;
         }
 
+        let mut items = Vec::new();
+        let mut previous_folder: Option<&str> = None;
+        for (key, folder, label) in &visible {
+            let expanded = filtering || self.config.get_folder_expanded(folder);
+            if previous_folder != Some(folder.as_str()) {
+                items.push(TreeItem::Folder {
+                    name: folder.clone(),
+                    expanded,
+                    child_count: counts[folder.as_str()],
+                });
+                previous_folder = Some(folder.as_str());
+            }
+            if expanded {
+                items.push(TreeItem::File {
+                    name: (*key).clone(),
+                    label: label.clone(),
+                    selected: self.config.addons.get(*key).is_some_and(|a| a.enabled),
+                });
+            }
+        }
         items
+    }
+
+    pub(super) fn is_filtering(&self) -> bool {
+        !self.filter.trim().is_empty()
+    }
+
+    /// Keys of the addons currently listed in the tree (all of them when not filtering).
+    pub(super) fn visible_addon_keys(&self) -> Vec<String> {
+        self.get_tree_items()
+            .into_iter()
+            .filter_map(|i| match i {
+                TreeItem::File { name, .. } => Some(name),
+                TreeItem::Folder { .. } => None,
+            })
+            .collect()
     }
 
     /// Close Launch Options, either saving the edited settings or restoring the ones it was opened with.
