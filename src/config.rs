@@ -134,11 +134,20 @@ impl Config {
         Ok(backup)
     }
 
+    pub fn to_json(&self) -> serde_json::Result<String> {
+        serde_json::to_string_pretty(self)
+    }
+
+    /// Write the config atomically (temp file + rename) so a crash can't leave a truncated file.
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        let dir = path.parent().unwrap();
-        fs::create_dir_all(dir)?;
-        let data = serde_json::to_string_pretty(self)?;
-        fs::write(path, &data)?;
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
+        tmp_name.push(".tmp");
+        let tmp = path.with_file_name(tmp_name);
+        fs::write(&tmp, self.to_json()?)?;
+        fs::rename(&tmp, path)?;
         info!("Config saved to {}", path.display());
         Ok(())
     }

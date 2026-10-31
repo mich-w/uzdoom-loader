@@ -158,3 +158,25 @@ fn test_spawn_game_process_stop() {
     assert!(!failed);
     assert!(message.contains("stopped"), "{}", message);
 }
+
+#[test]
+fn test_migrate_legacy_config_copies_once() {
+    use uzdoom_loader::run::migrate_legacy_config;
+    let dir = std::env::temp_dir().join(format!("uzdoom-loader-migrate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let legacy = dir.join("uzdoom-loader.json");
+    let new = dir.join("xdg/uzdoom-loader/config.json");
+
+    assert_eq!(migrate_legacy_config(&legacy, &new), None, "nothing to migrate");
+
+    std::fs::write(&legacy, "{\"old\": true}").unwrap();
+    let notice = migrate_legacy_config(&legacy, &new).expect("should migrate");
+    assert!(notice.contains("copied"), "{}", notice);
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "{\"old\": true}");
+    assert!(legacy.exists(), "legacy file is kept");
+
+    std::fs::write(&legacy, "{\"newer\": true}").unwrap();
+    assert_eq!(migrate_legacy_config(&legacy, &new), None, "existing config is never overwritten");
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "{\"old\": true}");
+}

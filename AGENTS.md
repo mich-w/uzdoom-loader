@@ -10,7 +10,7 @@ Single Rust crate (edition 2021), Linux-first. No network, no database: all stat
 
 ```bash
 cargo build                         # debug build
-cargo run --                        # start the TUI with ./uzdoom-loader.json
+cargo run --                        # start the TUI with ~/.config/uzdoom-loader/config.json
 cargo run -- --fake-launch          # TUI, but "launch" runs a fake process that prints fake output
 cargo run -- --folder ~/doom/mods   # import a folder (recursive scan), save config, then start the TUI
 cargo run -- a.pk3 b.wad            # import files (enabled), register their parent folders, then TUI
@@ -27,7 +27,7 @@ Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-too
 | ------------------------ | ----------------------------------------------------------------------- |
 | `FILES...` (positional)  | WAD/PK3 files to import (added as enabled)                              |
 | `--folder <DIR>`         | Folder to scan recursively and register as a scan path (repeatable)     |
-| `-c, --config <FILE>`    | Config path (default: `./uzdoom-loader.json` in the **current dir**)    |
+| `-c, --config <FILE>`    | Config path (default: `$XDG_CONFIG_HOME/uzdoom-loader/config.json`)     |
 | `--exec uzdoom\|gzdoom`  | Force the game binary; otherwise auto-detect `uzdoom`, then `gzdoom`    |
 | `--fake-launch`          | Use the fake game process (`run::spawn_fake_process`) for UI testing    |
 | `--logging`              | Log at debug level to `uzdoom-loader.log` next to the executable        |
@@ -60,6 +60,10 @@ tests/
 ```
 
 ## Data model
+
+The config lives at `run::default_config_path()`. If that file doesn't exist and the old default
+`./uzdoom-loader.json` (current dir) does, `run::migrate_legacy_config()` copies it over once and shows
+a notice. The old file is never deleted or overwritten.
 
 `Config` (`config.rs`) is the only persisted state:
 
@@ -107,8 +111,9 @@ Things that are easy to get wrong:
   are added disabled) and recomputes the missing lists. If parsing fails, the file is copied to
   `<name>.invalid-<unix time>` and an empty default is returned with `load_warning` set (shown in
   the message bar).
-- **Saving happens only on clean TUI exit** (`run_tui` end), when Edit Args is confirmed, and when
-  suggestions are toggled.
+- **Saving.** `Config::save()` is atomic (writes `<file>.tmp`, then renames). The TUI autosaves at most
+  once per `AUTOSAVE_INTERVAL_MS` when the serialized config changed (`App::autosave`), and saves again
+  on exit.
 - **"fd" names are historical.** The `fd` tool is no longer used. `utils::list_files()` (walkdir,
   depth 1, case-insensitive prefix match) drives the path suggestions; `FD_OUTPUT_LINES_MAX` keeps its
   old name. Missing addons are found by `config::find_files_by_name()`: one recursive walk over the

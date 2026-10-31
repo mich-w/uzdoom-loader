@@ -36,7 +36,7 @@ use crate::types::{
     CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, FD_OUTPUT_LINES_MAX, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
     MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS, POPUP_HEIGHT_PERCENT,
-    MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_SCROLL_INCREMENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT,
+    AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_SCROLL_INCREMENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, WIDGET_PADDING, LAUNCH_ERROR_TAIL_LINES,
 };
 
@@ -111,6 +111,8 @@ pub struct App {
     scan_cancel: Arc<AtomicBool>,
     scan_handle: Option<thread::JoinHandle<MissingSearch>>,
     scan_interrupted: bool,
+    last_saved_json: String,
+    last_autosave_check: Instant,
     scan_selected: usize,
     selected_item: usize,
     sug_list_state: ListState,
@@ -375,6 +377,8 @@ impl App {
             last_mouse_pos: None,
             last_click_item: None,
             list_rect: None,
+            last_saved_json: String::new(),
+            last_autosave_check: Instant::now(),
             scan_selected: 0,
             add_mode: None,
             sug_list_state: ListState::default(),
@@ -414,6 +418,25 @@ impl App {
             console_rect: None,
             console_autoscroll: true,
             game_process_running: false,
+        }
+    }
+
+    /// Save the config at most once per `AUTOSAVE_INTERVAL_MS` when it differs from what was last
+    /// written, so changes survive the terminal being closed.
+    fn autosave(&mut self) {
+        if self.last_autosave_check.elapsed() < Duration::from_millis(AUTOSAVE_INTERVAL_MS) {
+            return;
+        }
+        self.last_autosave_check = Instant::now();
+        let Ok(json) = self.config.to_json() else {
+            return;
+        };
+        if json == self.last_saved_json {
+            return;
+        }
+        match self.config.save(&self.config_file) {
+            Ok(()) => self.last_saved_json = json,
+            Err(e) => self.message = format!("Could not save config: {}", e),
         }
     }
 
@@ -518,28 +541,26 @@ impl App {
         let addon_count = self.config.missing_addons.len();
         let scan_path_count = self.config.missing_scan_paths.len();
         self.config.clear_missing_addons();
-        let mut text = String::new();
-        text.push_str(&format!(
-            "Removed {} missing addons and {} missing scan paths from config.\n",
+        self.message = format!(
+            "Removed {} missing addons and {} missing scan paths from the config.",
             addon_count, scan_path_count
-        ));
-        text.push_str("Reload the view to see changes.\n");
-        self.set_report_text(text, false);
+        );
         self.missing_report_mode = false;
     }
 
     fn scroll_report_down(&mut self) {
-        let total_lines = self.missing_report_text.lines().count();
-        let max_offset = total_lines;
-        if self.missing_report_scroll_offset < max_offset {
-            self.missing_report_scroll_offset += REPORT_SCROLL_INCREMENT;
-        }
+        let max_offset = self
+            .missing_report_text
+            .lines()
+            .count()
+            .saturating_sub(REPORT_VISIBLE_ITEMS);
+        self.missing_report_scroll_offset =
+            (self.missing_report_scroll_offset + REPORT_SCROLL_INCREMENT).min(max_offset);
     }
 
     fn scroll_report_up(&mut self) {
-        if self.missing_report_scroll_offset > 0 {
-            self.missing_report_scroll_offset -= REPORT_SCROLL_INCREMENT;
-        }
+        self.missing_report_scroll_offset =
+            self.missing_report_scroll_offset.saturating_sub(REPORT_SCROLL_INCREMENT);
     }
 
     fn handle_report_mouse_scroll(&mut self, scroll_down: bool) {
@@ -3095,6 +3116,7 @@ fn event_loop(
     loop {
         app.check_scan_complete();
         app.check_console_output();
+        app.autosave();
 
         terminal.draw(|f| {
             let items = app.get_tree_items();

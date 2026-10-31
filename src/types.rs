@@ -101,8 +101,15 @@ pub const ADDON_EXTENSIONS: &[&str] = &["wad", "pk3"];
 /// Filesystem entries to exclude during scans
 pub const SCAN_EXCLUDE_DIRS: &[&str] = &[".*", ".git", ".Trash", ".Trash-*", "Trash"];
 
-/// Default config filename
-pub const DEFAULT_CONFIG_FILE: &str = "uzdoom-loader.json";
+/// Config location: `$XDG_CONFIG_HOME/<CONFIG_DIR_NAME>/<CONFIG_FILE_NAME>`
+pub const CONFIG_DIR_NAME: &str = "uzdoom-loader";
+pub const CONFIG_FILE_NAME: &str = "config.json";
+
+/// Old default config file in the current directory; copied to the new location on first run
+pub const LEGACY_CONFIG_FILE: &str = "uzdoom-loader.json";
+
+/// Minimum time between autosave checks in the TUI
+pub const AUTOSAVE_INTERVAL_MS: u64 = 1000;
 
 // ── UI Layout Constants ────────────────────────────────────────────────────
 

@@ -12,7 +12,7 @@ pub struct AppArgs {
     #[arg(num_args = 0..)]
     pub files: Vec<PathBuf>,
 
-    /// Config file path (default: ./uzdoom-loader.json)
+    /// Config file path (default: ~/.config/uzdoom-loader/config.json)
     #[arg(long, short)]
     pub config: Option<PathBuf>,
 

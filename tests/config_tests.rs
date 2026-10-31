@@ -599,3 +599,15 @@ fn test_delete_addon_outside_scan_path_is_not_excluded() {
     config.delete_addon_by_name("b.pk3");
     assert!(config.excluded_paths.contains("/mods/sub/b.pk3"));
 }
+
+#[test]
+fn test_save_is_atomic_and_creates_dirs() {
+    let dir = std::env::temp_dir().join(format!("uzdoom-loader-save-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("nested/cfg.json");
+    let mut config = Config::default();
+    config.settings.post_args = "-skill 4".to_string();
+    config.save(&path).unwrap();
+    assert!(!dir.join("nested/cfg.json.tmp").exists());
+    assert_eq!(Config::load(&path).settings.post_args, "-skill 4");
+}

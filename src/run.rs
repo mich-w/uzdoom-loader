@@ -10,14 +10,47 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::config::Settings;
-use crate::types::{DEFAULT_CONFIG_FILE, GAME_OUTPUT_POLL_MS};
+use crate::types::{CONFIG_DIR_NAME, CONFIG_FILE_NAME, GAME_OUTPUT_POLL_MS, LEGACY_CONFIG_FILE};
 
-pub fn config_path(args: &crate::cli::AppArgs) -> PathBuf {
+/// `$XDG_CONFIG_HOME/uzdoom-loader/config.json`, falling back to `~/.config/...`.
+pub fn default_config_path() -> PathBuf {
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    config_home.join(CONFIG_DIR_NAME).join(CONFIG_FILE_NAME)
+}
+
+/// Config file to use, plus a notice when an old `./uzdoom-loader.json` was copied to the new location.
+pub fn config_path(args: &crate::cli::AppArgs) -> (PathBuf, Option<String>) {
     if let Some(path) = &args.config {
-        path.clone()
-    } else {
-        std::env::current_dir().unwrap_or_default().join(DEFAULT_CONFIG_FILE)
+        return (path.clone(), None);
     }
+    let path = default_config_path();
+    let legacy = std::env::current_dir().unwrap_or_default().join(LEGACY_CONFIG_FILE);
+    let notice = migrate_legacy_config(&legacy, &path);
+    (path, notice)
+}
+
+/// Copy (not move) a config from the old default location if the new one doesn't exist yet.
+pub fn migrate_legacy_config(legacy: &Path, path: &Path) -> Option<String> {
+    if path.exists() || !legacy.is_file() {
+        return None;
+    }
+    let result = path
+        .parent()
+        .map(std::fs::create_dir_all)
+        .transpose()
+        .and_then(|_| std::fs::copy(legacy, path));
+    Some(match result {
+        Ok(_) => format!(
+            "Config copied from {} to {} (the old file is no longer used).",
+            legacy.display(),
+            path.display()
+        ),
+        Err(e) => format!("Could not copy {} to {}: {}", legacy.display(), path.display(), e),
+    })
 }
 
 /// A fully resolved game command line.

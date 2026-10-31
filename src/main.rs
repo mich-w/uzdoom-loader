@@ -72,7 +72,10 @@ fn main() -> std::io::Result<()> {
         args.logging
     );
 
-    let config_file = config_path(&args);
+    let (config_file, config_notice) = config_path(&args);
+    if let Some(notice) = &config_notice {
+        info!("{}", notice);
+    }
     let game_exec = resolve_game_exec(args.exec.as_deref());
 
     let config = if !args.files.is_empty() || !args.folder.is_empty() {
@@ -94,6 +97,11 @@ fn main() -> std::io::Result<()> {
     } else {
         Config::default()
     };
+
+    let mut config = config;
+    if config.load_warning.is_none() {
+        config.load_warning = config_notice;
+    }
 
     if config.addons.is_empty() {
         warn!("No addons configured, starting in empty mode");
