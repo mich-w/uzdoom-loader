@@ -1,0 +1,503 @@
+//! Keyboard and mouse dispatch for every tab and popup.
+
+use super::*;
+
+impl App {
+    pub(super) fn handle_path_input_key(&mut self, key: KeyEvent) {
+        let Some(mode) = self.active_path_input() else {
+            return;
+        };
+        match key.code {
+            KeyCode::Esc => {
+                self.add_mode = None;
+                self.folder_add_mode = None;
+            }
+            KeyCode::Tab => {
+                mode.show_suggestions = !mode.show_suggestions;
+                mode.refresh_suggestions();
+                let show = mode.show_suggestions;
+                self.config.settings.show_suggestions = show;
+                let _ = self.config.save(&self.config_file);
+            }
+            KeyCode::Up => mode.select_suggestion(-1),
+            KeyCode::Down => mode.select_suggestion(1),
+            KeyCode::Enter => {
+                if !mode.fill_selected() {
+                    self.confirm_path_input();
+                }
+            }
+            _ => {
+                if crate::input::edit_text(&mut mode.input, &mut mode.cursor, key) == Edit::Changed {
+                    mode.error = None;
+                    mode.refresh_suggestions();
+                }
+            }
+        }
+    }
+
+    pub fn handle_key(&mut self, key: KeyCode, modifiers: KeyModifiers) {
+        let event = KeyEvent::new(key, modifiers);
+        if key == KeyCode::Char('c') && modifiers.contains(KeyModifiers::CONTROL) {
+            self.action_quit();
+            return;
+        }
+        if self.add_mode.is_some() || self.folder_add_mode.is_some() {
+            self.handle_path_input_key(event);
+            return;
+        }
+        if self.folder_menu_mode {
+            self.handle_folder_menu_key(key);
+            return;
+        }
+        if self.menu_mode {
+            self.handle_menu_key(key);
+            return;
+        }
+        if self.launch_error_mode {
+            self.handle_launch_error_key(key);
+            return;
+        }
+        if self.launch_config_mode {
+            self.handle_launch_config_key(event);
+            return;
+        }
+        if self.help_mode {
+            self.handle_help_key(key);
+            return;
+        }
+        if self.missing_report_mode {
+            self.handle_missing_report_key(key);
+            return;
+        }
+        if key == KeyCode::Tab || key == KeyCode::BackTab {
+            self.current_tab = if key == KeyCode::Tab {
+                self.current_tab.next()
+            } else {
+                self.current_tab.prev()
+            };
+            return;
+        }
+        match self.current_tab {
+            Tab::Console => self.handle_console_key(key),
+            Tab::ScanPaths => self.handle_scanpaths_key(key),
+            Tab::Addons => {
+                self.handle_common_keys(key);
+                let items = self.get_tree_items();
+                let last = items.len().saturating_sub(1);
+                match key {
+                    KeyCode::PageUp => self.select_item(self.selected_item.saturating_sub(PAGE_JUMP_ITEMS)),
+                    KeyCode::PageDown => self.select_item((self.selected_item + PAGE_JUMP_ITEMS).min(last)),
+                    _ => self.handle_addons_tab_key(key, &items),
+                }
+            }
+        }
+    }
+
+    pub(super) fn handle_folder_menu_key(&mut self, key: KeyCode) {
+        let count = Self::get_folder_menu_commands().len();
+        match key {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
+                self.folder_menu_mode = false;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if let Some(current) = self.folder_menu_list_state.selected() {
+                    if current > 0 {
+                        self.folder_menu_list_state.select(Some(current - 1));
+                    }
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if let Some(current) = self.folder_menu_list_state.selected() {
+                    if current < count - 1 {
+                        self.folder_menu_list_state.select(Some(current + 1));
+                    }
+                }
+            }
+            KeyCode::Enter => {
+                if let Some(selected) = self.folder_menu_list_state.selected() {
+                    let actions = Self::get_folder_menu_commands();
+                    if selected < actions.len() {
+                        self.execute_folder_menu_action(actions[selected].2);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn handle_menu_key(&mut self, key: KeyCode) {
+        let commands = self.get_menu_commands();
+        let count = commands.len();
+        match key {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
+                self.toggle_menu();
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if let Some(current) = self.menu_list_state.selected() {
+                    if current > 0 {
+                        self.menu_list_state.select(Some(current - 1));
+                    }
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if let Some(current) = self.menu_list_state.selected() {
+                    if current < count - 1 {
+                        self.menu_list_state.select(Some(current + 1));
+                    }
+                }
+            }
+            KeyCode::Enter => {
+                if let Some(selected) = self.menu_list_state.selected() {
+                    let actions = self.get_menu_commands();
+                    if selected < actions.len() {
+                        self.execute_menu_action(actions[selected].2);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn handle_launch_error_key(&mut self, key: KeyCode) {
+        if key == KeyCode::Esc || key == KeyCode::Enter {
+            self.launch_error_mode = false;
+            self.launch_error_output.clear();
+        }
+    }
+
+    pub(super) fn handle_launch_config_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => self.close_launch_config(false),
+            KeyCode::Tab | KeyCode::Down => {
+                self.launch_config_focus = (self.launch_config_focus + 1) % 3;
+            }
+            KeyCode::BackTab | KeyCode::Up => {
+                self.launch_config_focus = (self.launch_config_focus + 2) % 3;
+            }
+            KeyCode::Enter => {
+                let save = self.launch_config_focus != 2 || self.launch_config_btn_select == 0;
+                self.close_launch_config(save);
+            }
+            KeyCode::Left | KeyCode::Right if self.launch_config_focus == 2 => {
+                self.launch_config_btn_select = usize::from(key.code == KeyCode::Right);
+            }
+            _ => {
+                let settings = &mut self.config.settings;
+                let _ = match self.launch_config_focus {
+                    0 => crate::input::edit_text(&mut settings.pre_args, &mut self.launch_config_pre_cursor, key),
+                    1 => crate::input::edit_text(&mut settings.post_args, &mut self.launch_config_post_cursor, key),
+                    _ => Edit::Ignored,
+                };
+            }
+        }
+    }
+
+    pub(super) fn handle_help_key(&mut self, key: KeyCode) {
+        let count = Self::get_help_items().len();
+        match key {
+            KeyCode::Esc | KeyCode::Char('h') => {
+                self.help_mode = false;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if let Some(current) = self.help_list_state.selected() {
+                    if current > 0 {
+                        self.help_list_state.select(Some(current - 1));
+                    }
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if let Some(current) = self.help_list_state.selected() {
+                    if current < count - 1 {
+                        self.help_list_state.select(Some(current + 1));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn handle_missing_report_key(&mut self, key: KeyCode) {
+        let selected_option = self.missing_report_list_state.selected().unwrap_or(2);
+        match key {
+            KeyCode::Esc | KeyCode::Char('i') => {
+                if self.scan_handle.is_some() {
+                    self.scan_cancel.store(true, Ordering::SeqCst);
+                    self.scan_interrupted = true;
+                } else {
+                    self.missing_report_mode = false;
+                }
+            }
+            KeyCode::Char('c') => {
+                self.clear_missing_in_report();
+            }
+            KeyCode::Char('r') => {
+                self.rescan_missing_in_report();
+            }
+            KeyCode::Left | KeyCode::Char('h') => {
+                let current = self.missing_report_list_state.selected().unwrap_or(2);
+                if current > 0 {
+                    self.missing_report_list_state.select(Some(current - 1));
+                } else {
+                    self.missing_report_list_state.select(Some(2));
+                }
+            }
+            KeyCode::Right | KeyCode::Char('l') => {
+                let current = self.missing_report_list_state.selected().unwrap_or(2);
+                if current < 2 {
+                    self.missing_report_list_state.select(Some(current + 1));
+                } else {
+                    self.missing_report_list_state.select(Some(0));
+                }
+            }
+            KeyCode::Tab => {
+                let current = self.missing_report_list_state.selected().unwrap_or(2);
+                if current < 2 {
+                    self.missing_report_list_state.select(Some(current + 1));
+                } else {
+                    self.missing_report_list_state.select(Some(0));
+                }
+            }
+            KeyCode::BackTab => {
+                let current = self.missing_report_list_state.selected().unwrap_or(2);
+                if current > 0 {
+                    self.missing_report_list_state.select(Some(current - 1));
+                } else {
+                    self.missing_report_list_state.select(Some(2));
+                }
+            }
+            KeyCode::Enter => {
+                if selected_option == 0 {
+                    self.rescan_missing_in_report();
+                } else if selected_option == 1 {
+                    self.clear_missing_in_report();
+                } else {
+                    self.missing_report_mode = false;
+                }
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if self.missing_report_scroll_offset > 0 {
+                    self.missing_report_scroll_offset -= 1;
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.scroll_report_down();
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn handle_scanpaths_key(&mut self, key: KeyCode) {
+        let folder_count = self.config.folders.len();
+        let last = folder_count.saturating_sub(1);
+        match key {
+            KeyCode::Char('m') => {
+                self.folder_menu_mode = true;
+                self.folder_menu_list_state.select(Some(0));
+            }
+            KeyCode::Char('a') => self.config.select_all_folders(),
+            KeyCode::Char('d') => self.config.deselect_all_folders(),
+            KeyCode::Char('p') | KeyCode::Char('P') => self.enter_folder_add_mode(),
+            KeyCode::Char('r') | KeyCode::Char('R') => self.rescan_scan_paths(),
+            KeyCode::Delete => self.remove_scan_paths(),
+            KeyCode::Up | KeyCode::Char('k') => self.scan_selected = self.scan_selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => self.scan_selected = (self.scan_selected + 1).min(last),
+            KeyCode::PageUp => self.scan_selected = self.scan_selected.saturating_sub(PAGE_JUMP_ITEMS),
+            KeyCode::PageDown => self.scan_selected = (self.scan_selected + PAGE_JUMP_ITEMS).min(last),
+            KeyCode::Home | KeyCode::Char('g') => self.scan_selected = 0,
+            KeyCode::End | KeyCode::Char('G') => self.scan_selected = last,
+            KeyCode::Char(' ') => {
+                if let Some(path) = self.config.folders.keys().nth(self.scan_selected).cloned() {
+                    self.config.toggle_folder_selection(&path);
+                }
+            }
+            _ => self.handle_common_keys(key),
+        }
+    }
+
+    pub(super) fn handle_console_key(&mut self, key: KeyCode) {
+        let page = self.console_page() as isize;
+        match key {
+            KeyCode::Up | KeyCode::Char('k') => self.console_scroll(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.console_scroll(1),
+            KeyCode::PageUp => self.console_scroll(-page),
+            KeyCode::PageDown => self.console_scroll(page),
+            KeyCode::Home | KeyCode::Char('g') => {
+                self.console_autoscroll = false;
+                self.console_scroll_offset = 0;
+            }
+            KeyCode::End | KeyCode::Char('G') => self.console_autoscroll = true,
+            KeyCode::Char('a') => self.console_autoscroll = !self.console_autoscroll,
+            _ => self.handle_common_keys(key),
+        }
+    }
+
+    pub(super) fn handle_common_keys(&mut self, key: KeyCode) {
+        match key {
+            KeyCode::Char('q') => {
+                self.running = false;
+                self.message = "Exiting...".to_string();
+            }
+            KeyCode::Char('r') => self.action_launch_doom(),
+            KeyCode::Char('p') | KeyCode::Char('P') => self.action_add_addon(),
+            KeyCode::Char('m') => {
+                self.toggle_menu();
+            }
+            KeyCode::Char('h') => {
+                self.help_mode = !self.help_mode;
+            }
+            KeyCode::Char('t') | KeyCode::Char('T') => self.action_stop_game(),
+            KeyCode::Char('e') => self.action_launch_config(),
+            _ => {}
+        }
+    }
+
+    pub(super) fn handle_addons_tab_key(&mut self, key: KeyCode, items: &[TreeItem]) {
+        if items.is_empty() {
+            return;
+        }
+        let last = items.len() - 1;
+        match key {
+            KeyCode::Up | KeyCode::Char('k') => self.select_item(self.selected_item.saturating_sub(1)),
+            KeyCode::Down | KeyCode::Char('j') => self.select_item((self.selected_item + 1).min(last)),
+            KeyCode::Home | KeyCode::Char('g') => self.select_item(0),
+            KeyCode::End | KeyCode::Char('G') => self.select_item(last),
+            KeyCode::Left => self.action_collapse_folder(),
+            KeyCode::Right => self.action_expand_folder(),
+            KeyCode::Enter => match &items[self.selected_item] {
+                TreeItem::Folder { name, expanded, .. } => self.config.set_folder_expanded(name, !expanded),
+                TreeItem::File { name, .. } => self.config.toggle_addon_by_name(name),
+            },
+            KeyCode::Char(' ') => self.action_toggle_selection(),
+            KeyCode::Char('+') | KeyCode::Char('=') => self.action_expand_all(),
+            KeyCode::Char('-') => self.action_collapse_all(),
+            KeyCode::Char('a') => self.action_select_all(),
+            KeyCode::Char('d') => self.action_deselect_all(),
+            KeyCode::Char('w') | KeyCode::Char('W') => self.action_move_up(),
+            KeyCode::Char('s') | KeyCode::Char('S') => self.action_move_down(),
+            KeyCode::Delete => self.action_delete(),
+            _ => {}
+        }
+    }
+
+    /// Wheel scrolls whatever is on top; a click selects in the Addons and Scan Paths lists.
+    pub fn handle_mouse_event(&mut self, mouse: MouseEvent) {
+        if self.launch_config_mode
+            || self.launch_error_mode
+            || self.add_mode.is_some()
+            || self.folder_add_mode.is_some()
+        {
+            return;
+        }
+        let direction: isize = match mouse.kind {
+            MouseEventKind::ScrollDown => 1,
+            MouseEventKind::ScrollUp => -1,
+            MouseEventKind::Down(_) => 0,
+            _ => return,
+        };
+        let down = direction > 0;
+
+        if direction != 0 {
+            if self.help_mode {
+                let count = Self::get_help_items().len();
+                Self::scroll_list_state(&mut self.help_list_state, count, down);
+            } else if self.missing_report_mode {
+                self.handle_report_mouse_scroll(down);
+            } else if self.menu_mode {
+                let count = self.get_menu_commands().len();
+                Self::scroll_list_state(&mut self.menu_list_state, count, down);
+            } else if self.folder_menu_mode {
+                let count = Self::get_folder_menu_commands().len();
+                Self::scroll_list_state(&mut self.folder_menu_list_state, count, down);
+            } else {
+                match self.current_tab {
+                    Tab::Console => self.console_scroll(direction * MOUSE_SCROLL_LINES as isize),
+                    Tab::ScanPaths => {
+                        let last = self.config.folders.len().saturating_sub(1);
+                        self.scan_selected = (self.scan_selected as isize + direction).clamp(0, last as isize) as usize;
+                    }
+                    Tab::Addons => {
+                        let last = self.get_tree_items().len().saturating_sub(1);
+                        let index = (self.selected_item as isize + direction).clamp(0, last as isize);
+                        self.select_item(index as usize);
+                    }
+                }
+            }
+            return;
+        }
+
+        if self.is_popup_active() {
+            return;
+        }
+        match self.current_tab {
+            Tab::Addons => {
+                if let Some(rect) = self.list_rect {
+                    let offset = self.list_state.offset();
+                    self.handle_mouse(mouse, rect, offset);
+                }
+            }
+            Tab::ScanPaths => {
+                if let Some(rect) = self.folder_list_rect {
+                    if mouse.row >= rect.top() && mouse.row < rect.bottom() {
+                        let index = (mouse.row - rect.top()) as usize + self.folder_list_state.offset();
+                        if index < self.config.folders.len() {
+                            self.scan_selected = index;
+                        }
+                    }
+                }
+            }
+            Tab::Console => {}
+        }
+    }
+
+    pub fn handle_mouse(
+        &mut self,
+        event: MouseEvent,
+        list_rect: ratatui::layout::Rect,
+        scroll_offset: usize,
+    ) {
+        let row = event.row;
+        let col = event.column;
+
+        if row < list_rect.top() || row >= list_rect.bottom() {
+            return;
+        }
+
+        let items = self.get_tree_items();
+        if items.is_empty() {
+            return;
+        }
+
+        let actual_item = row.saturating_sub(list_rect.top()) as usize + scroll_offset;
+        if actual_item >= items.len() {
+            return;
+        }
+
+        let is_double_click = if let Some(last_click) = self.last_mouse_click {
+            let now = Instant::now();
+            now.duration_since(last_click) < Duration::from_millis(MOUSE_DOUBLE_CLICK_MS)
+                && self.last_mouse_pos == Some((row, col)) && self.last_click_item == Some(actual_item)
+        } else {
+            false
+        };
+
+        self.last_mouse_click = Some(Instant::now());
+        self.last_mouse_pos = Some((row, col));
+        self.last_click_item = Some(actual_item);
+
+        if is_double_click {
+            match items.get(actual_item) {
+                Some(TreeItem::Folder { name, .. }) => {
+                    let expanded = self.config.get_folder_expanded(name);
+                    self.config.set_folder_expanded(name, !expanded);
+                }
+                Some(TreeItem::File { name, .. }) => {
+                    self.config.toggle_addon_by_name(name);
+                }
+                _ => {}
+            }
+        }
+
+        self.selected_item = actual_item;
+        self.list_state.select(Some(actual_item));
+    }
+}

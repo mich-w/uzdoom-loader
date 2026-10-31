@@ -1,0 +1,453 @@
+//! Commands shared by key bindings and the menus (`action_*`), menu and help definitions.
+
+use super::*;
+
+impl App {
+    pub fn get_folder_menu_commands() -> Vec<(&'static str, &'static str, FolderMenuAction)> {
+        vec![
+            ("Add Folder", "P     ", FolderMenuAction::AddFolder),
+            ("Remove Folder", "Del   ", FolderMenuAction::RemoveFolder),
+            ("Select All", "A     ", FolderMenuAction::SelectAllFolders),
+            (
+                "Deselect All",
+                "D     ",
+                FolderMenuAction::DeselectAllFolders,
+            ),
+            ("Rescan Folders", "R     ", FolderMenuAction::RescanFolders),
+            (
+                "Switch to Addons",
+                "Tab   ",
+                FolderMenuAction::SwitchToAddons,
+            ),
+            ("Quit", "Q     ", FolderMenuAction::Quit),
+        ]
+    }
+
+    pub fn execute_folder_menu_action(&mut self, action: FolderMenuAction) {
+        self.folder_menu_mode = false;
+        match action {
+            FolderMenuAction::AddFolder => self.enter_folder_add_mode(),
+            FolderMenuAction::RemoveFolder => self.remove_scan_paths(),
+            FolderMenuAction::SelectAllFolders => {
+                self.config.select_all_folders();
+            }
+            FolderMenuAction::DeselectAllFolders => {
+                self.config.deselect_all_folders();
+            }
+            FolderMenuAction::RescanFolders => self.rescan_scan_paths(),
+            FolderMenuAction::SwitchToAddons => self.current_tab = Tab::Addons,
+            FolderMenuAction::Quit => {
+                self.running = false;
+                self.message = "Exiting...".to_string();
+            }
+        }
+    }
+
+    pub fn toggle_menu(&mut self) {
+        self.menu_mode = !self.menu_mode;
+        if self.menu_mode {
+            let _commands = self.get_menu_commands();
+            self.menu_list_state.select(Some(0));
+        } else {
+            self.menu_list_state.select(None);
+        }
+    }
+
+    pub fn execute_menu_action(&mut self, action: MenuAction) {
+        self.toggle_menu();
+        match action {
+            MenuAction::ToggleSelection => self.action_toggle_selection(),
+            MenuAction::ExpandFolder => self.action_expand_folder(),
+            MenuAction::CollapseFolder => self.action_collapse_folder(),
+            MenuAction::ExpandAll => self.action_expand_all(),
+            MenuAction::CollapseAll => self.action_collapse_all(),
+            MenuAction::MoveUp => self.action_move_up(),
+            MenuAction::MoveDown => self.action_move_down(),
+            MenuAction::SelectAll => self.action_select_all(),
+            MenuAction::DeselectAll => self.action_deselect_all(),
+            MenuAction::Delete => self.action_delete(),
+            MenuAction::LaunchDoom => self.action_launch_doom(),
+            MenuAction::AddAddon => self.action_add_addon(),
+            MenuAction::ToggleSuggestions => self.action_toggle_suggestions(),
+            MenuAction::RescanMissing => self.action_rescan_missing(),
+            MenuAction::LaunchConfig => self.action_launch_config(),
+            MenuAction::StopGame => self.action_stop_game(),
+            MenuAction::ToggleConsoleAutoscroll => self.console_autoscroll = !self.console_autoscroll,
+            MenuAction::Quit => self.action_quit(),
+        }
+    }
+
+    pub(super) fn action_toggle_selection(&mut self) {
+        match self.current_item() {
+            Some(TreeItem::Folder { name, .. }) => self.config.toggle_addons_in_folder(&name),
+            Some(TreeItem::File { name, .. }) => self.config.toggle_addon_by_name(&name),
+            None => {}
+        }
+    }
+
+    pub(super) fn action_expand_folder(&mut self) {
+        if let Some(TreeItem::Folder { name, .. }) = self.current_item() {
+            self.config.set_folder_expanded(&name, true);
+        }
+    }
+
+    /// Collapse the folder under the cursor, or the folder containing the addon under the cursor.
+    pub(super) fn action_collapse_folder(&mut self) {
+        let item = self.current_item();
+        let folder = match &item {
+            Some(TreeItem::Folder { name, .. }) => Some(name.clone()),
+            Some(TreeItem::File { name, .. }) => self
+                .config
+                .get_path_by_name(name)
+                .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_string())),
+            None => None,
+        };
+        if let Some(folder) = folder {
+            self.config.set_folder_expanded(&folder, false);
+            self.reselect(item);
+        }
+    }
+
+    pub(super) fn action_expand_all(&mut self) {
+        self.set_all_folders_expanded(true);
+    }
+
+    pub(super) fn action_collapse_all(&mut self) {
+        self.set_all_folders_expanded(false);
+    }
+
+    pub(super) fn set_all_folders_expanded(&mut self, expanded: bool) {
+        let item = self.current_item();
+        let folders: std::collections::BTreeSet<String> = self
+            .config
+            .addons
+            .values()
+            .filter_map(|addon| {
+                Path::new(&addon.path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().to_string())
+            })
+            .collect();
+        for folder in &folders {
+            self.config.set_folder_expanded(folder, expanded);
+        }
+        self.reselect(item);
+    }
+
+    pub(super) fn action_move_up(&mut self) {
+        let items = self.get_tree_items();
+        if !items.is_empty() && self.selected_item < items.len() {
+            let item = &items[self.selected_item];
+            match item {
+                TreeItem::Folder { name, .. } => {
+                    let folder_path = name.clone();
+                    let fragment: Vec<String> = items
+                        .iter()
+                        .skip(self.selected_item + 1)
+                        .take_while(|i| matches!(i, TreeItem::File { .. }))
+                        .filter_map(|i| {
+                            if let TreeItem::File { name, .. } = i {
+                                self.config
+                                    .addons
+                                    .get(name)
+                                    .map(|a| {
+                                        PathBuf::from(&a.path)
+                                            .parent()
+                                            .map(|p| p.to_string_lossy().to_string())
+                                            .unwrap_or_else(|| "Root".to_string())
+                                            == folder_path
+                                    })
+                                    .unwrap_or(false)
+                                    .then(|| name.clone())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    if !fragment.is_empty() {
+                        let items_before = &items[..self.selected_item];
+                        let other: Vec<String> = items_before
+                            .iter()
+                            .rev()
+                            .take_while(|i| matches!(i, TreeItem::File { .. }))
+                            .filter_map(|i| {
+                                if let TreeItem::File { name, .. } = i {
+                                    self.config
+                                        .addons
+                                        .get(name.as_str())
+                                        .map(|a| {
+                                            PathBuf::from(&a.path)
+                                                .parent()
+                                                .map(|p| p.to_string_lossy().to_string())
+                                                .unwrap_or_else(|| "Root".to_string())
+                                                != folder_path
+                                        })
+                                        .unwrap_or(false)
+                                        .then(|| name.clone())
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        if !other.is_empty() {
+                            let mut fragment_reversed = fragment.clone();
+                            fragment_reversed.reverse();
+                            self.config.swap_groups(&fragment_reversed, &other);
+                        }
+                    }
+                }
+                TreeItem::File { name, .. } => {
+                    let name_clone = name.clone();
+                    self.config.move_up(&name_clone);
+                }
+            }
+            let new_items = self.get_tree_items();
+            self.track_moved_item(item, &new_items);
+            self.list_state.select(Some(self.selected_item));
+        }
+    }
+
+    pub(super) fn action_move_down(&mut self) {
+        let items = self.get_tree_items();
+        if !items.is_empty() && self.selected_item < items.len() {
+            let item = &items[self.selected_item];
+            match item {
+                TreeItem::Folder { name, .. } => {
+                    let folder_path = name.clone();
+                    let fragment: Vec<String> = items
+                        .iter()
+                        .skip(self.selected_item + 1)
+                        .take_while(|i| matches!(i, TreeItem::File { .. }))
+                        .filter_map(|i| {
+                            if let TreeItem::File { name, .. } = i {
+                                self.config
+                                    .addons
+                                    .get(name)
+                                    .map(|a| {
+                                        PathBuf::from(&a.path)
+                                            .parent()
+                                            .map(|p| p.to_string_lossy().to_string())
+                                            .unwrap_or_else(|| "Root".to_string())
+                                            == folder_path
+                                    })
+                                    .unwrap_or(false)
+                                    .then(|| name.clone())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    if !fragment.is_empty() {
+                        let items_after = &items[self.selected_item + 1..];
+                        let has_folder_after = items_after
+                            .iter()
+                            .any(|i| matches!(i, TreeItem::Folder { .. }));
+                        if has_folder_after {
+                            let skip_current: Vec<&TreeItem> = items_after
+                                .iter()
+                                .skip_while(|i| matches!(i, TreeItem::File { .. }))
+                                .skip_while(|i| matches!(i, TreeItem::Folder { .. }))
+                                .collect();
+                            let other: Vec<String> = skip_current
+                                .iter()
+                                .take_while(|i| matches!(i, TreeItem::File { .. }))
+                                .filter_map(|i| {
+                                    if let TreeItem::File { name, .. } = i {
+                                        self.config
+                                            .addons
+                                            .get(name)
+                                            .map(|a| {
+                                                PathBuf::from(&a.path)
+                                                    .parent()
+                                                    .map(|p| p.to_string_lossy().to_string())
+                                                    .unwrap_or_else(|| "Root".to_string())
+                                                    != folder_path
+                                            })
+                                            .unwrap_or(false)
+                                            .then(|| name.clone())
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .collect();
+                            if !other.is_empty() {
+                                self.config.swap_groups(&fragment, &other);
+                            }
+                        }
+                    }
+                }
+                TreeItem::File { name, .. } => {
+                    let name_clone = name.clone();
+                    self.config.move_down(&name_clone);
+                }
+            }
+            let new_items = self.get_tree_items();
+            self.track_moved_item(item, &new_items);
+            self.list_state.select(Some(self.selected_item));
+        }
+    }
+
+    pub(super) fn action_select_all(&mut self) {
+        self.config.set_all_enabled(true);
+    }
+
+    pub(super) fn action_deselect_all(&mut self) {
+        self.config.set_all_enabled(false);
+    }
+
+    pub(super) fn action_delete(&mut self) {
+        self.message = match self.current_item() {
+            Some(TreeItem::Folder { name, .. }) => {
+                let was_scan_path = self.config.folders.contains_key(&name);
+                self.config.delete_folder(&name);
+                if was_scan_path {
+                    format!("Removed scan path {} and its addons", name)
+                } else {
+                    format!("Deleted folder {}", name)
+                }
+            }
+            Some(TreeItem::File { name, .. }) => {
+                self.config.delete_addon_by_name(&name);
+                format!("Deleted {}", name)
+            }
+            None => return,
+        };
+    }
+
+    pub(super) fn action_launch_doom(&mut self) {
+        self.run_uzdoom();
+    }
+
+    pub(super) fn action_add_addon(&mut self) {
+        self.enter_add_mode();
+    }
+
+    pub(super) fn action_toggle_suggestions(&mut self) {
+        let _ = self.config.toggle_show_suggestions(&self.config_file);
+        self.message = format!(
+            "Path suggestions {}.",
+            if self.config.settings.show_suggestions { "on" } else { "off" }
+        );
+    }
+
+    pub(super) fn action_rescan_missing(&mut self) {
+        self.config.check_addon_paths();
+        let has_missing =
+            !self.config.missing_addons.is_empty() || !self.config.missing_scan_paths.is_empty();
+        if has_missing {
+            self.missing_report_mode = true;
+            let mut report = String::new();
+            if !self.config.missing_addons.is_empty() {
+                report.push_str("The following addons are missing:\n\n");
+                for name in &self.config.missing_addons {
+                    report.push_str(&format!("  - {}\n", name));
+                }
+                report.push('\n');
+            }
+            if !self.config.missing_scan_paths.is_empty() {
+                report.push_str("The following scan paths are missing:\n\n");
+                for path in &self.config.missing_scan_paths {
+                    report.push_str(&format!("  - {}\n", path));
+                }
+                report.push('\n');
+            }
+            report.push_str("Use R to rescan, C to clear missing, or I to ignore.\n");
+            self.missing_report_text = report;
+            self.missing_report_scroll_offset = 0;
+        } else {
+            self.message = "All addons and scan paths are present.".to_string();
+        }
+    }
+
+    pub(super) fn action_launch_config(&mut self) {
+        let settings = &self.config.settings;
+        self.launch_config_backup = Some((settings.pre_args.clone(), settings.post_args.clone()));
+        self.launch_config_pre_cursor = settings.pre_args.chars().count();
+        self.launch_config_post_cursor = settings.post_args.chars().count();
+        self.launch_config_mode = true;
+        self.launch_config_focus = 0;
+        self.launch_config_btn_select = 0;
+    }
+
+    pub(super) fn action_quit(&mut self) {
+        self.running = false;
+        self.message = "Exiting...".to_string();
+    }
+
+    pub(super) fn action_stop_game(&mut self) {
+        if let Some(game) = &self.game {
+            game.stop();
+            self.message = "Stopping game...".to_string();
+        } else {
+            self.message = "No game is running.".to_string();
+        }
+    }
+
+    /// Command menu for the current tab (the Scan Paths tab has its own folder menu).
+    pub fn get_menu_commands(&self) -> Vec<(&'static str, &'static str, MenuAction)> {
+        let mut commands = if self.current_tab == Tab::Console {
+            vec![
+                ("Launch", "R   ", MenuAction::LaunchDoom),
+                ("Edit Args", "E   ", MenuAction::LaunchConfig),
+                ("Toggle Autoscroll", "A   ", MenuAction::ToggleConsoleAutoscroll),
+            ]
+        } else {
+            vec![
+                ("Toggle Selection", "Space", MenuAction::ToggleSelection),
+                ("Expand Folder", "→   ", MenuAction::ExpandFolder),
+                ("Collapse Folder", "←   ", MenuAction::CollapseFolder),
+                ("Expand All", "+/= ", MenuAction::ExpandAll),
+                ("Collapse All", "-   ", MenuAction::CollapseAll),
+                ("Move Up", "W   ", MenuAction::MoveUp),
+                ("Move Down", "S   ", MenuAction::MoveDown),
+                ("Select All", "A   ", MenuAction::SelectAll),
+                ("Deselect All", "D   ", MenuAction::DeselectAll),
+                ("Delete", "Del ", MenuAction::Delete),
+                ("Launch", "R   ", MenuAction::LaunchDoom),
+                ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
+                ("Toggle Path Suggestions", "    ", MenuAction::ToggleSuggestions),
+                ("Check Missing Files", "    ", MenuAction::RescanMissing),
+                ("Edit Args", "E   ", MenuAction::LaunchConfig),
+            ]
+        };
+        if self.game.is_some() {
+            commands.push(("Stop Game", "T   ", MenuAction::StopGame));
+        }
+        commands.push(("Quit", "Q   ", MenuAction::Quit));
+        commands
+    }
+
+    pub fn get_help_items() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("Navigate Up", "↑ / K"),
+            ("Navigate Down", "↓ / J"),
+            ("Jump 10 Up / Down", "PageUp / PageDown"),
+            ("First / Last", "Home / End (G / Shift+G)"),
+            ("Toggle Selection", "Space"),
+            ("Toggle Addon / Folder", "Enter"),
+            ("Expand / Collapse Folder", "→ / ←"),
+            ("Expand / Collapse All", "+ / -"),
+            ("Move Up / Down", "W / S"),
+            ("Select All", "A"),
+            ("Deselect All", "D"),
+            ("Delete", "Delete"),
+            ("Launch Game", "R"),
+            ("Stop Game", "T"),
+            ("Add Addon/Folder", "P"),
+            ("Edit Launch Args", "E"),
+            ("Toggle Menu", "M"),
+            ("Toggle Help", "H"),
+            ("Switch Tabs", "Tab / Shift+Tab"),
+            ("Scan Paths: Add Folder", "P"),
+            ("Scan Paths: Rescan", "R"),
+            ("Scan Paths: Remove", "Delete (checked or current)"),
+            ("Scan Paths: Folder Menu", "M"),
+            ("Console: Scroll", "↑ ↓ / PageUp PageDown"),
+            ("Console: Top / Bottom", "G / Shift+G"),
+            ("Console: Autoscroll", "A"),
+            ("Path Input: Suggestions", "Tab toggle, ↑↓ pick"),
+            ("Text: Word / Line", "Ctrl+←→, Ctrl+W, Ctrl+U"),
+            ("Quit", "Q / Ctrl+C"),
+        ]
+    }
+}

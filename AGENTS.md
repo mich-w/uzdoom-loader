@@ -47,7 +47,12 @@ src/
   scan.rs    import_from_files(): files from CLI or add mode → Config
   run.rs     config_path(), launch command building, real + fake game process spawning
   input.rs   edit_text() single-line editing (char-index cursor), expand_path() (~ and relative paths)
-  ui.rs      everything TUI (~4000 lines): App state, key/mouse handling, rendering, run_tui() event loop
+  ui/
+    mod.rs     App struct and UI types (TreeItem, AddMode, Tab, MenuAction…), run_tui(), TerminalGuard, event loop
+    state.rs   App::new, tree building + cursor tracking, game/scan/console state, autosave, path confirm
+    actions.rs action_* commands shared by keys and menus, menu/help definitions
+    keys.rs    keyboard + mouse dispatch per tab and popup
+    render.rs  all drawing
   types.rs   colors, modifiers, layout sizes, timings, footer strings, ADDON_EXTENSIONS
   utils.rs   is_command_available(), list_files() (path suggestions), resolve_game_exec()
   log.rs     log file path + opening
@@ -135,7 +140,10 @@ the loader exiting. A thread follows that file and sends `GameEvent::Output` lin
 `check_console_output()` drains it every frame, and a failed exit opens the Launch Error popup with
 the last console lines.
 
-## TUI (`ui.rs`)
+## TUI (`src/ui/`)
+
+Each child module is an `impl App` block that starts with `use super::*;`. Methods called from another
+module are `pub(super)`. `App` fields are private to `ui` and visible to all of its children.
 
 `run_tui()` polls every `TUI_POLL_INTERVAL_MS` (16 ms) and redraws every iteration. `App` holds
 everything as flat fields. Modes are booleans or `Option`s, and `handle_key()` checks them in this order:
