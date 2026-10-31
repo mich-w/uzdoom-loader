@@ -46,6 +46,7 @@ src/
   config.rs  Config / Settings / AddonInfo / FolderInfo, JSON load/save, scanning, ordering, missing-file logic
   scan.rs    import_from_files(): files from CLI or add mode → Config
   run.rs     config_path(), launch command building, real + fake game process spawning
+  input.rs   edit_text() single-line editing (char-index cursor), expand_path() (~ and relative paths)
   ui.rs      everything TUI (~4000 lines): App state, key/mouse handling, rendering, run_tui() event loop
   types.rs   colors, modifiers, layout sizes, timings, footer strings, ADDON_EXTENSIONS
   utils.rs   is_command_available(), list_files() (path suggestions), resolve_game_exec()
@@ -54,6 +55,7 @@ tests/
   config_tests.rs  Config manipulation (toggle, delete, move, swap_groups, folders, paths)
   ui_tests.rs      App construction, tree building, menu/help lists, config save/load round trips
   run_tests.rs     LaunchCommand shapes, real process output/exit/stop via `sh -c`
+  input_tests.rs   text editing keys, path expansion
   utils_tests.rs   is_command_available, resolve_game_exec
 ```
 
@@ -125,8 +127,18 @@ the last console lines.
 everything as flat fields. Modes are booleans or `Option`s, and `handle_key()` checks them in this order:
 folder add mode → add mode → folder menu → command menu → launch error → Edit Args → help →
 missing report → tab switching → per-tab handlers. Some keys are handled earlier in `run_tui()`
-itself: Enter/Esc clear the message bar, Esc closes or cancels the missing report, and ←/→ (with Ctrl, ±10)
-move the cursor in the input fields.
+itself: Enter/Esc clear the message bar, and Esc closes or cancels the missing report. `Ctrl+C` quits from
+anywhere.
+
+All text fields (path inputs and Edit Args) go through `input::edit_text()`. In those modes, only
+`Esc`, `Tab`, `↑↓`, `Enter` (and focus keys in Edit Args) are commands; every other key is text. Both path
+inputs use `AddMode` (`folders_only` tells them apart). Suggestions are refreshed on every edit, and
+nothing is highlighted until ↑/↓ is pressed, so Enter confirms the typed path by default. An invalid path
+keeps the input open and shows `AddMode::error` in its title. Edit Args takes a snapshot when it opens
+(`launch_config_backup`) and restores it on Esc/Cancel.
+
+The Addons tab welcome screen is derived from `config.addons.is_empty()` (`is_welcome()`), not
+stored.
 
 Command-menu actions (`MenuAction` → `action_*`) re-implement the Addons tab key handlers
 (`handle_addons_tab_key`). If you change one behaviour, change both.
@@ -152,14 +164,13 @@ returned an error.
 | Scan Paths                    | `↑↓`/`k j` · `Space` toggle checkbox · `a`/`d` select/deselect all · `p` add folder               |
 |                               | `Delete` remove folder (and its direct addons) · `m` folder menu · `q` quit                       |
 | Console                       | `PgUp/PgDn` scroll (PgDn to bottom re-enables autoscroll) · `t` stop game · `m` menu · `q` quit   |
-| Add path / Add folder         | type path · `Tab` toggle suggestions · `↑↓` pick · `Enter` fill/confirm · `Esc` cancel            |
-| Edit Args (`e`)               | `Tab`/`↑↓` focus · `←→` cursor or button · `Enter` on OK/Cancel · `Esc` close                     |
+| Add path / Add folder         | type path · `Tab` toggle suggestions · `↑↓` pick · `Enter` use pick / confirm · `Esc` cancel      |
+| Edit Args (`e`)               | `Tab`/`↑↓` focus · `Enter` save (Cancel button: discard) · `Esc` discard                          |
+| Any text field                | `←→` `Home` `End` · `Ctrl+←/→` word · `Backspace`/`Delete` · `Ctrl+W` word · `Ctrl+U` to start   |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (Esc cancels a running scan) · `←→` · `Enter`   |
 | Mouse                         | wheel scrolls lists/menus/console · click selects · double-click toggles                          |
 
-Single-letter commands (`q`, `j`, `k`) are matched before text input in the add modes and in Edit
-Args, so those letters cannot be typed there. The help popup (`get_help_items`) also lists `G` /
-`Shift+G` for the Console, which are not implemented.
+The help popup (`get_help_items`) lists `G` / `Shift+G` for the Console, which are not implemented yet.
 
 ## Conventions
 

@@ -1,6 +1,7 @@
 use crossterm::{
     event::{
-        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, MouseEvent, MouseEventKind,
+        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind,
+        KeyModifiers, MouseEvent, MouseEventKind,
     },
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
@@ -27,7 +28,7 @@ use std::{
 };
 
 use crate::types::{
-    ACTION_MENU_WIDTH, ADD_MODE_INPUT_HEIGHT, COLOR_ADD_MODE_TEXT, COLOR_DESELECTED_ADDON,
+    ACTION_MENU_WIDTH, ADDON_EXTENSIONS, ADD_MODE_INPUT_HEIGHT, COLOR_ADD_MODE_TEXT, COLOR_DESELECTED_ADDON,
     COLOR_ERROR_BORDER, COLOR_ERROR_TEXT, COLOR_EXEC_FOUND, COLOR_EXEC_MISSING, COLOR_FOLDER_ENTRY,
     COLOR_MESSAGE_TEXT, COLOR_MISSING_ADDON_NAME, COLOR_SELECTED_ADDON, COLOR_SELECTED_FOLDER,
     COLOR_SELECTION, COLOR_SUGGESTION_FILE, COLOR_SUGGESTION_FOLDER, COLOR_TEXT_FIELD_FOCUSED,
@@ -42,6 +43,7 @@ use crate::types::{
 use tracing::info;
 
 use crate::config::{search_missing_addons, Config, MissingSearch};
+use crate::input::Edit;
 use crate::run;
 
 #[derive(Debug)]
@@ -84,6 +86,7 @@ pub struct App {
     last_click_item: Option<usize>,
     last_mouse_click: Option<Instant>,
     last_mouse_pos: Option<(u16, u16)>,
+    launch_config_backup: Option<(String, String)>,
     launch_config_btn_select: usize,
     launch_config_focus: usize,
     launch_config_mode: bool,
@@ -110,17 +113,103 @@ pub struct App {
     scroll_offset: usize,
     selected_item: usize,
     sug_list_state: ListState,
-    welcome: bool,
 }
 
+/// State of a path input (Add Addon/Folder on the Addons tab, Add Folder on Scan Paths).
 #[derive(Debug)]
 pub struct AddMode {
     pub input: String,
+    /// Char index into `input`.
     pub cursor: usize,
     pub suggestions: Vec<AddSuggestion>,
+    /// Highlighted suggestion; `None` until the user moves into the list with ↑/↓.
     pub selected_suggestion: Option<usize>,
     pub show_suggestions: bool,
-    pub source_folder: Option<PathBuf>,
+    /// Only offer and accept directories.
+    pub folders_only: bool,
+    /// Last validation error, shown in the input title.
+    pub error: Option<String>,
+}
+
+pub type FolderAddMode = AddMode;
+
+impl AddMode {
+    pub fn new(show_suggestions: bool, folders_only: bool) -> Self {
+        AddMode {
+            input: String::new(),
+            cursor: 0,
+            suggestions: Vec::new(),
+            selected_suggestion: None,
+            show_suggestions,
+            folders_only,
+            error: None,
+        }
+    }
+
+    /// Recompute suggestions for the current input and clear the highlight.
+    pub fn refresh_suggestions(&mut self) {
+        self.suggestions.clear();
+        self.selected_suggestion = None;
+        let input = self.input.trim();
+        if !self.show_suggestions || input.is_empty() {
+            return;
+        }
+
+        let (search_base, pattern) = App::parse_path_parts(input);
+        let show_hidden = pattern.starts_with('.');
+        for line in crate::utils::list_files(&search_base, &pattern, &[], FD_OUTPUT_LINES_MAX) {
+            let is_folder = line.ends_with('/');
+            let name = line.trim_end_matches('/');
+            if (!show_hidden && name.starts_with('.'))
+                || (!is_folder && (self.folders_only || !is_addon_file(Path::new(name))))
+            {
+                continue;
+            }
+            let mut path = search_base.join(name).to_string_lossy().to_string();
+            if is_folder {
+                path.push('/');
+            }
+            self.suggestions.push(AddSuggestion { path, is_folder });
+        }
+        self.suggestions
+            .sort_by(|a, b| b.is_folder.cmp(&a.is_folder).then_with(|| a.path.cmp(&b.path)));
+    }
+
+    /// Move the highlight; entering the list from the input picks the first (↓) or last (↑) entry.
+    pub fn select_suggestion(&mut self, direction: i32) {
+        let count = self.suggestions.len();
+        if count == 0 {
+            return;
+        }
+        self.selected_suggestion = Some(match (self.selected_suggestion, direction > 0) {
+            (None, true) => 0,
+            (None, false) => count - 1,
+            (Some(i), true) => (i + 1).min(count - 1),
+            (Some(i), false) => i.saturating_sub(1),
+        });
+    }
+
+    /// Put the highlighted suggestion into the input. Returns false when nothing is highlighted.
+    pub fn fill_selected(&mut self) -> bool {
+        let Some(path) = self
+            .selected_suggestion
+            .and_then(|i| self.suggestions.get(i))
+            .map(|s| s.path.clone())
+        else {
+            return false;
+        };
+        self.input = path;
+        self.cursor = self.input.chars().count();
+        self.error = None;
+        self.refresh_suggestions();
+        true
+    }
+}
+
+fn is_addon_file(path: &Path) -> bool {
+    path.extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase())
+        .is_some_and(|ext| ADDON_EXTENSIONS.contains(&ext.as_str()))
 }
 
 #[derive(Debug)]
@@ -162,15 +251,6 @@ impl Tab {
     }
 }
 
-#[derive(Debug)]
-pub struct FolderAddMode {
-    pub input: String,
-    pub cursor: usize,
-    pub suggestions: Vec<AddSuggestion>,
-    pub selected_suggestion: Option<usize>,
-    pub show_suggestions: bool,
-}
-
 #[derive(Debug, Clone, Copy)]
 pub enum FolderMenuAction {
     AddFolder,
@@ -206,15 +286,7 @@ impl App {
     pub fn execute_folder_menu_action(&mut self, action: FolderMenuAction) {
         self.folder_menu_mode = false;
         match action {
-            FolderMenuAction::AddFolder => {
-                self.folder_add_mode = Some(FolderAddMode {
-                    input: String::new(),
-                    cursor: 0,
-                    suggestions: Vec::new(),
-                    selected_suggestion: None,
-                    show_suggestions: self.config.settings.show_suggestions,
-                });
-            }
+            FolderMenuAction::AddFolder => self.enter_folder_add_mode(),
             FolderMenuAction::RemoveFolder => {
                 let folder_keys: Vec<String> = self.config.folders.keys().cloned().collect();
                 if !folder_keys.is_empty() && self.selected_item < folder_keys.len() {
@@ -299,9 +371,8 @@ pub enum MenuAction {
 
 impl App {
     pub fn new(config: Config, config_file: PathBuf, game_exec: &str, fake_launch: bool) -> Self {
-        let welcome = config.addons.is_empty();
         let mut list_state = ListState::default();
-        if !welcome {
+        if !config.addons.is_empty() {
             list_state.select(Some(0));
         }
         let message = config.load_warning.clone().unwrap_or_default();
@@ -315,7 +386,6 @@ impl App {
             exec_available: crate::utils::is_command_available(game_exec),
             game: None,
             game_exec: game_exec.to_string(),
-            welcome,
             fake_launch,
             launch_config_mode: false,
             last_mouse_click: None,
@@ -346,6 +416,7 @@ impl App {
             launch_config_focus: 0,
             launch_config_pre_cursor: 0,
             launch_config_post_cursor: 0,
+            launch_config_backup: None,
             launch_config_btn_select: 0,
             launch_error_output: String::new(),
             launch_error_mode: false,
@@ -508,41 +579,27 @@ impl App {
     }
 
     pub fn enter_add_mode(&mut self) {
-        self.add_mode = Some(AddMode {
-            input: String::new(),
-            cursor: 0,
-            suggestions: Vec::new(),
-            selected_suggestion: None,
-            show_suggestions: self.config.settings.show_suggestions,
-            source_folder: None,
-        });
+        self.add_mode = Some(AddMode::new(self.config.settings.show_suggestions, false));
     }
 
+    pub fn enter_folder_add_mode(&mut self) {
+        self.folder_add_mode = Some(AddMode::new(self.config.settings.show_suggestions, true));
+    }
+
+    /// Split path input into (directory to list, file name prefix to match).
     fn parse_path_parts(input: &str) -> (PathBuf, String) {
-        let home_dir = std::env::var("HOME")
-            .ok()
-            .unwrap_or_else(|| "/".to_string());
-
-        let expanded = if input.starts_with('~') {
-            input.replace("~", &home_dir)
-        } else {
-            input.to_string()
-        };
-
-        let search_base = if expanded.ends_with(std::path::MAIN_SEPARATOR) {
-            Path::new(&expanded).to_path_buf()
-        } else {
-            Path::new(&expanded)
-                .parent()
-                .unwrap_or(Path::new("/"))
-                .to_path_buf()
-        };
-
-        let pattern = Path::new(&expanded)
+        let expanded = crate::input::expand_path(input);
+        if input.ends_with(std::path::MAIN_SEPARATOR) || input == "~" {
+            return (expanded, String::new());
+        }
+        let pattern = expanded
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-
+        let search_base = expanded
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("/"));
         (search_base, pattern)
     }
 
@@ -555,7 +612,11 @@ impl App {
             .enumerate()
             .map(|(idx, sug)| {
                 let icon = if sug.is_folder { "📁" } else { "📄" };
-                let text = format!("{} {}", icon, sug.path);
+                let name = Path::new(sug.path.trim_end_matches('/'))
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| sug.path.clone());
+                let text = format!("{} {}{}", icon, name, if sug.is_folder { "/" } else { "" });
                 let style = if sug.is_folder {
                     Style::reset().fg(COLOR_SUGGESTION_FOLDER)
                 } else {
@@ -600,10 +661,6 @@ impl App {
         }
     }
 
-    // pub fn exit_add_mode(&mut self) {
-    //     self.add_mode = None;
-    // }
-
     pub fn is_add_mode(&self) -> bool {
         self.add_mode.is_some()
     }
@@ -617,339 +674,77 @@ impl App {
             || self.launch_error_mode
     }
 
-    pub fn add_mode_input(&self) -> &str {
-        self.add_mode
-            .as_ref()
-            .map(|a| a.input.as_str())
-            .unwrap_or("")
+    fn active_path_input(&mut self) -> Option<&mut AddMode> {
+        self.folder_add_mode.as_mut().or(self.add_mode.as_mut())
     }
 
-    pub fn add_mode_selected(&self) -> Option<usize> {
-        self.add_mode.as_ref().and_then(|a| a.selected_suggestion)
-    }
-
-    pub fn update_suggestions(&mut self) {
-        let input_str: String = match &self.add_mode {
-            Some(m) => m.input.clone(),
-            None => String::new(),
+    fn handle_path_input_key(&mut self, key: KeyEvent) {
+        let Some(mode) = self.active_path_input() else {
+            return;
         };
-        let input = input_str.as_str();
-        if input.is_empty() {
-            if self.add_mode.is_some() {
-                let mode = self.add_mode.take().unwrap();
-                self.add_mode = Some(AddMode {
-                    input: mode.input.clone(),
-                    cursor: mode.cursor,
-                    suggestions: Vec::new(),
-                    selected_suggestion: None,
-                    show_suggestions: false,
-                    source_folder: mode.source_folder,
-                });
+        match key.code {
+            KeyCode::Esc => {
+                self.add_mode = None;
+                self.folder_add_mode = None;
             }
+            KeyCode::Tab => {
+                mode.show_suggestions = !mode.show_suggestions;
+                mode.refresh_suggestions();
+                let show = mode.show_suggestions;
+                self.config.settings.show_suggestions = show;
+                let _ = self.config.save(&self.config_file);
+            }
+            KeyCode::Up => mode.select_suggestion(-1),
+            KeyCode::Down => mode.select_suggestion(1),
+            KeyCode::Enter => {
+                if !mode.fill_selected() {
+                    self.confirm_path_input();
+                }
+            }
+            _ => {
+                if crate::input::edit_text(&mut mode.input, &mut mode.cursor, key) == Edit::Changed {
+                    mode.error = None;
+                    mode.refresh_suggestions();
+                }
+            }
+        }
+    }
+
+    /// Add the typed path: a folder (scanned recursively) or a single WAD/PK3 file. Keeps the input
+    /// open with an error when the path can't be used.
+    fn confirm_path_input(&mut self) {
+        let Some(mode) = self.active_path_input() else {
+            return;
+        };
+        let typed = mode.input.trim().to_string();
+        if typed.is_empty() {
+            return;
+        }
+        let path = crate::input::expand_path(&typed);
+        let folders_only = mode.folders_only;
+
+        if path.is_dir() {
+            self.config.add_folders(&[path.clone()]);
+            self.message = format!("Added folder: {}", path.display());
+        } else if path.is_file() && !folders_only && is_addon_file(&path) {
+            let imported = crate::scan::import_from_files(&[path.clone()]);
+            self.config.merge(imported);
+            self.message = format!("Added addon: {}", path.display());
+        } else {
+            mode.error = Some(if !path.exists() {
+                "path not found".to_string()
+            } else if folders_only {
+                "not a directory".to_string()
+            } else {
+                "only .wad and .pk3 files can be added".to_string()
+            });
             return;
         }
 
-        let mut suggestions: Vec<AddSuggestion> = Vec::new();
-
-        let (search_base, pattern) = Self::parse_path_parts(input);
-
-        let results = crate::utils::list_files(&search_base, &pattern, &[], FD_OUTPUT_LINES_MAX);
-
-        for line in results {
-            let cleaned = if line.ends_with('/') {
-                &line[..line.len() - 1]
-            } else {
-                &line
-            };
-            let full_path = search_base.join(cleaned).to_string_lossy().to_string();
-            let is_dir = Path::new(&full_path).is_dir();
-            let suggestion_path = if is_dir {
-                let mut p = full_path.clone();
-                p.push('/');
-                p
-            } else {
-                full_path
-            };
-            suggestions.push(AddSuggestion {
-                path: suggestion_path,
-                is_folder: is_dir,
-            });
-        }
-
-        let sel = if self.add_mode.is_some() {
-            self.add_mode.as_ref().and_then(|m| m.selected_suggestion)
-        } else {
-            None
-        };
-        let sel = if let Some(sel) = sel {
-            if sel < suggestions.len() {
-                Some(sel)
-            } else if !suggestions.is_empty() {
-                Some(0)
-            } else {
-                None
-            }
-        } else if !suggestions.is_empty() {
-            Some(0)
-        } else {
-            None
-        };
-
-        if self.add_mode.is_some() {
-            let mode = self.add_mode.take().unwrap();
-            self.add_mode = Some(AddMode {
-                input: mode.input.clone(),
-                cursor: mode.cursor,
-                suggestions,
-                selected_suggestion: sel,
-                show_suggestions: mode.show_suggestions,
-                source_folder: mode.source_folder,
-            });
-        }
-    }
-
-    pub fn type_in_add_mode(&mut self, key: KeyCode) {
-        if let Some(mode) = self.add_mode.as_mut() {
-            let old_len = mode.input.len();
-            let cursor = mode.cursor;
-            let mut chars: Vec<char> = mode.input.chars().collect();
-            match key {
-                KeyCode::Char(c) => {
-                    if cursor < chars.len() {
-                        chars.insert(cursor, c);
-                        mode.input = chars.iter().collect();
-                        mode.cursor = cursor + 1;
-                    } else {
-                        mode.input.push(c);
-                        mode.cursor = cursor + 1;
-                    }
-                }
-                KeyCode::Backspace => {
-                    if cursor > 0 {
-                        if cursor < chars.len() {
-                            chars.remove(cursor);
-                        } else {
-                            chars.pop();
-                        }
-                        mode.input = chars.iter().collect();
-                        mode.cursor = cursor - 1;
-                    }
-                }
-                _ => {}
-            }
-            let ends_with_sep = mode.input.ends_with(std::path::MAIN_SEPARATOR);
-            let input_changed = mode.input.len() != old_len;
-
-            if input_changed && self.config.settings.show_suggestions {
-                if ends_with_sep || !mode.show_suggestions {
-                    mode.show_suggestions = true;
-                    mode.selected_suggestion = Some(0);
-                }
-            }
-
-            if input_changed && (mode.show_suggestions || ends_with_sep) {
-                self.update_suggestions();
-            }
-        }
-    }
-
-    pub fn toggle_suggestions(&mut self) {
-        self.config.toggle_show_suggestions(&self.config_file).ok();
-        if let Some(mode) = self.add_mode.as_mut() {
-            mode.show_suggestions = !mode.show_suggestions;
-            if mode.show_suggestions {
-                mode.selected_suggestion = Some(0);
-            } else {
-                mode.selected_suggestion = None;
-            }
-            self.update_suggestions();
-        }
-    }
-
-    pub fn select_suggestion(&mut self, direction: i32) {
-        if let Some(mode) = self.add_mode.as_mut() {
-            let count = mode.suggestions.len();
-            if count == 0 {
-                return;
-            }
-            let current = mode.selected_suggestion.unwrap_or(0) as i32;
-            let new_pos = current + direction;
-            if new_pos >= 0 && (new_pos as usize) < count {
-                mode.selected_suggestion = Some(new_pos as usize);
-            }
-        }
-    }
-
-    pub fn fill_suggestion(&mut self) {
-        if let Some(mode) = self.add_mode.as_mut() {
-            if let Some(idx) = mode.selected_suggestion {
-                if let Some(suggestion) = mode.suggestions.get(idx) {
-                    mode.input = suggestion.path.clone();
-                    mode.cursor = mode.input.len();
-                    mode.selected_suggestion = None;
-                    self.update_suggestions();
-                }
-            }
-        }
-    }
-
-    pub fn move_cursor_in_add_mode(&mut self, delta: isize) {
-        if let Some(mode) = self.add_mode.as_mut() {
-            let input = &mode.input;
-            let cursor_byte = mode.cursor;
-            let chars: Vec<char> = input.chars().collect();
-            let total_chars = chars.len();
-            let current_char_pos = input
-                .char_indices()
-                .take_while(|(byte_pos, _)| *byte_pos < cursor_byte)
-                .count();
-            let new_char_pos = if delta > 0 {
-                (current_char_pos as isize + delta).min(total_chars as isize) as usize
-            } else {
-                (current_char_pos as isize + delta).max(0) as usize
-            };
-            let target_byte = input
-                .char_indices()
-                .nth(new_char_pos)
-                .map(|(i, _)| i)
-                .unwrap_or(input.len());
-            mode.cursor = target_byte;
-        }
-    }
-
-    pub fn move_cursor_in_folder_add_mode(&mut self, delta: isize) {
-        if let Some(mode) = self.folder_add_mode.as_mut() {
-            let input = &mode.input;
-            let cursor_byte = mode.cursor;
-            let chars: Vec<char> = input.chars().collect();
-            let total_chars = chars.len();
-            let current_char_pos = input
-                .char_indices()
-                .take_while(|(byte_pos, _)| *byte_pos < cursor_byte)
-                .count();
-            let new_char_pos = if delta > 0 {
-                (current_char_pos as isize + delta).min(total_chars as isize) as usize
-            } else {
-                (current_char_pos as isize + delta).max(0) as usize
-            };
-            let target_byte = input
-                .char_indices()
-                .nth(new_char_pos)
-                .map(|(i, _)| i)
-                .unwrap_or(input.len());
-            mode.cursor = target_byte;
-        }
-    }
-
-    pub fn toggle_folder_suggestions(&mut self) {
-        self.config.toggle_show_suggestions(&self.config_file).ok();
-        if let Some(mode) = self.folder_add_mode.as_mut() {
-            mode.show_suggestions = !mode.show_suggestions;
-            if mode.show_suggestions {
-                mode.selected_suggestion = Some(0);
-            } else {
-                mode.selected_suggestion = None;
-            }
-            self.update_folder_suggestions();
-        }
-    }
-
-    pub fn select_folder_suggestion(&mut self, direction: i32) {
-        if let Some(mode) = self.folder_add_mode.as_mut() {
-            let count = mode.suggestions.len();
-            if count == 0 {
-                return;
-            }
-            let current = mode.selected_suggestion.unwrap_or(0) as i32;
-            let new_pos = current + direction;
-            if new_pos >= 0 && (new_pos as usize) < count {
-                mode.selected_suggestion = Some(new_pos as usize);
-            }
-        }
-    }
-
-    pub fn update_folder_suggestions(&mut self) {
-        if let Some(mode) = self.folder_add_mode.as_mut() {
-            let input = mode.input.trim().to_string();
-            mode.suggestions.clear();
-            mode.selected_suggestion = None;
-
-            if input.is_empty() {
-                return;
-            }
-
-            let (search_base, pattern) = Self::parse_path_parts(&input);
-
-            let results =
-                crate::utils::list_files(&search_base, &pattern, &[], FD_OUTPUT_LINES_MAX);
-
-            for line in results {
-                let cleaned = if line.ends_with('/') {
-                    &line[..line.len() - 1]
-                } else {
-                    &line
-                };
-                let full_path = search_base.join(cleaned).to_string_lossy().to_string();
-                let suggestion_path = format!("{}/", full_path);
-                mode.suggestions.push(AddSuggestion {
-                    path: suggestion_path,
-                    is_folder: true,
-                });
-            }
-
-            if !mode.suggestions.is_empty() {
-                mode.selected_suggestion = Some(0);
-            }
-        }
-    }
-
-    pub fn confirm_add(&mut self) {
-        if let Some(mode) = self.add_mode.take() {
-            let path = mode.input.trim().to_string();
-            if path.is_empty() {
-                return;
-            }
-
-            let pathbuf = PathBuf::from(&path);
-            if pathbuf.exists() {
-                if pathbuf.is_dir() {
-                    self.config.add_folders(&[pathbuf]);
-                    self.message = format!("Added folder: {}", path);
-                    info!("Added folder: {}", path);
-                } else if matches!(
-                    pathbuf
-                        .extension()
-                        .map(|ext| ext.to_string_lossy().to_lowercase())
-                        .as_deref(),
-                    Some("wad" | "pk3")
-                ) {
-                    let file_config = crate::scan::import_from_files(&[pathbuf]);
-                    for (name, addon) in file_config.addons {
-                        self.config.addons.entry(name).or_insert(addon);
-                    }
-                    for name in file_config.addon_order {
-                        if !self.config.addon_order.contains(&name) {
-                            self.config.addon_order.push(name);
-                        }
-                    }
-                    for (folder, info) in file_config.folders {
-                        self.config.folders.entry(folder).or_insert(info);
-                    }
-                    self.message = format!("Added addon: {}", path);
-                    info!("Added addon: {}", path);
-                } else {
-                    self.message = "Only .pk3 and .wad files supported".to_string();
-                    return;
-                }
-            } else {
-                self.message = format!("Path not found: {}", path);
-                return;
-            }
-        }
-    }
-
-    pub fn cancel_add(&mut self) {
+        info!("{}", self.message);
+        self.config.check_addon_paths();
         self.add_mode = None;
+        self.folder_add_mode = None;
     }
 
     pub fn toggle_menu(&mut self) {
@@ -1193,19 +988,11 @@ impl App {
     }
 
     fn action_select_all(&mut self) {
-        for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
-            self.config.toggle_addon_by_name(&name);
-        }
+        self.config.set_all_enabled(true);
     }
 
     fn action_deselect_all(&mut self) {
-        for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
-            if let Some(info) = self.config.addons.get(&name) {
-                if info.enabled {
-                    self.config.toggle_addon_by_name(&name);
-                }
-            }
-        }
+        self.config.set_all_enabled(false);
     }
 
     fn action_delete(&mut self) {
@@ -1229,28 +1016,24 @@ impl App {
     }
 
     fn action_launch_doom(&mut self) {
-        if self.welcome {
-            self.message = "No addons loaded. Import some via CLI first:".to_string();
-        } else {
-            let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
-            let game = if self.game_exec == "gzdoom" {
-                "GZDoom"
-            } else {
-                "UZdoom"
-            };
-            self.message = format!("Launching {} with {} addons...", game, selected);
-            self.run_uzdoom();
-        }
+        self.run_uzdoom();
     }
 
     fn action_add_addon(&mut self) {
-        if !self.welcome {
-            self.enter_add_mode();
-        }
+        self.enter_add_mode();
+    }
+
+    /// No addons configured yet: the Addons tab shows getting-started text instead of the tree.
+    fn is_welcome(&self) -> bool {
+        self.config.addons.is_empty()
     }
 
     fn action_toggle_suggestions(&mut self) {
-        self.toggle_suggestions();
+        let _ = self.config.toggle_show_suggestions(&self.config_file);
+        self.message = format!(
+            "Path suggestions {}.",
+            if self.config.settings.show_suggestions { "on" } else { "off" }
+        );
     }
 
     fn action_rescan_missing(&mut self) {
@@ -1283,10 +1066,12 @@ impl App {
     }
 
     fn action_launch_config(&mut self) {
+        let settings = &self.config.settings;
+        self.launch_config_backup = Some((settings.pre_args.clone(), settings.post_args.clone()));
+        self.launch_config_pre_cursor = settings.pre_args.chars().count();
+        self.launch_config_post_cursor = settings.post_args.chars().count();
         self.launch_config_mode = true;
         self.launch_config_focus = 0;
-        self.launch_config_pre_cursor = 0;
-        self.launch_config_post_cursor = 0;
         self.launch_config_btn_select = 0;
     }
 
@@ -1478,13 +1263,14 @@ impl App {
         items
     }
 
-    pub fn handle_key(&mut self, key: KeyCode, _modifiers: crossterm::event::KeyModifiers) {
-        if self.folder_add_mode.is_some() {
-            self.handle_folder_add_key(key);
+    pub fn handle_key(&mut self, key: KeyCode, modifiers: KeyModifiers) {
+        let event = KeyEvent::new(key, modifiers);
+        if key == KeyCode::Char('c') && modifiers.contains(KeyModifiers::CONTROL) {
+            self.action_quit();
             return;
         }
-        if self.add_mode.is_some() {
-            self.handle_add_key(key);
+        if self.add_mode.is_some() || self.folder_add_mode.is_some() {
+            self.handle_path_input_key(event);
             return;
         }
         if self.folder_menu_mode {
@@ -1500,7 +1286,7 @@ impl App {
             return;
         }
         if self.launch_config_mode {
-            self.handle_launch_config_key(key);
+            self.handle_launch_config_key(event);
             return;
         }
         if self.help_mode {
@@ -1549,151 +1335,6 @@ impl App {
                 } else {
                     self.handle_addons_tab_key(key, &items);
                 }
-            }
-        }
-    }
-
-    fn handle_folder_add_key(&mut self, key: KeyCode) {
-        if let Some(mode) = &mut self.folder_add_mode {
-            match key {
-                KeyCode::Char('q') | KeyCode::Esc => {
-                    self.folder_add_mode = None;
-                }
-                KeyCode::Tab => {
-                    self.toggle_folder_suggestions();
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    if mode.show_suggestions {
-                        self.select_folder_suggestion(-1);
-                    }
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    if mode.show_suggestions {
-                        self.select_folder_suggestion(1);
-                    }
-                }
-                KeyCode::Enter => {
-                    if let Some(mode) = self.folder_add_mode.take() {
-                        if mode.show_suggestions {
-                            if let Some(selected) = mode.selected_suggestion {
-                                let count = mode.suggestions.len();
-                                if selected < count {
-                                    let suggested_path = mode.suggestions[selected].path.clone();
-                                    self.folder_add_mode = Some(FolderAddMode {
-                                        input: suggested_path,
-                                        cursor: mode.cursor,
-                                        suggestions: mode.suggestions,
-                                        selected_suggestion: mode.selected_suggestion,
-                                        show_suggestions: mode.show_suggestions,
-                                    });
-                                    self.update_folder_suggestions();
-                                    return;
-                                }
-                            }
-                        }
-                        let path = mode.input.trim().to_string();
-                        if !path.is_empty() {
-                            let pathbuf = PathBuf::from(&path);
-                            if pathbuf.is_dir() {
-                                self.config.add_folders(&[pathbuf]);
-                                self.message = format!("Added folder: {}", path);
-                            } else {
-                                self.message = "Path is not a directory.".to_string();
-                                self.folder_add_mode = Some(FolderAddMode {
-                                    input: path,
-                                    cursor: mode.cursor,
-                                    suggestions: mode.suggestions,
-                                    selected_suggestion: mode.selected_suggestion,
-                                    show_suggestions: mode.show_suggestions,
-                                });
-                            }
-                        }
-                    }
-                }
-                KeyCode::Backspace => {
-                    mode.input.pop();
-                    if self.config.settings.show_suggestions {
-                        if !mode.input.is_empty() {
-                            mode.show_suggestions = true;
-                            mode.selected_suggestion = Some(0);
-                        }
-                        if mode.show_suggestions {
-                            self.update_folder_suggestions();
-                        }
-                    }
-                }
-                KeyCode::Char(c) => {
-                    mode.input.push(c);
-                    if self.config.settings.show_suggestions {
-                        mode.show_suggestions = true;
-                        mode.selected_suggestion = Some(0);
-                    }
-                    if mode.show_suggestions {
-                        self.update_folder_suggestions();
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn handle_add_key(&mut self, key: KeyCode) {
-        if self.add_mode.is_none() {
-            return;
-        }
-        match key {
-            KeyCode::Char('q') | KeyCode::Esc => {
-                self.cancel_add();
-            }
-            KeyCode::Tab => {
-                self.toggle_suggestions();
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                if self
-                    .add_mode
-                    .as_ref()
-                    .map(|m| m.show_suggestions)
-                    .unwrap_or(false)
-                {
-                    self.select_suggestion(-1);
-                }
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                if self
-                    .add_mode
-                    .as_ref()
-                    .map(|m| m.show_suggestions)
-                    .unwrap_or(false)
-                {
-                    self.select_suggestion(1);
-                }
-            }
-            KeyCode::Enter => {
-                if self
-                    .add_mode
-                    .as_ref()
-                    .map(|m| m.show_suggestions)
-                    .unwrap_or(false)
-                {
-                    let selected = self
-                        .add_mode
-                        .as_ref()
-                        .and_then(|m| m.selected_suggestion)
-                        .unwrap_or(0);
-                    let count = self
-                        .add_mode
-                        .as_ref()
-                        .map(|m| m.suggestions.len())
-                        .unwrap_or(0);
-                    if selected < count {
-                        self.fill_suggestion();
-                    }
-                } else {
-                    self.confirm_add();
-                }
-            }
-            _ => {
-                self.type_in_add_mode(key);
             }
         }
     }
@@ -1770,126 +1411,46 @@ impl App {
         }
     }
 
-    fn handle_launch_config_key(&mut self, key: KeyCode) {
-        match key {
-            KeyCode::Esc | KeyCode::Char('q') => {
-                self.launch_config_mode = false;
-            }
-            KeyCode::Tab => {
+    fn handle_launch_config_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => self.close_launch_config(false),
+            KeyCode::Tab | KeyCode::Down => {
                 self.launch_config_focus = (self.launch_config_focus + 1) % 3;
             }
-            KeyCode::BackTab => {
-                if self.launch_config_focus == 0 {
-                    self.launch_config_focus = 2;
-                } else {
-                    self.launch_config_focus -= 1;
-                }
-            }
-            KeyCode::Left | KeyCode::Right => {
-                if self.launch_config_focus == 0 {
-                    let len = self.config.settings.pre_args.chars().count();
-                    if key == KeyCode::Left && self.launch_config_pre_cursor > 0 {
-                        self.launch_config_pre_cursor -= 1;
-                    } else if key == KeyCode::Right && self.launch_config_pre_cursor < len {
-                        self.launch_config_pre_cursor += 1;
-                    }
-                } else if self.launch_config_focus == 1 {
-                    let len = self.config.settings.post_args.chars().count();
-                    if key == KeyCode::Left && self.launch_config_post_cursor > 0 {
-                        self.launch_config_post_cursor -= 1;
-                    } else if key == KeyCode::Right && self.launch_config_post_cursor < len {
-                        self.launch_config_post_cursor += 1;
-                    }
-                } else if self.launch_config_focus == 2 {
-                    if key == KeyCode::Left {
-                        self.launch_config_btn_select = 0;
-                    } else {
-                        self.launch_config_btn_select = 1;
-                    }
-                }
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                if self.launch_config_focus > 0 {
-                    self.launch_config_focus -= 1;
-                } else {
-                    self.launch_config_focus = 2;
-                }
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                if self.launch_config_focus < 2 {
-                    self.launch_config_focus += 1;
-                } else {
-                    self.launch_config_focus = 0;
-                }
+            KeyCode::BackTab | KeyCode::Up => {
+                self.launch_config_focus = (self.launch_config_focus + 2) % 3;
             }
             KeyCode::Enter => {
-                if self.launch_config_focus == 2 {
-                    if self.launch_config_btn_select == 0 {
-                        let _ = self.config.save(&self.config_file);
-                        self.message = "Launch configuration saved.".to_string();
-                    }
-                    self.launch_config_mode = false;
-                }
+                let save = self.launch_config_focus != 2 || self.launch_config_btn_select == 0;
+                self.close_launch_config(save);
             }
-            KeyCode::Char(c) => {
-                if self.launch_config_focus == 0 {
-                    let cursor = self.launch_config_pre_cursor;
-                    let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
-                    if cursor <= chars.len() {
-                        chars.insert(cursor, c);
-                        self.config.settings.pre_args = chars.into_iter().collect();
-                        self.launch_config_pre_cursor = cursor + 1;
-                    }
-                } else if self.launch_config_focus == 1 {
-                    let cursor = self.launch_config_post_cursor;
-                    let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
-                    if cursor <= chars.len() {
-                        chars.insert(cursor, c);
-                        self.config.settings.post_args = chars.into_iter().collect();
-                        self.launch_config_post_cursor = cursor + 1;
-                    }
-                }
+            KeyCode::Left | KeyCode::Right if self.launch_config_focus == 2 => {
+                self.launch_config_btn_select = usize::from(key.code == KeyCode::Right);
             }
-            KeyCode::Backspace => {
-                if self.launch_config_focus == 0 && self.launch_config_pre_cursor > 0 {
-                    let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
-                    let idx = self.launch_config_pre_cursor - 1;
-                    if idx < chars.len() {
-                        chars.remove(idx);
-                        self.config.settings.pre_args = chars.into_iter().collect();
-                        self.launch_config_pre_cursor = idx;
-                    }
-                } else if self.launch_config_focus == 1 && self.launch_config_post_cursor > 0 {
-                    let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
-                    let idx = self.launch_config_post_cursor - 1;
-                    if idx < chars.len() {
-                        chars.remove(idx);
-                        self.config.settings.post_args = chars.into_iter().collect();
-                        self.launch_config_post_cursor = idx;
-                    }
-                }
+            _ => {
+                let settings = &mut self.config.settings;
+                let _ = match self.launch_config_focus {
+                    0 => crate::input::edit_text(&mut settings.pre_args, &mut self.launch_config_pre_cursor, key),
+                    1 => crate::input::edit_text(&mut settings.post_args, &mut self.launch_config_post_cursor, key),
+                    _ => Edit::Ignored,
+                };
             }
-            KeyCode::Delete => {
-                if self.launch_config_focus == 0 {
-                    let chars_len = self.config.settings.pre_args.chars().count();
-                    if self.launch_config_pre_cursor < chars_len {
-                        let mut chars: Vec<char> = self.config.settings.pre_args.chars().collect();
-                        let idx = self.launch_config_pre_cursor;
-                        chars.remove(idx);
-                        self.config.settings.pre_args = chars.into_iter().collect();
-                    }
-                } else if self.launch_config_focus == 1 {
-                    let chars_len = self.config.settings.post_args.chars().count();
-                    if self.launch_config_post_cursor < chars_len {
-                        let mut chars: Vec<char> = self.config.settings.post_args.chars().collect();
-                        let idx = self.launch_config_post_cursor;
-                        chars.remove(idx);
-                        self.config.settings.post_args = chars.into_iter().collect();
-                    }
-                }
-            }
-            _ => {}
         }
+    }
+
+    /// Close Edit Args, either saving the edited args or restoring the ones it was opened with.
+    fn close_launch_config(&mut self, save: bool) {
+        if save {
+            self.message = match self.config.save(&self.config_file) {
+                Ok(()) => "Launch configuration saved.".to_string(),
+                Err(e) => format!("Could not save config: {}", e),
+            };
+        } else if let Some((pre, post)) = self.launch_config_backup.take() {
+            self.config.settings.pre_args = pre;
+            self.config.settings.post_args = post;
+        }
+        self.launch_config_backup = None;
+        self.launch_config_mode = false;
     }
 
     fn handle_help_key(&mut self, key: KeyCode) {
@@ -2005,15 +1566,7 @@ impl App {
             KeyCode::Char('d') => {
                 self.config.deselect_all_folders();
             }
-            KeyCode::Char('p') | KeyCode::Char('P') => {
-                self.folder_add_mode = Some(FolderAddMode {
-                    input: String::new(),
-                    cursor: 0,
-                    suggestions: Vec::new(),
-                    selected_suggestion: None,
-                    show_suggestions: self.config.settings.show_suggestions,
-                });
-            }
+            KeyCode::Char('p') | KeyCode::Char('P') => self.enter_folder_add_mode(),
             KeyCode::Delete => {
                 if !folder_keys.is_empty() && self.selected_item < folder_keys.len() {
                     let path = folder_keys[self.selected_item].clone();
@@ -2084,25 +1637,8 @@ impl App {
                 self.running = false;
                 self.message = "Exiting...".to_string();
             }
-            KeyCode::Char('r') => {
-                if self.welcome {
-                    self.message = "No addons loaded. Import some via CLI first:".to_string();
-                } else {
-                    let selected = self.config.addons.iter().filter(|(_, a)| a.enabled).count();
-                    let game = if self.game_exec == "gzdoom" {
-                        "GZDoom"
-                    } else {
-                        "UZdoom"
-                    };
-                    self.message = format!("Launching {} with {} addons...", game, selected);
-                    self.run_uzdoom();
-                }
-            }
-            KeyCode::Char('p') | KeyCode::Char('P') => {
-                if !self.welcome {
-                    self.enter_add_mode();
-                }
-            }
+            KeyCode::Char('r') => self.action_launch_doom(),
+            KeyCode::Char('p') | KeyCode::Char('P') => self.action_add_addon(),
             KeyCode::Char('m') => {
                 self.toggle_menu();
             }
@@ -2110,13 +1646,7 @@ impl App {
                 self.help_mode = !self.help_mode;
             }
             KeyCode::Char('t') | KeyCode::Char('T') => self.action_stop_game(),
-            KeyCode::Char('e') => {
-                self.launch_config_mode = true;
-                self.launch_config_focus = 0;
-                self.launch_config_pre_cursor = 0;
-                self.launch_config_post_cursor = 0;
-                self.launch_config_btn_select = 0;
-            }
+            KeyCode::Char('e') => self.action_launch_config(),
             _ => {}
         }
     }
@@ -2262,20 +1792,8 @@ impl App {
                     self.list_state.select(Some(0));
                 }
             }
-            KeyCode::Char('a') => {
-                for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
-                    self.config.toggle_addon_by_name(&name);
-                }
-            }
-            KeyCode::Char('d') => {
-                for name in self.config.addons.keys().cloned().collect::<Vec<_>>() {
-                    if let Some(info) = self.config.addons.get(&name) {
-                        if info.enabled {
-                            self.config.toggle_addon_by_name(&name);
-                        }
-                    }
-                }
-            }
+            KeyCode::Char('a') => self.action_select_all(),
+            KeyCode::Char('d') => self.action_deselect_all(),
             KeyCode::Char('w') | KeyCode::Char('W') => {
                 let item = &items[self.selected_item];
                 let items_before = &items[..self.selected_item];
@@ -2573,7 +2091,7 @@ impl App {
 
             if self.current_tab == Tab::Addons && should_render_addons {
                 let list_items = {
-                    let welcome = self.welcome;
+                    let welcome = self.is_welcome();
                     let selected_item = self.selected_item;
                     let missing_addons = self.config.missing_addons.clone();
                     let missing_scan_paths = self.config.missing_scan_paths.clone();
@@ -2619,7 +2137,7 @@ impl App {
     fn calculate_layout(&self, f: &Frame, is_add_mode: bool) -> Vec<ratatui::layout::Rect> {
         let msg_height = if self.message.is_empty() { 0 } else { MESSAGE_HEIGHT };
         let tab_bar_height = TAB_BAR_HEIGHT;
-        let footer_height = if self.welcome || is_add_mode { 0 } else { FOOTER_HEIGHT };
+        let footer_height = if is_add_mode { 0 } else { FOOTER_HEIGHT };
 
         if is_add_mode {
             Layout::vertical([
@@ -2806,17 +2324,17 @@ impl App {
         if welcome && items.is_empty() {
             return vec![
                 ListItem::new(Span::styled(
-                    " No addons loaded yet. Import some with:",
+                    " No addons yet. Press [P] and type a folder (scanned recursively) or a .wad/.pk3 file.",
                     Style::reset().fg(COLOR_WELCOME_TEXT),
-                )),
-                ListItem::new(Span::styled(
-                    " uzdoom-loader /path/to/addon1.pk3 /path/to/addon2.pk3",
-                    Style::reset().fg(COLOR_WELCOME_ERROR),
                 )),
                 ListItem::new(Span::styled("", Style::reset())),
                 ListItem::new(Span::styled(
-                    " Then re-run the app to see the tree.",
+                    " Or import from the command line:",
                     Style::reset().fg(COLOR_WELCOME_TEXT),
+                )),
+                ListItem::new(Span::styled(
+                    " uzdoom-loader --folder ~/doom/mods  /path/to/addon.pk3",
+                    Style::reset().fg(COLOR_WELCOME_ERROR),
                 )),
             ];
         }
@@ -3393,87 +2911,43 @@ impl App {
 
     fn render_add_mode(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
         let add_chunk = chunks[2];
+        let Some(mode) = self.folder_add_mode.as_ref().or(self.add_mode.as_ref()) else {
+            return;
+        };
 
-        if let Some(folder_add) = self.folder_add_mode.as_ref() {
-            let input = &folder_add.input;
-            let cursor_byte = folder_add.cursor;
-            let cursor_char_idx = input
-                .char_indices()
-                .take_while(|(i, _)| *i < cursor_byte)
-                .count();
-            let input_chars: Vec<char> = input.chars().collect();
-            let cursor_char_idx = cursor_char_idx.min(input_chars.len());
-            let mut spans = vec![Span::raw("> ")];
-            spans.extend(Self::cursor_spans(input, cursor_char_idx, true));
-            spans.push(Span::raw(" "));
-            let input_block = Block::default()
-                .borders(Borders::ALL)
-                .title(Self::styled_title(
-                    " Add Folder - [Enter]Confirm [Esc]Cancel ",
-                ));
-            let input_para = Paragraph::new(Line::from(spans)).block(input_block);
-            f.render_widget(input_para, add_chunk);
+        // Scroll horizontally so the cursor stays visible: "> " prefix + borders + cursor cell.
+        let width = add_chunk.width.saturating_sub(5) as usize;
+        let first = mode.cursor.saturating_sub(width);
+        let visible: String = mode.input.chars().skip(first).take(width + 1).collect();
+        let mut spans = vec![Span::raw(if first > 0 { "…" } else { "> " })];
+        spans.extend(Self::cursor_spans(&visible, mode.cursor - first, true));
+        let name = if mode.folders_only { " Add Folder" } else { " Add Addon/Folder" };
+        let mut title = Self::styled_title(&format!("{} - [Enter]Confirm [Esc]Cancel ", name));
+        if let Some(error) = &mode.error {
+            title.spans.push(Span::styled(
+                format!(" {} ", error),
+                Style::reset().fg(COLOR_ERROR_BORDER).add_modifier(MODIFIER_BOLD),
+            ));
+        }
+        let input_para = Paragraph::new(Line::from(spans))
+            .block(Block::default().borders(Borders::ALL).title(title));
+        f.render_widget(input_para, add_chunk);
 
-            if folder_add.show_suggestions && !folder_add.suggestions.is_empty() {
-                Self::render_suggestions(
-                    f,
-                    add_chunk,
-                    &folder_add.suggestions,
-                    folder_add.selected_suggestion,
-                    " Suggestions (↑↓ Navigate, Tab Toggle, Enter Select, Esc Cancel) ",
-                    &mut self.sug_list_state,
-                );
-            }
-        } else {
-            let input = self.add_mode_input();
-            let selected_idx = self.add_mode_selected();
-            let show_suggestions = self
-                .add_mode
-                .as_ref()
-                .map(|m| m.show_suggestions)
-                .unwrap_or(false);
-            let suggestions = self
-                .add_mode
-                .as_ref()
-                .map(|m| m.suggestions.as_slice())
-                .unwrap_or(&[]);
-
-            let cursor_byte = self
-                .add_mode
-                .as_ref()
-                .map(|m| m.cursor)
-                .unwrap_or(input.len());
-            let cursor_char_idx = input
-                .char_indices()
-                .take_while(|(i, _)| *i < cursor_byte)
-                .count();
-            let input_chars: Vec<char> = input.chars().collect();
-            let cursor_char_idx = cursor_char_idx.min(input_chars.len());
-            let mut spans = vec![Span::raw("> ")];
-            spans.extend(Self::cursor_spans(input, cursor_char_idx, true));
-            spans.push(Span::raw(" "));
-            let input_block = Block::default()
-                .borders(Borders::ALL)
-                .title(" Add Addon/Folder ");
-            let input_para = Paragraph::new(Line::from(spans)).block(input_block);
-            f.render_widget(input_para, add_chunk);
-
-            if show_suggestions && !suggestions.is_empty() {
-                Self::render_suggestions(
-                    f,
-                    add_chunk,
-                    suggestions,
-                    selected_idx,
-                    " Suggestions (↑↓ Navigate, Enter Select, Tab Close, Esc Cancel) ",
-                    &mut self.sug_list_state,
-                );
-            }
+        if mode.show_suggestions && !mode.suggestions.is_empty() {
+            Self::render_suggestions(
+                f,
+                add_chunk,
+                &mode.suggestions,
+                mode.selected_suggestion,
+                " Suggestions (↑↓ Pick, Enter Use, Tab Hide, Esc Cancel) ",
+                &mut self.sug_list_state,
+            );
         }
     }
 
     fn render_footer(&self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
-        let footer_line = if self.welcome {
-            Line::raw(crate::types::FOOTER_WELCOME)
+        let footer_line = if self.is_welcome() && self.current_tab == Tab::Addons {
+            Self::styled_title(crate::types::FOOTER_WELCOME)
         } else if self.current_tab == Tab::ScanPaths {
             Self::styled_title(&crate::types::footer_scan_paths(
                 self.config.folders.len(),
@@ -3566,7 +3040,7 @@ impl App {
                     Style::reset().fg(COLOR_WELCOME_TEXT),
                 )),
                 ListItem::new(Span::styled(
-                    " Press [A] to add a folder to scan.",
+                    " Press [P] to add a folder to scan.",
                     Style::reset().fg(COLOR_WELCOME_TEXT),
                 )),
             ]
@@ -3828,7 +3302,7 @@ fn event_loop(
         }
 
         match event::read()? {
-            Event::Key(key) => {
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
                 tracing::debug!("Key event: {:?} modifiers: {:?}", key.code, key.modifiers);
                 if key.code == KeyCode::Enter && !app.message.is_empty() && !app.is_popup_active() {
                     app.message.clear();
@@ -3848,74 +3322,6 @@ fn event_loop(
                         app.missing_report_mode = false;
                     }
                     continue;
-                }
-
-                if app.add_mode.is_some() || app.folder_add_mode.is_some() {
-                    match (key.code, key.modifiers) {
-                        (KeyCode::Left, crossterm::event::KeyModifiers::CONTROL) => {
-                            if app.add_mode.is_some() {
-                                app.move_cursor_in_add_mode(-10);
-                            } else {
-                                app.move_cursor_in_folder_add_mode(-10);
-                            }
-                            continue;
-                        }
-                        (KeyCode::Right, crossterm::event::KeyModifiers::CONTROL) => {
-                            if app.add_mode.is_some() {
-                                app.move_cursor_in_add_mode(10);
-                            } else {
-                                app.move_cursor_in_folder_add_mode(10);
-                            }
-                            continue;
-                        }
-                        (KeyCode::Left, _) => {
-                            if app.add_mode.is_some() {
-                                app.move_cursor_in_add_mode(-1);
-                            } else {
-                                app.move_cursor_in_folder_add_mode(-1);
-                            }
-                            continue;
-                        }
-                        (KeyCode::Right, _) => {
-                            if app.add_mode.is_some() {
-                                app.move_cursor_in_add_mode(1);
-                            } else {
-                                app.move_cursor_in_folder_add_mode(1);
-                            }
-                            continue;
-                        }
-                        _ => {}
-                    }
-                }
-
-                if app.launch_config_mode {
-                    match (key.code, key.modifiers) {
-                        (KeyCode::Left, crossterm::event::KeyModifiers::CONTROL) => {
-                            if app.launch_config_focus == 0 {
-                                app.launch_config_pre_cursor =
-                                    app.launch_config_pre_cursor.saturating_sub(10);
-                            } else if app.launch_config_focus == 1 {
-                                app.launch_config_post_cursor =
-                                    app.launch_config_post_cursor.saturating_sub(10);
-                            }
-                            continue;
-                        }
-                        (KeyCode::Right, crossterm::event::KeyModifiers::CONTROL) => {
-                            if app.launch_config_focus == 0 {
-                                let max = app.config.settings.pre_args.chars().count();
-                                let new_cursor =
-                                    (app.launch_config_pre_cursor as isize + 10).max(0) as usize;
-                                app.launch_config_pre_cursor = new_cursor.min(max);
-                            } else if app.launch_config_focus == 1 {
-                                let max = app.config.settings.post_args.chars().count();
-                                let new_cursor =
-                                    (app.launch_config_post_cursor as isize + 10).max(0) as usize;
-                                app.launch_config_post_cursor = new_cursor.min(max);
-                            }
-                            continue;
-                        }
-                        _ => {}
-                    }
                 }
 
                 app.handle_key(key.code, key.modifiers);

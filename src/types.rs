@@ -169,4 +169,4 @@ pub fn footer_console(running: bool, autoscroll: bool) -> String {
 }
 
 /// Footer legend for welcome/empty state
-pub const FOOTER_WELCOME: &str = " No addons loaded - use CLI to import addons, then re-run ";
+pub const FOOTER_WELCOME: &str = " No addons yet  |  [P]Add Path/Addon | [R]un | [m]Menu | [Tab]Switch | [H]elp | [Q]uit ";

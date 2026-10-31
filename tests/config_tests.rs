@@ -495,3 +495,38 @@ fn test_load_invalid_json_backs_up_file() {
     assert_eq!(backups.len(), 1);
     assert_eq!(std::fs::read_to_string(backups[0].path()).unwrap(), "{ not json");
 }
+
+#[test]
+fn test_set_all_enabled_selects_and_deselects_everything() {
+    let mut config = Config::default();
+    for (name, enabled) in [("a.pk3", true), ("b.pk3", false), ("c.wad", false)] {
+        config.addons.insert(name.to_string(), AddonInfo { path: format!("/x/{}", name), enabled });
+        config.addon_order.push(name.to_string());
+    }
+    config.set_all_enabled(true);
+    assert_eq!(config.selected_count(), 3);
+    config.set_all_enabled(true);
+    assert_eq!(config.selected_count(), 3, "select all must not toggle");
+    config.set_all_enabled(false);
+    assert_eq!(config.selected_count(), 0);
+}
+
+#[test]
+fn test_merge_keeps_existing_entries() {
+    let mut config = Config::default();
+    config.addons.insert("a.pk3".to_string(), AddonInfo { path: "/old/a.pk3".to_string(), enabled: false });
+    config.addon_order.push("a.pk3".to_string());
+
+    let mut other = Config::default();
+    for name in ["a.pk3", "b.pk3"] {
+        other.addons.insert(name.to_string(), AddonInfo { path: format!("/new/{}", name), enabled: true });
+        other.addon_order.push(name.to_string());
+    }
+    other.folders.insert("/new".to_string(), FolderInfo { expanded: true, selected: false });
+
+    config.merge(other);
+    assert_eq!(config.addon_order, vec!["a.pk3".to_string(), "b.pk3".to_string()]);
+    assert_eq!(config.addons["a.pk3"].path, "/old/a.pk3");
+    assert!(config.addons["b.pk3"].enabled);
+    assert!(config.folders.contains_key("/new"));
+}

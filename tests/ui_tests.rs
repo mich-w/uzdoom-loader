@@ -377,3 +377,72 @@ fn test_config_check_addon_paths_empty() {
     assert!(config.missing_addons.is_empty());
     assert!(config.missing_scan_paths.is_empty());
 }
+
+fn press(app: &mut App, code: crossterm::event::KeyCode) {
+    app.handle_key(code, crossterm::event::KeyModifiers::NONE);
+}
+
+fn type_text(app: &mut App, text: &str) {
+    for c in text.chars() {
+        press(app, crossterm::event::KeyCode::Char(c));
+    }
+}
+
+#[test]
+fn test_add_folder_from_empty_state_with_shortcut_letters_in_path() {
+    use crossterm::event::KeyCode;
+    let root = std::env::temp_dir().join(format!("uzdoom-ui-add-{}", std::process::id()));
+    let dir = root.join("quake-jk");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("one.pk3"), b"").unwrap();
+    std::fs::write(dir.join("two.wad"), b"").unwrap();
+    std::fs::write(dir.join("notes.txt"), b"").unwrap();
+
+    let mut app = App::new(Config::default(), root.join("cfg.json"), "uzdoom", true);
+    press(&mut app, KeyCode::Char('p'));
+    assert!(app.is_add_mode(), "p opens add mode even with no addons");
+    type_text(&mut app, &dir.to_string_lossy());
+    press(&mut app, KeyCode::Enter);
+
+    assert!(!app.is_add_mode(), "Enter confirms the typed folder");
+    let files: Vec<String> = app
+        .get_tree_items()
+        .into_iter()
+        .filter_map(|i| match i {
+            TreeItem::File { name, .. } => Some(name),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(files.len(), 2, "{:?}", files);
+    assert!(files.contains(&"one.pk3".to_string()));
+}
+
+#[test]
+fn test_add_mode_invalid_path_stays_open() {
+    use crossterm::event::KeyCode;
+    let mut app = App::new(Config::default(), std::env::temp_dir().join("uzdoom-ui-unused.json"), "uzdoom", true);
+    press(&mut app, KeyCode::Char('p'));
+    type_text(&mut app, "/definitely/not/here.pk3");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.is_add_mode());
+    press(&mut app, KeyCode::Esc);
+    assert!(!app.is_add_mode());
+}
+
+#[test]
+fn test_select_all_key_does_not_toggle() {
+    use crossterm::event::KeyCode;
+    let mut config = sample_config();
+    for addon in config.addons.values_mut() {
+        addon.enabled = false;
+    }
+    config.addons.values_mut().next().unwrap().enabled = true;
+    let mut app = App::new(config, std::env::temp_dir().join("uzdoom-ui-unused.json"), "uzdoom", true);
+    press(&mut app, KeyCode::Char('a'));
+    let all_selected = app
+        .get_tree_items()
+        .iter()
+        .all(|i| matches!(i, TreeItem::Folder { .. } | TreeItem::File { selected: true, .. }));
+    assert!(all_selected);
+}

@@ -1,5 +1,6 @@
 pub mod cli;
 pub mod config;
+pub mod input;
 pub mod log;
 pub mod run;
 pub mod scan;

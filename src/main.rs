@@ -1,5 +1,6 @@
 mod cli;
 mod config;
+mod input;
 mod log;
 mod run;
 mod scan;
@@ -84,18 +85,7 @@ fn main() -> std::io::Result<()> {
             config.add_folders(&args.folder);
         }
         if !args.files.is_empty() {
-            let file_config = import_from_files(&args.files);
-            for (name, addon) in file_config.addons {
-                config.addons.entry(name).or_insert(addon);
-            }
-            for name in file_config.addon_order {
-                if !config.addon_order.contains(&name) {
-                    config.addon_order.push(name);
-                }
-            }
-            for (folder, info) in file_config.folders {
-                config.folders.entry(folder).or_insert(info);
-            }
+            config.merge(import_from_files(&args.files));
         }
         config.save(&config_file)?;
         config

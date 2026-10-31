@@ -206,6 +206,27 @@ impl Config {
         self.missing_addons.retain(|name| !result.found.iter().any(|(n, _)| n == name));
     }
 
+    pub fn set_all_enabled(&mut self, enabled: bool) {
+        for addon in self.addons.values_mut() {
+            addon.enabled = enabled;
+        }
+    }
+
+    /// Add addons, order entries and folders from `other` that this config doesn't have yet.
+    pub fn merge(&mut self, other: Config) {
+        for (name, addon) in other.addons {
+            self.addons.entry(name).or_insert(addon);
+        }
+        for name in other.addon_order {
+            if !self.addon_order.contains(&name) {
+                self.addon_order.push(name);
+            }
+        }
+        for (folder, info) in other.folders {
+            self.folders.entry(folder).or_insert(info);
+        }
+    }
+
     pub fn toggle_addon_by_name(&mut self, name: &str) {
         if let Some(info) = self.addons.get_mut(name) {
             info.enabled = !info.enabled;
