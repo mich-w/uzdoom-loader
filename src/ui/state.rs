@@ -20,7 +20,6 @@ impl App {
             game: None,
             game_exec: game_exec.to_string(),
             fake_launch,
-            launch_config_mode: false,
             last_mouse_click: None,
             last_mouse_pos: None,
             last_click_item: None,
@@ -48,11 +47,7 @@ impl App {
             missing_report_scrollbar_state: ScrollbarState::default(),
             missing_report_scroll_offset: 0,
             missing_report_text: String::new(),
-            launch_config_focus: 0,
-            launch_config_pre_cursor: 0,
-            launch_config_post_cursor: 0,
-            launch_config_backup: None,
-            launch_config_btn_select: 0,
+            launch_options: None,
             launch_error_output: String::new(),
             launch_error_mode: false,
             list_scrollbar_state: ScrollbarState::default(),
@@ -261,7 +256,7 @@ impl App {
     }
 
     pub fn is_popup_active(&self) -> bool {
-        self.launch_config_mode
+        self.launch_options.is_some()
             || self.menu_mode
             || self.help_mode
             || self.folder_menu_mode
@@ -461,19 +456,19 @@ impl App {
         items
     }
 
-    /// Close Edit Args, either saving the edited args or restoring the ones it was opened with.
+    /// Close Launch Options, either saving the edited settings or restoring the ones it was opened with.
     pub(super) fn close_launch_config(&mut self, save: bool) {
+        let Some(edit) = self.launch_options.take() else {
+            return;
+        };
         if save {
             self.message = match self.config.save(&self.config_file) {
-                Ok(()) => "Launch configuration saved.".to_string(),
+                Ok(()) => "Launch options saved.".to_string(),
                 Err(e) => format!("Could not save config: {}", e),
             };
-        } else if let Some((pre, post)) = self.launch_config_backup.take() {
-            self.config.settings.pre_args = pre;
-            self.config.settings.post_args = post;
+        } else {
+            self.config.settings = edit.backup;
         }
-        self.launch_config_backup = None;
-        self.launch_config_mode = false;
     }
 
     /// Remove the checked scan paths, or the one under the cursor when none is checked.

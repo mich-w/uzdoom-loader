@@ -35,13 +35,22 @@ pub struct Config {
     pub load_warning: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub show_suggestions: bool,
     #[serde(default)]
     pub pre_args: String,
     #[serde(default)]
     pub post_args: String,
+    /// IWAD passed with `-iwad`; empty lets the engine choose.
+    #[serde(default)]
+    pub iwad: String,
+    /// `-skill` 1..=5; `None` uses the engine default.
+    #[serde(default)]
+    pub skill: Option<u8>,
+    /// Arguments for `-warp` (e.g. `1 3` or `7`); empty starts normally.
+    #[serde(default)]
+    pub warp: String,
 }
 
 impl Default for Settings {
@@ -50,6 +59,9 @@ impl Default for Settings {
             show_suggestions: true,
             pre_args: String::new(),
             post_args: String::new(),
+            iwad: String::new(),
+            skill: None,
+            warp: String::new(),
         }
     }
 }
@@ -415,7 +427,8 @@ impl Config {
         }
     }
 
-    /// Absolute paths of all WAD/PK3 files under `folder`, skipping hidden and trash directories.
+    /// Absolute paths of all WAD/PK3 files under `folder` (IWADs excluded: they are picked in Launch
+    /// Options), skipping hidden and trash directories.
     fn scan_folder_for_addons(folder: &std::path::Path) -> Vec<String> {
         walkdir::WalkDir::new(folder)
             .min_depth(1)
@@ -431,6 +444,7 @@ impl Config {
                 && ADDON_EXTENSIONS.contains(
                     &e.path().extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref().unwrap_or("")
                 )
+                && !crate::iwad::is_iwad(e.path())
             })
             .map(|entry| entry.path().to_string_lossy().to_string())
             .collect()

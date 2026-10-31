@@ -115,7 +115,7 @@ impl App {
         if self.launch_error_mode && !is_add_mode {
             self.render_error_popup(f);
         }
-        if self.launch_config_mode && !is_add_mode {
+        if self.launch_options.is_some() && !is_add_mode {
             self.render_launch_config_popup(f);
         }
         if is_add_mode {
@@ -167,6 +167,11 @@ impl App {
             "  {} folder(s)  |  {} addon(s)  |  ",
             folders, addons
         )));
+        let iwad = self.config.settings.iwad.trim();
+        if !iwad.is_empty() {
+            let title = crate::iwad::Iwad::from_path(Path::new(iwad)).title;
+            spans.push(Span::raw(format!("IWAD: {}  |  ", title)));
+        }
         if exec_available {
             spans.push(Span::styled(
                 format!("[{} detected]", self.game_exec).to_ascii_uppercase(),
@@ -710,102 +715,115 @@ impl App {
     }
 
     pub(super) fn render_launch_config_popup(&mut self, f: &mut Frame) {
-        let popup_height = 15;
-        let popup_width: u16 = 90;
-
-        let popup_x = f.area().width.saturating_sub(popup_width) / 2;
-        let popup_y = f.area().height.saturating_sub(popup_height) / 2;
-
-        let popup_rect = ratatui::layout::Rect {
-            x: popup_x,
-            y: popup_y,
-            width: popup_width.min(f.area().width.saturating_sub(popup_x)),
-            height: popup_height.min(f.area().height.saturating_sub(popup_y)),
+        type L = LaunchOptionsEdit;
+        let Some(edit) = self.launch_options.as_ref() else {
+            return;
         };
-
-        let clear = ClearRect::new(popup_rect);
-        f.render_widget(clear, popup_rect);
-
-        let popup_block = Block::default().borders(Borders::ALL).title(" Edit Args ");
-        let popup_inner = popup_block.inner(popup_rect);
-
+        let settings = &self.config.settings;
+        let popup_rect = Self::centered_rect(f.area(), 90, 21);
+        f.render_widget(ClearRect::new(popup_rect), popup_rect);
+        let popup_block = Block::default()
+            .borders(Borders::ALL)
+            .title(Self::styled_title(" Launch Options - [Tab]Next [←→]Change [Enter]Save [Esc]Cancel "));
+        let inner = popup_block.inner(popup_rect);
         f.render_widget(popup_block, popup_rect);
 
-        let field_height: u16 = 5;
-        let options_height: u16 = 1;
+        let rows = Layout::vertical([
+            Constraint::Length(3),
+            Constraint::Length(3),
+            Constraint::Length(3),
+            Constraint::Length(3),
+            Constraint::Length(3),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(0),
+        ])
+        .split(inner);
 
-        let total_height = 2 * field_height + options_height;
-        let start_y = popup_inner.y + popup_inner.height.saturating_sub(total_height) / 2;
-
-        let pre_args_box = Rect {
-            x: popup_inner.x,
-            y: start_y,
-            width: popup_inner.width,
-            height: field_height,
-        };
-
-        self.render_text_field(
-            f,
-            pre_args_box,
-            " Pre args (before game executable) ",
-            &self.config.settings.pre_args,
-            self.launch_config_pre_cursor,
-            self.launch_config_focus == 0,
-        );
-
-        let post_args_box = Rect {
-            x: popup_inner.x,
-            y: pre_args_box.y.saturating_add(field_height),
-            width: popup_inner.width,
-            height: field_height,
-        };
-
-        self.render_text_field(
-            f,
-            post_args_box,
-            " Post args (after addons) ",
-            &self.config.settings.post_args,
-            self.launch_config_post_cursor,
-            self.launch_config_focus == 1,
-        );
-
-        let options_y = post_args_box.y.saturating_add(field_height);
-        let options_area = Rect {
-            x: popup_inner.x,
-            y: options_y,
-            width: popup_inner.width,
-            height: options_height,
-        };
-
-        let btn_focused = self.launch_config_focus == 2;
-        let selected_option = if btn_focused {
-            self.launch_config_btn_select
+        let iwad_value = if settings.iwad.trim().is_empty() {
+            "(engine default: picks the first IWAD it finds)".to_string()
         } else {
-            1
+            let iwad = crate::iwad::Iwad::from_path(Path::new(settings.iwad.trim()));
+            format!("{} - {}", iwad.title, display_path(settings.iwad.trim()))
         };
-        let mut option_spans = Vec::new();
-        let options = ["  [OK] Save ", "  [Cancel] "];
+        Self::render_selector(
+            f,
+            rows[0],
+            &format!(" IWAD ({} found) ", edit.iwads.len()),
+            &iwad_value,
+            edit.focus == L::IWAD,
+        );
 
-        for (i, opt) in options.iter().enumerate() {
-            if btn_focused && i == selected_option {
-                option_spans.push(Span::styled(
-                    *opt,
-                    Style::reset().add_modifier(MODIFIER_REVERSED),
-                ));
+        let skill_value = match settings.skill {
+            Some(n) => format!("{} - {}", n, SKILL_NAMES.get(n as usize - 1).unwrap_or(&"")),
+            None => "(engine default)".to_string(),
+        };
+        Self::render_selector(f, rows[1], " Skill ", &skill_value, edit.focus == L::SKILL);
+
+        Self::render_text_field(
+            f,
+            rows[2],
+            " Warp (-warp: episode map, e.g. \"1 3\", or map number \"7\") ",
+            &settings.warp,
+            edit.warp_cursor,
+            edit.focus == L::WARP,
+        );
+        Self::render_text_field(
+            f,
+            rows[3],
+            " Pre args (env vars / wrapper before the game, e.g. prime-run) ",
+            &settings.pre_args,
+            edit.pre_cursor,
+            edit.focus == L::PRE,
+        );
+        Self::render_text_field(
+            f,
+            rows[4],
+            " Post args (after addons) ",
+            &settings.post_args,
+            edit.post_cursor,
+            edit.focus == L::POST,
+        );
+
+        let buttons_focused = edit.focus == L::BUTTONS;
+        let mut spans = Vec::new();
+        for (i, label) in ["  [OK] Save ", "  [Cancel] "].iter().enumerate() {
+            if buttons_focused && i == edit.button {
+                spans.push(Span::styled(*label, Style::reset().add_modifier(MODIFIER_REVERSED)));
             } else {
-                option_spans.push(Span::raw(*opt));
+                spans.push(Span::raw(*label));
             }
-            if i < options.len() - 1 {
-                option_spans.push(Span::raw("     "));
-            }
+            spans.push(Span::raw("     "));
         }
-
-        let option_line = Line::from(option_spans);
-        f.render_widget(Paragraph::new(option_line), options_area);
+        f.render_widget(Paragraph::new(Line::from(spans)), rows[6]);
     }
 
+    /// A centered popup of at most `width` x `height`, clipped to `area`.
+    pub(super) fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
+        let width = width.min(area.width);
+        let height = height.min(area.height);
+        Rect {
+            x: area.x + (area.width - width) / 2,
+            y: area.y + (area.height - height) / 2,
+            width,
+            height,
+        }
+    }
+
+    /// A one-line value changed with ←/→.
+    pub(super) fn render_selector(f: &mut Frame, area: Rect, title: &str, value: &str, focused: bool) {
+        let style = if focused {
+            Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED)
+        } else {
+            Style::reset()
+        };
+        let block = Block::default().borders(Borders::ALL).title(title.to_string()).style(style);
+        let text = if focused { format!("◀ {} ▶", value) } else { format!("  {}", value) };
+        f.render_widget(Paragraph::new(text).block(block), area);
+    }
+
+    /// Single-line text field; scrolls horizontally to keep the cursor visible.
     pub(super) fn render_text_field(
-        &self,
         f: &mut Frame,
         area: Rect,
         title: &str,
@@ -813,27 +831,27 @@ impl App {
         cursor: usize,
         is_focused: bool,
     ) {
-        let text_block = Block::default()
-            .borders(Borders::ALL)
-            .title(title)
-            .style(if is_focused {
-                Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED)
-            } else {
-                Style::reset()
-            });
-        let text_inner = text_block.inner(area);
+        let style = if is_focused {
+            Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED)
+        } else {
+            Style::reset()
+        };
+        let block = Block::default().borders(Borders::ALL).title(title.to_string()).style(style);
+        let width = block.inner(area).width as usize;
+        f.render_widget(
+            Paragraph::new(Line::from(Self::windowed_spans(text, cursor, width, is_focused))).block(block),
+            area,
+        );
+    }
 
-        f.render_widget(text_block, area);
-
-        let cursor_char = Self::cursor_spans(text, cursor, is_focused);
-        let para = Paragraph::new(Line::from(cursor_char))
-            .style(if is_focused {
-                Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED)
-            } else {
-                Style::reset()
-            })
-            .wrap(ratatui::widgets::Wrap { trim: true });
-        f.render_widget(para, text_inner);
+    /// The part of `text` that fits in `width` cells with the cursor visible ("…" marks hidden text).
+    pub(super) fn windowed_spans(text: &str, cursor: usize, width: usize, focused: bool) -> Vec<Span<'static>> {
+        let room = width.saturating_sub(2).max(1);
+        let first = cursor.saturating_sub(room);
+        let visible: String = text.chars().skip(first).take(room + 1).collect();
+        let mut spans = vec![Span::raw(if first > 0 { "…" } else { " " })];
+        spans.extend(Self::cursor_spans(&visible, cursor - first, focused));
+        spans
     }
 
     pub(super) fn cursor_spans(text: &str, cursor: usize, is_focused: bool) -> Vec<Span<'static>> {
@@ -908,11 +926,8 @@ impl App {
         };
 
         // Scroll horizontally so the cursor stays visible: "> " prefix + borders + cursor cell.
-        let width = add_chunk.width.saturating_sub(5) as usize;
-        let first = mode.cursor.saturating_sub(width);
-        let visible: String = mode.input.chars().skip(first).take(width + 1).collect();
-        let mut spans = vec![Span::raw(if first > 0 { "…" } else { "> " })];
-        spans.extend(Self::cursor_spans(&visible, mode.cursor - first, true));
+        let mut spans = vec![Span::raw(">")];
+        spans.extend(Self::windowed_spans(&mode.input, mode.cursor, add_chunk.width.saturating_sub(3) as usize, true));
         let name = if mode.folders_only { " Add Folder" } else { " Add Addon/Folder" };
         let mut title = Self::styled_title(&format!("{} - [Enter]Confirm [Esc]Cancel ", name));
         if let Some(error) = &mode.error {

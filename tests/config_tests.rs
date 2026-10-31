@@ -649,7 +649,7 @@ fn test_rescan_relocates_moved_addon_and_keeps_same_named_files() {
     );
     config.addon_order.push("moved.wad".to_string());
 
-    let summary = config.add_folders(&[root.clone()]);
+    let summary = config.add_folders(std::slice::from_ref(&root));
     assert_eq!(summary.added, 2, "same-named files in different folders are both added: {:?}", summary);
     assert_eq!(summary.relocated, 1);
     assert_eq!(config.addons["moved.wad"].path, root.join("two/moved.wad").to_string_lossy());

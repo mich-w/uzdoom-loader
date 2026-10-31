@@ -46,6 +46,7 @@ src/
   config.rs  Config / Settings / AddonInfo / FolderInfo, JSON load/save, scanning, ordering, missing-file logic
   scan.rs    import_from_files(): files from CLI or add mode → Config
   run.rs     config_path(), launch command building, real + fake game process spawning
+  iwad.rs    IWAD detection (header check, standard dirs, scan paths) and game titles
   input.rs   edit_text() single-line editing (char-index cursor), expand_path() (~ and relative paths)
   ui/
     mod.rs     App struct and UI types (TreeItem, AddMode, Tab, MenuAction…), run_tui(), TerminalGuard, event loop
@@ -61,6 +62,7 @@ tests/
   ui_tests.rs      App construction, tree building, menu/help lists, config save/load round trips
   run_tests.rs     LaunchCommand shapes, real process output/exit/stop via `sh -c`
   input_tests.rs   text editing keys, path expansion
+  iwad_tests.rs    IWAD header detection, find_iwads, scans skipping IWADs
   utils_tests.rs   is_command_available, resolve_game_exec
 ```
 
@@ -128,13 +130,20 @@ Things that are easy to get wrong:
   recursive walk over the scan folders and then `$HOME`, skipping hidden and trash dirs. (Older versions
   shelled out to `fd`; that is gone.)
 
-## Launching (`run.rs`)
+## Launching (`run.rs`, `iwad.rs`)
+
+Launch options are stored in `Settings`: `iwad` (path, empty = engine default), `skill` (1..=5),
+`warp` (passed after `-warp`), `pre_args`, and `post_args`. `iwad::is_iwad()` checks for an `IWAD` header
+(or `.ipk3` / a known IWAD `.pk3` name). Folder scans skip IWADs, so they never become addons.
+`find_iwads()` looks directly inside `standard_iwad_dirs()` (`$DOOMWADDIR`, `$DOOMWADPATH`,
+`~/.config/{uzdoom,gzdoom}`, `/usr/share/games/doom`, …) and recursively under the scan paths.
 
 `LaunchCommand::new(settings, binary, addons)` builds the command line, and both the real and the
 fake launcher use it. `pre_args` is a command prefix: leading `NAME=value` tokens become env vars, and
 the rest is a wrapper chain (`prime-run`, `gamemoderun mangohud`, …) that gets the binary as its first
 argument. Addons are passed once, after `-file`, followed by `post_args`. `display()` gives the
-shell-quoted form shown in the Console.
+shell-quoted form shown in the Console. Argument order: wrapper/env, binary, `-iwad`, `-skill`, `-warp`,
+`-file <addons>`, then post args.
 
 `spawn_game_process()` starts the game in its own process group, with stdout/stderr going to
 `log::game_log_path()` (`$XDG_STATE_HOME/uzdoom-loader/game.log`) instead of a pipe, so the game survives
@@ -151,17 +160,18 @@ module are `pub(super)`. `App` fields are private to `ui` and visible to all of 
 
 `run_tui()` polls every `TUI_POLL_INTERVAL_MS` (16 ms) and redraws every iteration. `App` holds
 everything as flat fields. Modes are booleans or `Option`s, and `handle_key()` checks them in this order:
-folder add mode → add mode → folder menu → command menu → launch error → Edit Args → help →
+folder add mode → add mode → folder menu → command menu → launch error → Launch Options → help →
 missing report → tab switching → per-tab handlers. Some keys are handled earlier in `run_tui()`
 itself: Enter/Esc clear the message bar, and Esc closes or cancels the missing report. `Ctrl+C` quits from
 anywhere.
 
-All text fields (path inputs and Edit Args) go through `input::edit_text()`. In those modes, only
-`Esc`, `Tab`, `↑↓`, `Enter` (and focus keys in Edit Args) are commands; every other key is text. Both path
+All text fields (path inputs and Launch Options) go through `input::edit_text()`. In those modes, only
+`Esc`, `Tab`, `↑↓`, `Enter` (and ←→ on Launch Options selectors) are commands; every other key is text. Both path
 inputs use `AddMode` (`folders_only` tells them apart). Suggestions are refreshed on every edit, and
 nothing is highlighted until ↑/↓ is pressed, so Enter confirms the typed path by default. An invalid path
-keeps the input open and shows `AddMode::error` in its title. Edit Args takes a snapshot when it opens
-(`launch_config_backup`) and restores it on Esc/Cancel.
+keeps the input open and shows `AddMode::error` in its title. Launch Options (`App::launch_options:
+Option<LaunchOptionsEdit>`) edits `config.settings` in place, keeps a snapshot in `backup`, and restores
+it on Esc/Cancel. Its IWAD list comes from `iwad::find_iwads()` when the popup opens.
 
 The Addons tab welcome screen is derived from `config.addons.is_empty()` (`is_welcome()`), not
 stored. Each tab has its own cursor: `selected_item` (Addons tree index, kept in sync with
@@ -188,7 +198,7 @@ returned an error.
 | Context                       | Keys                                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------- |
 | Everywhere (no popup)         | `Tab` / `Shift+Tab` cycle Addons → Scan Paths → Console · `Enter`/`Esc` dismiss message · `Ctrl+C` quit |
-| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `t` stop game · `h` help · `e` edit launch args · `m` menu |
+| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `t` stop game · `h` help · `e` launch options · `m` menu |
 | Addons                        | `↑↓`/`k j` move · `PgUp/PgDn` ±10 · `Home/End`/`g G` first/last · `←/→` collapse/expand · `p` add path |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |
@@ -197,7 +207,7 @@ returned an error.
 |                               | `r` rescan · `Delete` remove checked (or current) scan paths and their addons · `m` folder menu   |
 | Console                       | `↑↓`/`k j` `PgUp/PgDn` scroll · `g`/`Home` top · `G`/`End` bottom + autoscroll · `a` autoscroll    |
 | Add path / Add folder         | type path · `Tab` toggle suggestions · `↑↓` pick · `Enter` use pick / confirm · `Esc` cancel      |
-| Edit Args (`e`)               | `Tab`/`↑↓` focus · `Enter` save (Cancel button: discard) · `Esc` discard                          |
+| Launch Options (`e`)          | `Tab`/`↑↓` focus · `←→` change IWAD / skill · `Enter` save (Cancel button: discard) · `Esc` discard |
 | Any text field                | `←→` `Home` `End` · `Ctrl+←/→` word · `Backspace`/`Delete` · `Ctrl+W` word · `Ctrl+U` to start   |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (Esc cancels a running scan) · `←→` · `Enter`   |
 | Mouse                         | wheel scrolls lists/menus/console · click selects · double-click toggles                          |

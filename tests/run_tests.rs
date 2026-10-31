@@ -9,6 +9,7 @@ fn settings(pre: &str, post: &str) -> Settings {
         show_suggestions: true,
         pre_args: pre.to_string(),
         post_args: post.to_string(),
+        ..Settings::default()
     }
 }
 
@@ -179,4 +180,20 @@ fn test_migrate_legacy_config_copies_once() {
     std::fs::write(&legacy, "{\"newer\": true}").unwrap();
     assert_eq!(migrate_legacy_config(&legacy, &new), None, "existing config is never overwritten");
     assert_eq!(std::fs::read_to_string(&new).unwrap(), "{\"old\": true}");
+}
+
+#[test]
+fn test_launch_command_iwad_skill_warp() {
+    let settings = Settings {
+        iwad: "/games/doom2.wad".to_string(),
+        skill: Some(4),
+        warp: " 1  3 ".to_string(),
+        post_args: "-nomonsters".to_string(),
+        ..Settings::default()
+    };
+    let cmd = LaunchCommand::new(&settings, "uzdoom", &addons()[..1]);
+    assert_eq!(
+        cmd.args,
+        strings(&["-iwad", "/games/doom2.wad", "-skill", "4", "-warp", "1", "3", "-file", "/mods/a.pk3", "-nomonsters"])
+    );
 }

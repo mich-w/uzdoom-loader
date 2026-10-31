@@ -372,12 +372,21 @@ impl App {
 
     pub(super) fn action_launch_config(&mut self) {
         let settings = &self.config.settings;
-        self.launch_config_backup = Some((settings.pre_args.clone(), settings.post_args.clone()));
-        self.launch_config_pre_cursor = settings.pre_args.chars().count();
-        self.launch_config_post_cursor = settings.post_args.chars().count();
-        self.launch_config_mode = true;
-        self.launch_config_focus = 0;
-        self.launch_config_btn_select = 0;
+        let roots: Vec<PathBuf> = self.config.folders.keys().map(PathBuf::from).collect();
+        let mut iwads = crate::iwad::find_iwads(&roots);
+        let current = settings.iwad.trim();
+        if !current.is_empty() && !iwads.iter().any(|i| i.path == Path::new(current)) {
+            iwads.insert(0, crate::iwad::Iwad::from_path(Path::new(current)));
+        }
+        self.launch_options = Some(LaunchOptionsEdit {
+            backup: settings.clone(),
+            focus: LaunchOptionsEdit::IWAD,
+            button: 0,
+            warp_cursor: settings.warp.chars().count(),
+            pre_cursor: settings.pre_args.chars().count(),
+            post_cursor: settings.post_args.chars().count(),
+            iwads,
+        });
     }
 
     pub(super) fn action_quit(&mut self) {
@@ -399,7 +408,7 @@ impl App {
         let mut commands = if self.current_tab == Tab::Console {
             vec![
                 ("Launch", "R   ", MenuAction::LaunchDoom),
-                ("Edit Args", "E   ", MenuAction::LaunchConfig),
+                ("Launch Options", "E   ", MenuAction::LaunchConfig),
                 ("Toggle Autoscroll", "A   ", MenuAction::ToggleConsoleAutoscroll),
             ]
         } else {
@@ -418,7 +427,7 @@ impl App {
                 ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
                 ("Toggle Path Suggestions", "    ", MenuAction::ToggleSuggestions),
                 ("Check Missing Files", "    ", MenuAction::RescanMissing),
-                ("Edit Args", "E   ", MenuAction::LaunchConfig),
+                ("Launch Options", "E   ", MenuAction::LaunchConfig),
             ]
         };
         if self.game.is_some() {
@@ -445,7 +454,7 @@ impl App {
             ("Launch Game", "R"),
             ("Stop Game", "T"),
             ("Add Addon/Folder", "P"),
-            ("Edit Launch Args", "E"),
+            ("Launch Options (IWAD, skill, args)", "E"),
             ("Toggle Menu", "M"),
             ("Toggle Help", "H"),
             ("Switch Tabs", "Tab / Shift+Tab"),

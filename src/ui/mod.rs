@@ -97,12 +97,7 @@ pub struct App {
     last_click_item: Option<usize>,
     last_mouse_click: Option<Instant>,
     last_mouse_pos: Option<(u16, u16)>,
-    launch_config_backup: Option<(String, String)>,
-    launch_config_btn_select: usize,
-    launch_config_focus: usize,
-    launch_config_mode: bool,
-    launch_config_post_cursor: usize,
-    launch_config_pre_cursor: usize,
+    launch_options: Option<LaunchOptionsEdit>,
     launch_error_mode: bool,
     launch_error_output: String,
     list_rect: Option<ratatui::layout::Rect>,
@@ -127,6 +122,40 @@ pub struct App {
     selected_item: usize,
     sug_list_state: ListState,
 }
+
+/// Launch Options popup state. Edits apply to `config.settings` directly; `backup` restores them on
+/// cancel.
+#[derive(Debug)]
+pub struct LaunchOptionsEdit {
+    pub backup: crate::config::Settings,
+    pub focus: usize,
+    /// 0 = OK, 1 = Cancel (when the buttons have focus).
+    pub button: usize,
+    pub warp_cursor: usize,
+    pub pre_cursor: usize,
+    pub post_cursor: usize,
+    /// Detected IWADs (plus the configured one if it wasn't detected).
+    pub iwads: Vec<crate::iwad::Iwad>,
+}
+
+impl LaunchOptionsEdit {
+    pub const IWAD: usize = 0;
+    pub const SKILL: usize = 1;
+    pub const WARP: usize = 2;
+    pub const PRE: usize = 3;
+    pub const POST: usize = 4;
+    pub const BUTTONS: usize = 5;
+    pub const FIELDS: usize = 6;
+}
+
+/// Skill names as shown by Doom, indexed by skill - 1.
+pub const SKILL_NAMES: [&str; 5] = [
+    "I'm too young to die",
+    "Hey, not too rough",
+    "Hurt me plenty",
+    "Ultra-Violence",
+    "Nightmare!",
+];
 
 /// State of a path input (Add Addon/Folder on the Addons tab, Add Folder on Scan Paths).
 #[derive(Debug)]

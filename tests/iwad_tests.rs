@@ -1,0 +1,52 @@
+use std::path::PathBuf;
+use uzdoom_loader::iwad::{find_iwads, is_iwad, Iwad};
+
+fn dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("uzdoom-loader-iwad-{}-{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("sub")).unwrap();
+    d.canonicalize().unwrap()
+}
+
+#[test]
+fn test_is_iwad_by_header_and_name() {
+    let d = dir("header");
+    std::fs::write(d.join("game.wad"), b"IWAD\x00\x00\x00\x00").unwrap();
+    std::fs::write(d.join("mod.wad"), b"PWAD\x00\x00\x00\x00").unwrap();
+    std::fs::write(d.join("tiny.wad"), b"IW").unwrap();
+    std::fs::write(d.join("doom_complete.pk3"), b"PK").unwrap();
+    std::fs::write(d.join("mod.pk3"), b"PK").unwrap();
+    std::fs::write(d.join("x.ipk3"), b"PK").unwrap();
+    assert!(is_iwad(&d.join("game.wad")));
+    assert!(!is_iwad(&d.join("mod.wad")));
+    assert!(!is_iwad(&d.join("tiny.wad")));
+    assert!(is_iwad(&d.join("doom_complete.pk3")));
+    assert!(!is_iwad(&d.join("mod.pk3")));
+    assert!(is_iwad(&d.join("x.ipk3")));
+    assert!(!is_iwad(&d.join("absent.wad")));
+}
+
+#[test]
+fn test_find_iwads_in_scan_roots_with_titles() {
+    let d = dir("find");
+    std::fs::write(d.join("sub/DOOM2.WAD"), b"IWAD....").unwrap();
+    std::fs::write(d.join("custom.wad"), b"IWAD....").unwrap();
+    std::fs::write(d.join("pwad.wad"), b"PWAD....").unwrap();
+    let found: Vec<Iwad> = find_iwads(std::slice::from_ref(&d))
+        .into_iter()
+        .filter(|i| i.path.starts_with(&d))
+        .collect();
+    let titles: Vec<&str> = found.iter().map(|i| i.title.as_str()).collect();
+    assert_eq!(titles, vec!["Doom II", "custom.wad"]);
+}
+
+#[test]
+fn test_scans_skip_iwads() {
+    let d = dir("scan");
+    std::fs::write(d.join("doom2.wad"), b"IWAD....").unwrap();
+    std::fs::write(d.join("mod.wad"), b"PWAD....").unwrap();
+    let mut config = uzdoom_loader::config::Config::default();
+    config.add_folders(std::slice::from_ref(&d));
+    let labels: Vec<String> = config.addon_order.iter().map(|k| config.addon_label(k)).collect();
+    assert_eq!(labels, vec!["mod.wad".to_string()]);
+}

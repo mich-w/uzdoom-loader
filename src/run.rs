@@ -57,7 +57,8 @@ pub fn migrate_legacy_config(legacy: &Path, path: &Path) -> Option<String> {
 ///
 /// `pre_args` is a command prefix: leading `NAME=value` tokens become environment variables and the
 /// rest is a wrapper program (e.g. `prime-run`, `gamemoderun mangohud`) that receives the game binary
-/// as its first argument. Addons are passed once, after `-file`, followed by `post_args`.
+/// as its first argument. Then come `-iwad`, `-skill` and `-warp` when set, the addons once after
+/// `-file`, and finally `post_args`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchCommand {
     pub env: Vec<(String, String)>,
@@ -87,6 +88,19 @@ impl LaunchCommand {
             None => (binary.to_string(), Vec::new()),
         };
 
+        if !settings.iwad.trim().is_empty() {
+            args.push("-iwad".to_string());
+            args.push(settings.iwad.trim().to_string());
+        }
+        if let Some(skill) = settings.skill {
+            args.push("-skill".to_string());
+            args.push(skill.to_string());
+        }
+        let warp: Vec<String> = settings.warp.split_whitespace().map(str::to_string).collect();
+        if !warp.is_empty() {
+            args.push("-warp".to_string());
+            args.extend(warp);
+        }
         if !addons.is_empty() {
             args.push("-file".to_string());
             args.extend(addons.iter().map(|(_, p)| p.to_string_lossy().to_string()));

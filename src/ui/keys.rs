@@ -57,7 +57,7 @@ impl App {
             self.handle_launch_error_key(key);
             return;
         }
-        if self.launch_config_mode {
+        if self.launch_options.is_some() {
             self.handle_launch_config_key(event);
             return;
         }
@@ -166,26 +166,49 @@ impl App {
     }
 
     pub(super) fn handle_launch_config_key(&mut self, key: KeyEvent) {
+        type L = LaunchOptionsEdit;
+        let Some(edit) = self.launch_options.as_mut() else {
+            return;
+        };
+        let settings = &mut self.config.settings;
+        let step: isize = if key.code == KeyCode::Left { -1 } else { 1 };
         match key.code {
             KeyCode::Esc => self.close_launch_config(false),
-            KeyCode::Tab | KeyCode::Down => {
-                self.launch_config_focus = (self.launch_config_focus + 1) % 3;
-            }
-            KeyCode::BackTab | KeyCode::Up => {
-                self.launch_config_focus = (self.launch_config_focus + 2) % 3;
-            }
+            KeyCode::Tab | KeyCode::Down => edit.focus = (edit.focus + 1) % L::FIELDS,
+            KeyCode::BackTab | KeyCode::Up => edit.focus = (edit.focus + L::FIELDS - 1) % L::FIELDS,
             KeyCode::Enter => {
-                let save = self.launch_config_focus != 2 || self.launch_config_btn_select == 0;
+                let save = edit.focus != L::BUTTONS || edit.button == 0;
                 self.close_launch_config(save);
             }
-            KeyCode::Left | KeyCode::Right if self.launch_config_focus == 2 => {
-                self.launch_config_btn_select = usize::from(key.code == KeyCode::Right);
+            KeyCode::Left | KeyCode::Right if edit.focus == L::IWAD => {
+                // Option 0 is "engine default", then each detected IWAD.
+                let count = edit.iwads.len() as isize + 1;
+                let current = edit
+                    .iwads
+                    .iter()
+                    .position(|i| i.path == Path::new(settings.iwad.trim()))
+                    .map_or(0, |i| i as isize + 1);
+                let next = (current + step).rem_euclid(count) as usize;
+                settings.iwad = match next {
+                    0 => String::new(),
+                    n => edit.iwads[n - 1].path.to_string_lossy().to_string(),
+                };
+            }
+            KeyCode::Left | KeyCode::Right if edit.focus == L::SKILL => {
+                let current = settings.skill.map_or(0, |s| s as isize);
+                settings.skill = match (current + step).rem_euclid(6) {
+                    0 => None,
+                    n => Some(n as u8),
+                };
+            }
+            KeyCode::Left | KeyCode::Right if edit.focus == L::BUTTONS => {
+                edit.button = usize::from(key.code == KeyCode::Right);
             }
             _ => {
-                let settings = &mut self.config.settings;
-                let _ = match self.launch_config_focus {
-                    0 => crate::input::edit_text(&mut settings.pre_args, &mut self.launch_config_pre_cursor, key),
-                    1 => crate::input::edit_text(&mut settings.post_args, &mut self.launch_config_post_cursor, key),
+                let _ = match edit.focus {
+                    L::WARP => crate::input::edit_text(&mut settings.warp, &mut edit.warp_cursor, key),
+                    L::PRE => crate::input::edit_text(&mut settings.pre_args, &mut edit.pre_cursor, key),
+                    L::POST => crate::input::edit_text(&mut settings.post_args, &mut edit.post_cursor, key),
                     _ => Edit::Ignored,
                 };
             }
@@ -381,7 +404,7 @@ impl App {
 
     /// Wheel scrolls whatever is on top; a click selects in the Addons and Scan Paths lists.
     pub fn handle_mouse_event(&mut self, mouse: MouseEvent) {
-        if self.launch_config_mode
+        if self.launch_options.is_some()
             || self.launch_error_mode
             || self.add_mode.is_some()
             || self.folder_add_mode.is_some()
