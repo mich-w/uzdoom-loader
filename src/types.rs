@@ -145,8 +145,8 @@ pub const PAGE_JUMP_ITEMS: usize = 10;
 /// Maximum number of lines to keep in console output buffer
 pub const CONSOLE_OUTPUT_MAX_LINES: usize = 1000;
 
-/// Console lines shown in the error popup when the game exits with an error
-pub const LAUNCH_ERROR_TAIL_LINES: usize = 8;
+/// Console lines shown in the (scrollable) error popup when the game exits with an error
+pub const LAUNCH_ERROR_TAIL_LINES: usize = 200;
 
 /// Number of lines to drain when console output exceeds maximum
 pub const CONSOLE_OUTPUT_DRAIN_AMOUNT: usize = 500;

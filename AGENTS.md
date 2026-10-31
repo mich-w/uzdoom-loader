@@ -199,9 +199,14 @@ whose files are missing are skipped and named in the message.
 Addons tab keys (`handle_addons_tab_key`) and command-menu entries (`MenuAction`) call the same
 `action_*` methods. Add behaviour there, not in the key handler.
 
-The missing report rescan (`search_missing_addons`) runs in a thread that gets only the missing names and
-search roots. `check_scan_complete()` applies the result with `Config::apply_missing_search()`. `Esc`
-cancels it through `scan_cancel`.
+The missing report rescan (`search_missing_addons_with_progress`) runs in a thread that gets only the
+(key, file name) pairs and the search roots. It updates `App::scan_progress` (an `Arc<Mutex<SearchProgress>>`),
+and `check_scan_complete()` shows that in the report every frame, then applies the result with
+`Config::apply_missing_search()`. `Esc` cancels it through `scan_cancel`.
+
+A failed game exit opens the Launch Error popup: the last `LAUNCH_ERROR_TAIL_LINES` console lines,
+wrapped with `render::wrap_rows` (shared with the Console) and scrollable. It opens at the bottom
+(`launch_error_scroll = usize::MAX`, clamped when drawing).
 
 `run_tui()` wraps the loop in a `TerminalGuard` (raw mode, alternate screen, mouse capture, plus a
 panic hook that restores the terminal). It always saves the config afterwards, even if the loop
@@ -225,6 +230,7 @@ returned an error.
 | Launch Options (`e`)          | `Tab`/`↑↓` focus · `←→` change IWAD / skill · `Enter` save (Cancel button: discard) · `Esc` discard |
 | Any text field                | `←→` `Home` `End` · `Ctrl+←/→` word · `Backspace`/`Delete` · `Ctrl+W` word · `Ctrl+U` to start   |
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
+| Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (Esc cancels a running scan) · `←→` · `Enter`   |
 | Mouse                         | wheel scrolls lists/menus/console · click selects · double-click toggles                          |
 

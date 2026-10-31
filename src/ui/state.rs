@@ -53,6 +53,11 @@ impl App {
             filter_cursor: None,
             launch_error_output: String::new(),
             launch_error_mode: false,
+            launch_error_title: String::new(),
+            launch_error_scroll: 0,
+            launch_error_rows: 0,
+            scan_progress: Arc::default(),
+            scan_total: 0,
             list_scrollbar_state: ScrollbarState::default(),
             scan_cancel: Arc::new(AtomicBool::new(false)),
             scan_handle: None,
@@ -126,10 +131,9 @@ impl App {
             self.message = message.clone();
             if failed {
                 let tail_start = self.console_output.len().saturating_sub(LAUNCH_ERROR_TAIL_LINES);
-                let mut text = message;
-                text.push_str("\n\n");
-                text.push_str(&self.console_output[tail_start..].join("\n"));
-                self.launch_error_output = text;
+                self.launch_error_title = message;
+                self.launch_error_output = self.console_output[tail_start..].join("\n");
+                self.launch_error_scroll = usize::MAX;
                 self.launch_error_mode = true;
             }
         }
@@ -155,19 +159,32 @@ impl App {
         let cancel = Arc::clone(&self.scan_cancel);
         let names = self.config.missing_file_names();
         let roots = self.config.missing_search_roots();
+        self.scan_total = names.len();
+        self.scan_progress = Arc::default();
+        let progress = Arc::clone(&self.scan_progress);
 
-        let handle = thread::spawn(move || search_missing_addons(&names, &roots, &cancel));
+        let handle = thread::spawn(move || {
+            search_missing_addons_with_progress(&names, &roots, &cancel, &progress)
+        });
 
         self.scan_handle = Some(handle);
-        self.set_report_text(
-            "--- Starting rescan (Esc to interrupt) ---\n".to_string(),
-            false,
-        );
+        self.set_report_text("--- Starting rescan (Esc to interrupt) ---\n".to_string(), false);
     }
 
     pub(super) fn check_scan_complete(&mut self) {
-        let finished = self.scan_handle.as_ref().is_some_and(|h| h.is_finished());
-        if !finished {
+        let Some(handle) = self.scan_handle.as_ref() else {
+            return;
+        };
+        if !handle.is_finished() {
+            let progress = self.scan_progress.lock().map(|p| p.clone()).unwrap_or_default();
+            self.missing_report_text = format!(
+                "--- Searching (Esc to interrupt) ---\n\n{} folders scanned, {}/{} found\n\nNow in: {}\n",
+                progress.dirs_scanned,
+                progress.found,
+                self.scan_total,
+                display_path(&progress.current_dir)
+            );
+            self.missing_report_scroll_offset = 0;
             return;
         }
         if let Some(Ok(result)) = self.scan_handle.take().map(|h| h.join()) {

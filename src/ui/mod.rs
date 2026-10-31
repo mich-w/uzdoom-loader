@@ -44,7 +44,7 @@ use crate::types::{
 
 use tracing::info;
 
-use crate::config::{search_missing_addons, Config, MissingSearch};
+use crate::config::{search_missing_addons_with_progress, Config, MissingSearch};
 use crate::input::Edit;
 use crate::run;
 
@@ -104,7 +104,15 @@ pub struct App {
     /// Cursor in `filter` while it is being edited (`/`); `None` when not editing.
     filter_cursor: Option<usize>,
     launch_error_mode: bool,
+    /// Last console lines shown in the Launch Error popup.
     launch_error_output: String,
+    /// Exit message, shown in the popup title.
+    launch_error_title: String,
+    /// Scroll offset in display rows; clamped (and initially at the bottom) when drawing.
+    launch_error_scroll: usize,
+    launch_error_rows: usize,
+    scan_progress: Arc<std::sync::Mutex<crate::config::SearchProgress>>,
+    scan_total: usize,
     list_rect: Option<ratatui::layout::Rect>,
     list_scrollbar_state: ScrollbarState,
     list_state: ListState,

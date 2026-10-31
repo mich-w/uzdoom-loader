@@ -3,6 +3,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -780,8 +781,26 @@ pub struct MissingSearch {
     pub report: String,
 }
 
+/// Live state of a running missing-addon search, read by the UI while the worker thread updates it.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SearchProgress {
+    pub dirs_scanned: usize,
+    pub found: usize,
+    pub current_dir: String,
+}
+
 /// Look for each missing addon (key, file name) under `roots` (one recursive walk for all of them).
 pub fn search_missing_addons(missing: &[(String, String)], roots: &[PathBuf], cancel: &AtomicBool) -> MissingSearch {
+    search_missing_addons_with_progress(missing, roots, cancel, &Mutex::new(SearchProgress::default()))
+}
+
+/// `search_missing_addons`, reporting each directory visited to `progress`.
+pub fn search_missing_addons_with_progress(
+    missing: &[(String, String)],
+    roots: &[PathBuf],
+    cancel: &AtomicBool,
+    progress: &Mutex<SearchProgress>,
+) -> MissingSearch {
     let mut report = String::new();
     if missing.is_empty() {
         report.push_str("No missing addons to rescan.\n");
@@ -792,7 +811,13 @@ pub fn search_missing_addons(missing: &[(String, String)], roots: &[PathBuf], ca
         report.push_str(&format!("Searching {}\n", root.display()));
     }
     let names: Vec<String> = missing.iter().map(|(_, name)| name.clone()).collect();
-    let found_map = find_files_by_name(roots, &names, cancel);
+    let found_map = find_files_by_name_with_progress(roots, &names, cancel, &mut |dir, found| {
+        if let Ok(mut p) = progress.lock() {
+            p.dirs_scanned += 1;
+            p.found = found;
+            p.current_dir = dir.to_string_lossy().to_string();
+        }
+    });
 
     let mut found = Vec::new();
     for (key, name) in missing {
@@ -829,6 +854,16 @@ pub fn find_files_by_name(
     names: &[String],
     cancel: &AtomicBool,
 ) -> std::collections::HashMap<String, PathBuf> {
+    find_files_by_name_with_progress(roots, names, cancel, &mut |_, _| {})
+}
+
+/// `find_files_by_name`, calling `on_dir(directory, files found so far)` for every directory visited.
+pub fn find_files_by_name_with_progress(
+    roots: &[PathBuf],
+    names: &[String],
+    cancel: &AtomicBool,
+    on_dir: &mut dyn FnMut(&Path, usize),
+) -> std::collections::HashMap<String, PathBuf> {
     let mut wanted: std::collections::HashSet<&str> = names.iter().map(String::as_str).collect();
     let mut found = std::collections::HashMap::new();
 
@@ -845,6 +880,10 @@ pub fn find_files_by_name(
         for entry in walker.filter_map(|e| e.ok()) {
             if wanted.is_empty() || cancel.load(Ordering::SeqCst) {
                 return found;
+            }
+            if entry.file_type().is_dir() {
+                on_dir(entry.path(), found.len());
+                continue;
             }
             if !entry.file_type().is_file() {
                 continue;

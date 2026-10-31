@@ -662,3 +662,19 @@ fn test_rescan_relocates_moved_addon_and_keeps_same_named_files() {
     let again = config.rescan_configured_folders();
     assert_eq!((again.added, again.relocated), (0, 0));
 }
+
+#[test]
+fn test_search_reports_progress() {
+    use std::sync::{atomic::AtomicBool, Mutex};
+    use uzdoom_loader::config::{search_missing_addons_with_progress, SearchProgress};
+    let root = std::env::temp_dir().join(format!("uzdoom-loader-progress-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("a/b")).unwrap();
+    std::fs::write(root.join("a/b/x.pk3"), b"").unwrap();
+    let progress = Mutex::new(SearchProgress::default());
+    let missing = vec![("key".to_string(), "x.pk3".to_string())];
+    let result = search_missing_addons_with_progress(&missing, std::slice::from_ref(&root), &AtomicBool::new(false), &progress);
+    assert_eq!(result.found.len(), 1);
+    let progress = progress.lock().unwrap();
+    assert!(progress.dirs_scanned >= 2, "{:?}", *progress);
+}

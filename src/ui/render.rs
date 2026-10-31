@@ -694,43 +694,44 @@ impl App {
     }
 
     pub(super) fn render_error_popup(&mut self, f: &mut Frame) {
-        let popup_height = 12;
-        let popup_width: u16 = 80;
+        let area = f.area();
+        let popup_rect = Self::centered_rect(area, area.width * 4 / 5, area.height * 7 / 10);
+        f.render_widget(ClearRect::new(popup_rect), popup_rect);
 
-        let popup_x = f.area().width.saturating_sub(popup_width) / 2;
-        let popup_y = f.area().height.saturating_sub(popup_height) / 2;
-
-        let popup_rect = ratatui::layout::Rect {
-            x: popup_x,
-            y: popup_y,
-            width: popup_width.min(f.area().width.saturating_sub(popup_x)),
-            height: popup_height.min(f.area().height.saturating_sub(popup_y)),
-        };
-
-        let clear = ClearRect::new(popup_rect);
-        f.render_widget(clear, popup_rect);
-
+        let title = format!(" {} - [↑↓/PgUp/PgDn]Scroll [Enter/Esc]Close ", self.launch_error_title);
         let popup_block = Block::default()
             .borders(Borders::ALL)
-            .title(" Launch Error - [Enter/Esc]Close ")
+            .title(title)
             .style(Style::reset().fg(COLOR_ERROR_BORDER));
-        let popup_inner = popup_block.inner(popup_rect);
-
+        let inner = popup_block.inner(popup_rect);
         f.render_widget(popup_block, popup_rect);
 
         let text_area = Rect {
-            x: popup_inner.x.saturating_add(1),
-            y: popup_inner.y.saturating_add(1),
-            width: popup_inner.width.saturating_sub(2),
-            height: popup_inner.height.saturating_sub(2),
+            x: inner.x.saturating_add(1),
+            width: inner.width.saturating_sub(2),
+            ..inner
         };
+        let rows = wrap_rows(self.launch_error_output.lines(), text_area.width as usize);
+        let visible = text_area.height as usize;
+        let max_offset = rows.len().saturating_sub(visible);
+        self.launch_error_rows = max_offset;
+        self.launch_error_scroll = self.launch_error_scroll.min(max_offset);
+        let lines: Vec<Line> = rows
+            .into_iter()
+            .skip(self.launch_error_scroll)
+            .take(visible)
+            .map(Line::raw)
+            .collect();
+        f.render_widget(Paragraph::new(lines).style(Style::reset().fg(COLOR_ERROR_TEXT)), text_area);
 
-        let error_lines: Vec<Line> = self.launch_error_output.lines().map(Line::from).collect();
-
-        let paragraph = Paragraph::new(error_lines)
-            .style(Style::reset().fg(COLOR_ERROR_TEXT))
-            .wrap(ratatui::widgets::Wrap { trim: true });
-        f.render_widget(paragraph, text_area);
+        let mut scrollbar_state = ScrollbarState::new(max_offset + 1)
+            .viewport_content_length(visible)
+            .position(self.launch_error_scroll);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight).begin_symbol(Some("↑")).end_symbol(Some("↓")),
+            Rect { x: inner.right().saturating_sub(1), width: 1, ..inner },
+            &mut scrollbar_state,
+        );
     }
 
     pub(super) fn render_launch_config_popup(&mut self, f: &mut Frame) {
@@ -1087,15 +1088,7 @@ impl App {
         };
 
         // Wrap by hand so scrolling works in display rows, not source lines.
-        let width = console_inner.width.max(1) as usize;
-        let mut rows: Vec<String> = Vec::new();
-        for line in &self.console_output {
-            let chars: Vec<char> = line.replace('\t', "    ").chars().collect();
-            if chars.is_empty() {
-                rows.push(String::new());
-            }
-            rows.extend(chars.chunks(width).map(|c| c.iter().collect::<String>()));
-        }
+        let rows = wrap_rows(self.console_output.iter().map(String::as_str), console_inner.width as usize);
         self.console_total_rows = rows.len();
 
         let visible_rows = console_inner.height as usize;
@@ -1294,4 +1287,18 @@ impl App {
             );
         }
     }
+}
+
+/// Split lines into display rows of at most `width` chars (tabs become 4 spaces; empty lines are kept).
+pub(super) fn wrap_rows<'a>(lines: impl Iterator<Item = &'a str>, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut rows = Vec::new();
+    for line in lines {
+        let chars: Vec<char> = line.replace('\t', "    ").chars().collect();
+        if chars.is_empty() {
+            rows.push(String::new());
+        }
+        rows.extend(chars.chunks(width).map(|c| c.iter().collect::<String>()));
+    }
+    rows
 }

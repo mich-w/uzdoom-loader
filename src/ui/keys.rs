@@ -167,10 +167,25 @@ impl App {
     }
 
     pub(super) fn handle_launch_error_key(&mut self, key: KeyCode) {
-        if key == KeyCode::Esc || key == KeyCode::Enter {
-            self.launch_error_mode = false;
-            self.launch_error_output.clear();
+        let page = 10;
+        match key {
+            KeyCode::Esc | KeyCode::Enter => {
+                self.launch_error_mode = false;
+                self.launch_error_output.clear();
+            }
+            KeyCode::Up | KeyCode::Char('k') => self.scroll_launch_error(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.scroll_launch_error(1),
+            KeyCode::PageUp => self.scroll_launch_error(-page),
+            KeyCode::PageDown => self.scroll_launch_error(page),
+            KeyCode::Home | KeyCode::Char('g') => self.launch_error_scroll = 0,
+            KeyCode::End | KeyCode::Char('G') => self.launch_error_scroll = usize::MAX,
+            _ => {}
         }
+    }
+
+    fn scroll_launch_error(&mut self, delta: isize) {
+        let current = self.launch_error_scroll.min(self.launch_error_rows) as isize;
+        self.launch_error_scroll = (current + delta).max(0) as usize;
     }
 
     pub(super) fn handle_launch_config_key(&mut self, key: KeyEvent) {
@@ -554,8 +569,15 @@ impl App {
 
     /// Wheel scrolls whatever is on top; a click selects in the Addons and Scan Paths lists.
     pub fn handle_mouse_event(&mut self, mouse: MouseEvent) {
+        if self.launch_error_mode {
+            match mouse.kind {
+                MouseEventKind::ScrollDown => self.scroll_launch_error(MOUSE_SCROLL_LINES as isize),
+                MouseEventKind::ScrollUp => self.scroll_launch_error(-(MOUSE_SCROLL_LINES as isize)),
+                _ => {}
+            }
+            return;
+        }
         if self.launch_options.is_some()
-            || self.launch_error_mode
             || self.add_mode.is_some()
             || self.folder_add_mode.is_some()
         {
