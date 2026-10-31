@@ -98,8 +98,9 @@ missing_scan_paths: Vec<String>                   // recomputed on load by check
 
 Things that are easy to get wrong:
 
-- **Addons are keyed by file name, not path.** Two files with the same name in different folders
-  collide; the second one is silently skipped.
+- **Addons are keyed by file name, not path.** All scans go through `Config::import_scanned()`, which
+  returns a `ScanSummary`. A known name whose file is gone gets the new path ("relocated"). A known name
+  whose file still exists elsewhere is skipped and listed in `duplicates`, which the TUI reports.
 - **Tree folders are derived, not stored.** `App::get_tree_items()` walks `addon_order` and emits a
   `TreeItem::Folder` whenever the parent dir of the addon path changes, so one directory can appear
   more than once if its addons are not contiguous in the order. Folder group moves (W/S on a folder)

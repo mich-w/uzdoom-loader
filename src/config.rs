@@ -323,54 +323,54 @@ impl Config {
         self.addons.get(name).map(|a| PathBuf::from(&a.path))
     }
 
-    pub fn rescan_configured_folders(&mut self) {
+    pub fn rescan_configured_folders(&mut self) -> ScanSummary {
+        let mut summary = ScanSummary::default();
         let configured_paths: Vec<String> = self.folders.keys().cloned().collect();
-
-        if configured_paths.is_empty() {
-            return;
-        }
-
-        let mut added = Vec::new();
-        let mut already_known = Vec::new();
-
         for folder_path in &configured_paths {
-            let canonical = match std::fs::canonicalize(folder_path) {
-                Ok(p) => p,
-                Err(e) => {
-                    warn!("Cannot canonicalize folder {}: {}", folder_path, e);
-                    continue;
-                }
-            };
-
-            let addons = Self::scan_folder_for_addons(&canonical);
-            for (filename, path) in addons {
-                if self.excluded_paths.contains(&path) {
-                    continue;
-                }
-                if self.addons.contains_key(&filename) {
-                    already_known.push(filename);
-                } else {
-                    added.push((filename, path));
-                }
+            match std::fs::canonicalize(folder_path) {
+                Ok(canonical) => self.import_scanned(&canonical, &mut summary),
+                Err(e) => warn!("Cannot canonicalize folder {}: {}", folder_path, e),
             }
         }
-
-        for (name, path) in &added {
-            info!("Adding new addon from folder: {} -> {}", name, path);
-            self.addon_order.push(name.clone());
-            self.addons.insert(
-                name.clone(),
-                AddonInfo {
-                    path: path.clone(),
-                    enabled: false,
-                },
+        if summary != ScanSummary::default() {
+            info!(
+                "Folders rescan: {} new, {} relocated, {} duplicate names skipped",
+                summary.added,
+                summary.relocated,
+                summary.duplicates.len()
             );
         }
+        summary
+    }
 
-        if !already_known.is_empty() {
-            info!("Folders rescan: {} already known, {} new", already_known.len(), added.len());
-        } else if !added.is_empty() {
-            info!("Folders rescan: {} new addons added", added.len());
+    /// Add the addons found under `folder`: new names are appended (disabled); a known name whose
+    /// file is gone is pointed at the new location; a known name that still exists elsewhere is a
+    /// duplicate and skipped (addons are keyed by file name).
+    fn import_scanned(&mut self, folder: &Path, summary: &mut ScanSummary) {
+        for (filename, path) in Self::scan_folder_for_addons(folder) {
+            if self.excluded_paths.contains(&path) {
+                continue;
+            }
+            match self.addons.get_mut(&filename) {
+                None => {
+                    info!("Adding new addon from folder: {} -> {}", filename, path);
+                    self.addon_order.push(filename.clone());
+                    self.addons.insert(filename, AddonInfo { path, enabled: false });
+                    summary.added += 1;
+                }
+                Some(existing) if existing.path == path => {}
+                Some(existing) if !Path::new(&existing.path).exists() => {
+                    info!("Addon {} moved: {} -> {}", filename, existing.path, path);
+                    existing.path = path;
+                    summary.relocated += 1;
+                }
+                Some(existing) => {
+                    if !summary.duplicates.contains(&path) {
+                        warn!("Skipping {}: {} already uses that name", path, existing.path);
+                        summary.duplicates.push(path);
+                    }
+                }
+            }
         }
     }
 
@@ -581,7 +581,8 @@ impl Config {
         path.to_string()
     }
 
-    pub fn add_folders(&mut self, folder_paths: &[PathBuf]) {
+    pub fn add_folders(&mut self, folder_paths: &[PathBuf]) -> ScanSummary {
+        let mut summary = ScanSummary::default();
         for folder in folder_paths {
             let canonical = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
             let folder_str = canonical.to_string_lossy().to_string();
@@ -591,20 +592,33 @@ impl Config {
             // Adding a folder explicitly brings back files deleted from it earlier.
             self.excluded_paths.retain(|p| !Path::new(p).starts_with(&canonical));
 
-            let addons = Self::scan_folder_for_addons(&canonical);
-            for (filename, path) in addons {
-                if !self.addons.contains_key(&filename) {
-                    self.addon_order.push(filename.clone());
-                    self.addons.insert(
-                        filename.clone(),
-                        AddonInfo {
-                            path,
-                            enabled: false,
-                        },
-                    );
-                }
-            }
+            self.import_scanned(&canonical, &mut summary);
         }
+        summary
+    }
+}
+
+/// What a folder scan changed.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ScanSummary {
+    pub added: usize,
+    /// Known addons whose file was missing and was found at a new path.
+    pub relocated: usize,
+    /// Files skipped because another existing file already uses the same name.
+    pub duplicates: Vec<String>,
+}
+
+impl ScanSummary {
+    /// Short human-readable description, e.g. "3 new, 1 relocated, 2 skipped (duplicate names)".
+    pub fn describe(&self) -> String {
+        let mut parts = vec![format!("{} new", self.added)];
+        if self.relocated > 0 {
+            parts.push(format!("{} relocated", self.relocated));
+        }
+        if !self.duplicates.is_empty() {
+            parts.push(format!("{} skipped (duplicate names)", self.duplicates.len()));
+        }
+        parts.join(", ")
     }
 }
 

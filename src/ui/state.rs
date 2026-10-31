@@ -287,8 +287,8 @@ impl App {
         let folders_only = mode.folders_only;
 
         if path.is_dir() {
-            self.config.add_folders(std::slice::from_ref(&path));
-            self.message = format!("Added folder: {}", path.display());
+            let summary = self.config.add_folders(std::slice::from_ref(&path));
+            self.message = format!("Added folder {}: {}", path.display(), summary.describe());
         } else if path.is_file() && !folders_only && is_addon_file(&path) {
             let imported = crate::scan::import_from_files(std::slice::from_ref(&path));
             self.config.merge(imported);
@@ -505,13 +505,12 @@ impl App {
     }
 
     pub(super) fn rescan_scan_paths(&mut self) {
-        let before = self.config.addons.len();
-        self.config.rescan_configured_folders();
+        let summary = self.config.rescan_configured_folders();
         self.config.check_addon_paths();
         self.message = format!(
-            "Rescanned {} folder(s): {} new addon(s).",
+            "Rescanned {} folder(s): {}.",
             self.config.folders.len(),
-            self.config.addons.len() - before
+            summary.describe()
         );
     }
 

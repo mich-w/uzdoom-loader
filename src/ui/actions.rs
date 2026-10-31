@@ -330,30 +330,37 @@ impl App {
         );
     }
 
+    /// Show the missing files popup listing missing addons (with their last known path) and scan paths.
+    pub(super) fn open_missing_report(&mut self) {
+        let mut report = String::new();
+        if !self.config.missing_addons.is_empty() {
+            report.push_str("The following addons are missing:\n\n");
+            for name in &self.config.missing_addons {
+                match self.config.addons.get(name) {
+                    Some(addon) => report.push_str(&format!("  - {} ({})\n", name, display_path(&addon.path))),
+                    None => report.push_str(&format!("  - {}\n", name)),
+                }
+            }
+            report.push('\n');
+        }
+        if !self.config.missing_scan_paths.is_empty() {
+            report.push_str("The following scan paths are missing:\n\n");
+            for path in &self.config.missing_scan_paths {
+                report.push_str(&format!("  - {}\n", display_path(path)));
+            }
+            report.push('\n');
+        }
+        report.push_str("Use R to search for them, C to remove them from the config, or I to ignore.\n");
+        self.set_report_text(report, false);
+        self.missing_report_mode = true;
+    }
+
     pub(super) fn action_rescan_missing(&mut self) {
         self.config.check_addon_paths();
         let has_missing =
             !self.config.missing_addons.is_empty() || !self.config.missing_scan_paths.is_empty();
         if has_missing {
-            self.missing_report_mode = true;
-            let mut report = String::new();
-            if !self.config.missing_addons.is_empty() {
-                report.push_str("The following addons are missing:\n\n");
-                for name in &self.config.missing_addons {
-                    report.push_str(&format!("  - {}\n", name));
-                }
-                report.push('\n');
-            }
-            if !self.config.missing_scan_paths.is_empty() {
-                report.push_str("The following scan paths are missing:\n\n");
-                for path in &self.config.missing_scan_paths {
-                    report.push_str(&format!("  - {}\n", path));
-                }
-                report.push('\n');
-            }
-            report.push_str("Use R to rescan, C to clear missing, or I to ignore.\n");
-            self.missing_report_text = report;
-            self.missing_report_scroll_offset = 0;
+            self.open_missing_report();
         } else {
             self.message = "All addons and scan paths are present.".to_string();
         }

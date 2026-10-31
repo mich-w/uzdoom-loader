@@ -337,31 +337,8 @@ pub fn run_tui(
 ) -> io::Result<()> {
     let mut app = App::new(config, config_file.to_path_buf(), game_exec, fake_launch);
 
-    let has_missing =
-        !app.config.missing_addons.is_empty() || !app.config.missing_scan_paths.is_empty();
-    if has_missing {
-        app.missing_report_mode = true;
-        let mut report = String::new();
-        if !app.config.missing_addons.is_empty() {
-            report.push_str("The following addons are missing:\n\n");
-            for name in &app.config.missing_addons {
-                if let Some(addon) = app.config.addons.get(name) {
-                    report.push_str(&format!("  - {} ({} )\n", name, addon.path));
-                } else {
-                    report.push_str(&format!("  - {}\n", name));
-                }
-            }
-            report.push('\n');
-        }
-        if !app.config.missing_scan_paths.is_empty() {
-            report.push_str("The following scan paths are missing:\n\n");
-            for path in &app.config.missing_scan_paths {
-                report.push_str(&format!("  - {}\n", path));
-            }
-            report.push('\n');
-        }
-        report.push_str("Use R to rescan, C to clear missing, or I to ignore.\n");
-        app.missing_report_text = report;
+    if !app.config.missing_addons.is_empty() || !app.config.missing_scan_paths.is_empty() {
+        app.open_missing_report();
     }
 
     let result = {

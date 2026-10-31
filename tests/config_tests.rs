@@ -611,3 +611,33 @@ fn test_save_is_atomic_and_creates_dirs() {
     assert!(!dir.join("nested/cfg.json.tmp").exists());
     assert_eq!(Config::load(&path).settings.post_args, "-skill 4");
 }
+
+#[test]
+fn test_rescan_relocates_moved_addon_and_reports_duplicates() {
+    let root = std::env::temp_dir().join(format!("uzdoom-loader-dupes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("one")).unwrap();
+    std::fs::create_dir_all(root.join("two")).unwrap();
+    let root = root.canonicalize().unwrap();
+    std::fs::write(root.join("one/same.pk3"), b"").unwrap();
+    std::fs::write(root.join("two/same.pk3"), b"").unwrap();
+    std::fs::write(root.join("two/moved.wad"), b"").unwrap();
+
+    let mut config = Config::default();
+    config.addons.insert(
+        "moved.wad".to_string(),
+        AddonInfo { path: root.join("old/moved.wad").to_string_lossy().to_string(), enabled: true },
+    );
+    config.addon_order.push("moved.wad".to_string());
+
+    let summary = config.add_folders(&[root.clone()]);
+    assert_eq!(summary.added, 1, "{:?}", summary);
+    assert_eq!(summary.relocated, 1);
+    assert_eq!(summary.duplicates.len(), 1);
+    assert_eq!(config.addons["moved.wad"].path, root.join("two/moved.wad").to_string_lossy());
+    assert!(config.addons["moved.wad"].enabled, "relocating keeps the enabled flag");
+    assert!(summary.describe().contains("1 skipped (duplicate names)"), "{}", summary.describe());
+
+    let again = config.rescan_configured_folders();
+    assert_eq!((again.added, again.relocated), (0, 0));
+}

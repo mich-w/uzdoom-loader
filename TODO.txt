@@ -1,3 +1,12 @@
-- Config in .config
-- Enhance console control (page down etc. autoscroll when at the bottom)
-- Fake console output 
+Done
+- Config in .config ($XDG_CONFIG_HOME/uzdoom-loader/config.json, old ./uzdoom-loader.json is copied once)
+- Enhance console control (arrows, PgUp/PgDn, g/G, autoscroll toggle, autoscroll resumes at the bottom)
+- Fake console output (--fake-launch)
+
+Ideas / not started
+- Load-order profiles: save/restore named sets of enabled addons + order
+- IWAD picker and common options (-iwad, -skill, -warp) instead of free-text post args
+- Filter/search in the Addons tree
+- Key addons by path so same-named files in different folders can coexist (now skipped and reported)
+- Show missing-file search progress live (report updates only when the search ends)
+- Scrollable launch error popup
