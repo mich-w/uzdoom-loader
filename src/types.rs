@@ -1,4 +1,4 @@
-/// Shared constants and types for the uzdoom-loader application
+//! Shared constants and types for the uzdoom-loader application
 
 use ratatui::style::{Color, Modifier};
 
@@ -92,8 +92,8 @@ pub const TUI_POLL_INTERVAL_MS: u64 = 16;
 /// How often the game output follower checks the log file and the process status
 pub const GAME_OUTPUT_POLL_MS: u64 = 50;
 
-/// Maximum lines to display from fd stdout
-pub const FD_OUTPUT_LINES_MAX: usize = 50;
+/// Maximum number of path suggestions listed in the add inputs
+pub const MAX_PATH_SUGGESTIONS: usize = 50;
 
 /// File extensions to recognize as game addons
 pub const ADDON_EXTENSIONS: &[&str] = &["wad", "pk3"];

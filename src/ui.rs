@@ -33,7 +33,7 @@ use crate::types::{
     COLOR_MESSAGE_TEXT, COLOR_MISSING_ADDON_NAME, COLOR_SELECTED_ADDON, COLOR_SELECTED_FOLDER,
     COLOR_SELECTION, COLOR_SUGGESTION_FILE, COLOR_SUGGESTION_FOLDER, COLOR_TEXT_FIELD_FOCUSED,
     COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT,
-    CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, FD_OUTPUT_LINES_MAX, FOOTER_HEIGHT,
+    CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, MAX_PATH_SUGGESTIONS, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
     MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS, POPUP_HEIGHT_PERCENT,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_SCROLL_INCREMENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT,
@@ -160,7 +160,7 @@ impl AddMode {
 
         let (search_base, pattern) = App::parse_path_parts(input);
         let show_hidden = pattern.starts_with('.');
-        for line in crate::utils::list_files(&search_base, &pattern, &[], FD_OUTPUT_LINES_MAX) {
+        for line in crate::utils::list_files(&search_base, &pattern, MAX_PATH_SUGGESTIONS) {
             let is_folder = line.ends_with('/');
             let name = line.trim_end_matches('/');
             if (!show_hidden && name.starts_with('.'))
@@ -206,6 +206,16 @@ impl AddMode {
         self.error = None;
         self.refresh_suggestions();
         true
+    }
+}
+
+/// Shorten a path under `$HOME` to `~/...` for display.
+fn display_path(path: &str) -> String {
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() && Path::new(path).starts_with(&home) => {
+            format!("~{}", &path[home.trim_end_matches('/').len()..])
+        }
+        _ => path.to_string(),
     }
 }
 
@@ -648,7 +658,7 @@ impl App {
         title: &str,
         list_state: &mut ListState,
     ) {
-        let sug_height = (add_chunk.height as u16).saturating_sub(WIDGET_PADDING);
+        let sug_height = add_chunk.height.saturating_sub(WIDGET_PADDING);
         if sug_height > 0 {
             let sug_rect = ratatui::layout::Rect {
                 x: add_chunk.x,
@@ -729,10 +739,10 @@ impl App {
         let folders_only = mode.folders_only;
 
         if path.is_dir() {
-            self.config.add_folders(&[path.clone()]);
+            self.config.add_folders(std::slice::from_ref(&path));
             self.message = format!("Added folder: {}", path.display());
         } else if path.is_file() && !folders_only && is_addon_file(&path) {
-            let imported = crate::scan::import_from_files(&[path.clone()]);
+            let imported = crate::scan::import_from_files(std::slice::from_ref(&path));
             self.config.merge(imported);
             self.message = format!("Added addon: {}", path.display());
         } else {
@@ -1095,14 +1105,14 @@ impl App {
                 for name in &self.config.missing_addons {
                     report.push_str(&format!("  - {}\n", name));
                 }
-                report.push_str("\n");
+                report.push('\n');
             }
             if !self.config.missing_scan_paths.is_empty() {
                 report.push_str("The following scan paths are missing:\n\n");
                 for path in &self.config.missing_scan_paths {
                     report.push_str(&format!("  - {}\n", path));
                 }
-                report.push_str("\n");
+                report.push('\n');
             }
             report.push_str("Use R to rescan, C to clear missing, or I to ignore.\n");
             self.missing_report_text = report;
@@ -1821,14 +1831,8 @@ impl App {
 
         let is_double_click = if let Some(last_click) = self.last_mouse_click {
             let now = Instant::now();
-            if now.duration_since(last_click) < Duration::from_millis(MOUSE_DOUBLE_CLICK_MS)
-                && self.last_mouse_pos == Some((row, col))
-                && self.last_click_item == Some(actual_item)
-            {
-                true
-            } else {
-                false
-            }
+            now.duration_since(last_click) < Duration::from_millis(MOUSE_DOUBLE_CLICK_MS)
+                && self.last_mouse_pos == Some((row, col)) && self.last_click_item == Some(actual_item)
         } else {
             false
         };
@@ -2197,14 +2201,14 @@ impl App {
                         if is_missing_folder {
                             let line = Line::from(vec![
                                 Span::styled(format!("{} {} ({}): ", prefix, icon, child_count), style),
-                                Span::styled(format!("{} ", name), Style::reset()
+                                Span::styled(format!("{} ", display_path(name)), Style::reset()
                                     .fg(COLOR_MISSING_ADDON_NAME)
                                     .add_modifier(MODIFIER_CROSSED_OUT)),
                                 Span::styled("(missing scan path)", Style::reset()),
                             ]);
                             ListItem::new(line)
                         } else {
-                            let text = format!("{}{} {} ({})", prefix, icon, name, child_count);
+                            let text = format!("{}{} {} ({})", prefix, icon, display_path(name), child_count);
                             ListItem::new(text).style(style)
                         }
                     }
@@ -2437,8 +2441,7 @@ impl App {
         };
 
         let separator_line = Line::from(Span::styled(
-            std::iter::repeat('─')
-                .take(options_area.width as usize)
+            std::iter::repeat_n('─', options_area.width as usize)
                 .collect::<String>(),
             Style::reset(),
         ));
@@ -2462,12 +2465,13 @@ impl App {
             .scroll((self.missing_report_scroll_offset as u16, 0))
             .wrap(ratatui::widgets::Wrap { trim: true });
 
-        let mut options = Vec::new();
-        options.push("[R]escan");
-        options.push("        ");
-        options.push("[C]lear Missing");
-        options.push("        ");
-        options.push("[I]gnore & Continue");
+        let options = [
+            "[R]escan",
+            "        ",
+            "[C]lear Missing",
+            "        ",
+            "[I]gnore & Continue",
+        ];
         let selected_option = self.missing_report_list_state.selected().unwrap_or(2);
         let option_spans: Vec<Span> = options
             .iter()
@@ -2621,7 +2625,7 @@ impl App {
             1
         };
         let mut option_spans = Vec::new();
-        let options = vec!["  [OK] Save ", "  [Cancel] "];
+        let options = ["  [OK] Save ", "  [Cancel] "];
 
         for (i, opt) in options.iter().enumerate() {
             if btn_focused && i == selected_option {
@@ -2910,7 +2914,7 @@ impl App {
                         let line = Line::from(vec![
                             Span::styled(format!("{} {} ", prefix, checkbox), base_style),
                             Span::styled(
-                                format!("{} ", path),
+                                format!("{} ", display_path(path)),
                                 Style::reset()
                                     .fg(COLOR_MISSING_ADDON_NAME)
                                     .add_modifier(MODIFIER_CROSSED_OUT),
@@ -2919,7 +2923,7 @@ impl App {
                         ]);
                         ListItem::new(line)
                     } else {
-                        let text = format!("{}{} {}", prefix, checkbox, path);
+                        let text = format!("{}{} {}", prefix, checkbox, display_path(path));
                         ListItem::new(Span::styled(text, base_style))
                     }
                 })
@@ -3041,14 +3045,14 @@ pub fn run_tui(
                     report.push_str(&format!("  - {}\n", name));
                 }
             }
-            report.push_str("\n");
+            report.push('\n');
         }
         if !app.config.missing_scan_paths.is_empty() {
             report.push_str("The following scan paths are missing:\n\n");
             for path in &app.config.missing_scan_paths {
                 report.push_str(&format!("  - {}\n", path));
             }
-            report.push_str("\n");
+            report.push('\n');
         }
         report.push_str("Use R to rescan, C to clear missing, or I to ignore.\n");
         app.missing_report_text = report;

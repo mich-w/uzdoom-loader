@@ -41,9 +41,9 @@ fn sample_config_with_real_files() -> (Config, PathBuf) {
 fn test_toggle_addon_by_name() {
     let mut config = sample_config();
     config.toggle_addon_by_name("addon1");
-    assert_eq!(config.addons["addon1"].enabled, false);
+    assert!(!config.addons["addon1"].enabled);
     config.toggle_addon_by_name("addon1");
-    assert_eq!(config.addons["addon1"].enabled, true);
+    assert!(config.addons["addon1"].enabled);
 }
 
 #[test]
@@ -438,7 +438,7 @@ mod missing_search {
     fn test_find_files_by_name_recursive_full_path() {
         let root = tree("recursive");
         let names = vec!["moved.pk3".to_string(), "secret.wad".to_string(), "gone.wad".to_string()];
-        let found = find_files_by_name(&[root.clone()], &names, &AtomicBool::new(false));
+        let found = find_files_by_name(std::slice::from_ref(&root), &names, &AtomicBool::new(false));
         assert_eq!(found.get("moved.pk3"), Some(&root.join("deep/er/moved.pk3")));
         assert!(!found.contains_key("secret.wad"), "hidden dirs are skipped");
         assert!(!found.contains_key("gone.wad"));
@@ -465,7 +465,7 @@ mod missing_search {
         config.check_addon_paths();
         assert_eq!(config.missing_addons.len(), 2);
 
-        let result = search_missing_addons(&config.missing_addons, &[root.clone()], &AtomicBool::new(false));
+        let result = search_missing_addons(&config.missing_addons, std::slice::from_ref(&root), &AtomicBool::new(false));
         assert!(result.report.contains("1/2 found"), "{}", result.report);
         config.apply_missing_search(&result);
 
@@ -580,14 +580,14 @@ fn test_deleted_addon_under_scan_path_is_excluded_from_rescan() {
     std::fs::write(root.join("drop.pk3"), b"").unwrap();
 
     let mut config = Config::default();
-    config.add_folders(&[root.clone()]);
+    config.add_folders(std::slice::from_ref(&root));
     assert_eq!(config.addons.len(), 2);
 
     config.delete_addon_by_name("drop.pk3");
     config.rescan_configured_folders();
     assert!(!config.addons.contains_key("drop.pk3"), "deleted addon must not come back");
 
-    config.add_folders(&[root.clone()]);
+    config.add_folders(std::slice::from_ref(&root));
     assert!(config.addons.contains_key("drop.pk3"), "re-adding the folder restores it");
 }
 

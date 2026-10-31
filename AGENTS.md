@@ -15,7 +15,7 @@ cargo run -- --fake-launch          # TUI, but "launch" runs a fake process that
 cargo run -- --folder ~/doom/mods   # import a folder (recursive scan), save config, then start the TUI
 cargo run -- a.pk3 b.wad            # import files (enabled), register their parent folders, then TUI
 cargo test                          # all tests (tests/*.rs, run against the lib crate)
-cargo clippy --all-targets          # lint (currently ~33 warnings, mostly style)
+cargo clippy --all-targets          # lint (keep it warning-free)
 ./coverage.sh                       # cargo-llvm-cov → target/coverage/{lcov.info,html/}
 ```
 
@@ -41,7 +41,7 @@ starting the TUI.
 ```
 src/
   main.rs    entry point: logging setup, CLI import → config save, non-TTY dump, run_tui()
-  lib.rs     re-exports all modules so tests/ can use them (main.rs declares the same modules again)
+  lib.rs     declares all modules; main.rs and tests/ use them through the `uzdoom_loader` crate
   cli.rs     clap `AppArgs`
   config.rs  Config / Settings / AddonInfo / FolderInfo, JSON load/save, scanning, ordering, missing-file logic
   scan.rs    import_from_files(): files from CLI or add mode → Config
@@ -114,10 +114,10 @@ Things that are easy to get wrong:
 - **Saving.** `Config::save()` is atomic (writes `<file>.tmp`, then renames). The TUI autosaves at most
   once per `AUTOSAVE_INTERVAL_MS` when the serialized config changed (`App::autosave`), and saves again
   on exit.
-- **"fd" names are historical.** The `fd` tool is no longer used. `utils::list_files()` (walkdir,
-  depth 1, case-insensitive prefix match) drives the path suggestions; `FD_OUTPUT_LINES_MAX` keeps its
-  old name. Missing addons are found by `config::find_files_by_name()`: one recursive walk over the
-  scan folders and then `$HOME`, skipping hidden and trash dirs.
+- **File search.** `utils::list_files()` (one directory, case-insensitive prefix match, sorted)
+  drives the path suggestions. Missing addons are found by `config::find_files_by_name()`: one
+  recursive walk over the scan folders and then `$HOME`, skipping hidden and trash dirs. (Older versions
+  shelled out to `fd`; that is gone.)
 
 ## Launching (`run.rs`)
 
@@ -200,4 +200,4 @@ returned an error.
   (`uzdoom_loader::...`), so new items must be `pub`.
 - `uzdoom-loader.json` is git-ignored user data. Don't commit it or rely on its contents in tests.
 - Dependencies: ratatui 0.29, crossterm 0.28, clap 4 (derive), serde/serde_json, walkdir, shlex,
-  tracing/tracing-subscriber, atty (unmaintained; replace with `std::io::IsTerminal`).
+  tracing/tracing-subscriber. Prefer std over new crates (e.g. `std::io::IsTerminal`).

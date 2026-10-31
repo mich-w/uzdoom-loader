@@ -10,6 +10,7 @@ use tracing::{info, warn};
 use crate::types::{ADDON_EXTENSIONS, SCAN_EXCLUDE_DIRS};
 
 #[derive(Serialize, Deserialize, Clone)]
+#[derive(Default)]
 pub struct Config {
     pub addons: BTreeMap<String, AddonInfo>,
     pub addon_order: Vec<String>,
@@ -64,21 +65,6 @@ pub struct FolderInfo {
     pub selected: bool,
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Config {
-            addons: BTreeMap::new(),
-            addon_order: Vec::new(),
-            folders: BTreeMap::new(),
-            tree_expanded: BTreeMap::new(),
-            excluded_paths: BTreeSet::new(),
-            settings: Settings::default(),
-            missing_addons: Vec::new(),
-            missing_scan_paths: Vec::new(),
-            load_warning: None,
-        }
-    }
-}
 
 impl Config {
     pub fn load(path: &Path) -> Self {
@@ -89,8 +75,7 @@ impl Config {
                     Ok(c) => c,
                     Err(e) => {
                         warn!("Failed to parse config: {}, using default", e);
-                        let mut config = Config::default();
-                        config.load_warning = Some(match Self::backup_invalid(path) {
+                        let warning = match Self::backup_invalid(path) {
                             Ok(backup) => format!(
                                 "Config {} is invalid ({}). It was backed up to {}; starting empty.",
                                 path.display(), e, backup.display()
@@ -99,8 +84,11 @@ impl Config {
                                 "Config {} is invalid ({}) and could not be backed up ({}); starting empty.",
                                 path.display(), e, err
                             ),
-                        });
-                        return config;
+                        };
+                        return Config {
+                            load_warning: Some(warning),
+                            ..Config::default()
+                        };
                     }
                 };
 

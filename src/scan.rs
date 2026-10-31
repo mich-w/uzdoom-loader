@@ -15,7 +15,7 @@ pub fn import_from_files(file_paths: &[PathBuf]) -> crate::config::Config {
         info!("Processing file: {}", file.display());
 
         let resolved_path = crate::config::Config::resolve_addon_path(file.to_string_lossy().as_ref());
-        if resolved_path != file.to_string_lossy().to_string() {
+        if resolved_path != file.to_string_lossy() {
             info!("  Resolved: {}", resolved_path);
         }
 

@@ -1,6 +1,7 @@
-/// Single-line text editing shared by the path inputs and the Edit Args fields.
-///
-/// `cursor` is a char index (0..=char count), never a byte offset.
+//! Single-line text editing shared by the path inputs and the Edit Args fields.
+//!
+//! `cursor` is a char index (0..=char count), never a byte offset.
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::path::PathBuf;
 

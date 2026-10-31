@@ -1,4 +1,4 @@
-/// Utility functions for the uzdoom-loader application
+//! Utility functions for the uzdoom-loader application
 
 /// Check if a command is available in the system PATH
 pub fn is_command_available(command: &str) -> bool {
@@ -17,47 +17,24 @@ pub fn is_command_available(command: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// List files/directories matching a pattern in a base directory.
-pub fn list_files(
-    search_base: &std::path::Path,
-    pattern: &str,
-    args: &[&str],
-    max_results: usize,
-) -> Vec<String> {
+/// List entries of `search_base` (not recursive) whose names start with `pattern`, ignoring case.
+/// Directories (including symlinks to directories) get a trailing `/`.
+pub fn list_files(search_base: &std::path::Path, pattern: &str, max_results: usize) -> Vec<String> {
     let mut result = Vec::new();
     let pattern_lower = pattern.to_lowercase();
 
     let dir = walkdir::WalkDir::new(search_base)
         .max_depth(1)
         .min_depth(1)
-        .same_file_system(true);
-
-    for arg in args {
-        match *arg {
-            "--type" | "-i" | "--no-ignore" | "--hidden" | "--exclude" | "--max-depth" => {
-                // walkdir handles these differently
-            }
-            _ => {}
-        }
-    }
+        .sort_by_file_name();
 
     for entry in dir.into_iter().filter_map(|e| e.ok()) {
         let file_name = entry.file_name().to_string_lossy();
-        let file_name_lower = file_name.to_lowercase();
-
-        let matches_pattern = if pattern.is_empty() {
-            true
-        } else if file_name_lower.starts_with(&pattern_lower) {
-            true
-        } else {
-            false
-        };
-
-        if !matches_pattern {
+        if !file_name.to_lowercase().starts_with(&pattern_lower) {
             continue;
         }
 
-        if entry.file_type().is_dir() {
+        if entry.path().is_dir() {
             result.push(format!("{}/", file_name));
         } else {
             result.push(file_name.to_string());

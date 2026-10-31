@@ -18,7 +18,7 @@ fn test_menu_commands_list() {
     let config = Config::default();
     let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
     let commands = app.get_menu_commands();
-    assert!(commands.len() > 0);
+    assert!(!commands.is_empty());
     let action_names: Vec<_> = commands.iter().map(|(name, _, _)| *name).collect();
     assert!(action_names.contains(&"Toggle Selection"));
     assert!(action_names.contains(&"Launch"));
@@ -30,7 +30,7 @@ fn test_menu_commands_list() {
 #[test]
 fn test_folder_menu_commands_list() {
     let commands = App::get_folder_menu_commands();
-    assert!(commands.len() > 0);
+    assert!(!commands.is_empty());
     let action_names: Vec<_> = commands.iter().map(|(name, _, _)| *name).collect();
     assert!(action_names.contains(&"Add Folder"));
     assert!(action_names.contains(&"Remove Folder"));
@@ -42,7 +42,7 @@ fn test_folder_menu_commands_list() {
 #[test]
 fn test_help_items_list() {
     let items = App::get_help_items();
-    assert!(items.len() > 0);
+    assert!(!items.is_empty());
     let names: Vec<_> = items.iter().map(|(name, _)| *name).collect();
     assert!(names.contains(&"Navigate Up"));
     assert!(names.contains(&"Quit"));
@@ -74,14 +74,14 @@ fn test_folder_menu_action_tuple_count() {
 fn test_app_new_empty_config() {
     let config = Config::default();
     let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
-    assert!(app.is_add_mode() == false);
+    assert!(!app.is_add_mode());
 }
 
 #[test]
 fn test_app_new_with_config() {
     let config = sample_config();
     let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
-    assert!(app.get_tree_items().len() > 0);
+    assert!(!app.get_tree_items().is_empty());
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn test_get_tree_items_basic() {
     let config = sample_config();
     let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
     let items = app.get_tree_items();
-    assert!(items.len() > 0);
+    assert!(!items.is_empty());
     assert!(matches!(items[0], TreeItem::Folder { .. }));
 }
 

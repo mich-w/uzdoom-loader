@@ -1,36 +1,22 @@
-mod cli;
-mod config;
-mod input;
-mod log;
-mod run;
-mod scan;
-mod types;
-mod ui;
-mod utils;
+use std::io::IsTerminal;
 
 use clap::Parser;
 use tracing::{error, info, warn};
 
-use crate::cli::AppArgs;
-use crate::config::Config;
-use crate::log::init_log_file;
-use crate::run::config_path;
-use crate::utils::resolve_game_exec;
-use crate::scan::import_from_files;
-use crate::ui::run_tui;
+use uzdoom_loader::cli::AppArgs;
+use uzdoom_loader::config::Config;
+use uzdoom_loader::log::{init_log_file, StderrUnlessTui};
+use uzdoom_loader::run::config_path;
+use uzdoom_loader::scan::import_from_files;
+use uzdoom_loader::ui::run_tui;
+use uzdoom_loader::utils::resolve_game_exec;
 
 fn is_tty() -> bool {
-    atty::is(atty::Stream::Stdout)
+    std::io::stdout().is_terminal()
 }
 
 fn init_logging(logging: bool, debug: bool) {
-    let filter = if debug {
-        "debug"
-    } else if logging {
-        "debug"
-    } else {
-        "info"
-    };
+    let filter = if debug || logging { "debug" } else { "info" };
 
     if logging {
         if let Some((path, log_file)) = init_log_file() {
@@ -57,7 +43,7 @@ fn init_logging(logging: bool, debug: bool) {
         .with_target(false)
         .with_ansi(false)
         .without_time()
-        .with_writer(|| crate::log::StderrUnlessTui)
+        .with_writer(|| StderrUnlessTui)
         .init();
 }
 
