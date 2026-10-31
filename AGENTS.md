@@ -53,6 +53,7 @@ src/
 tests/
   config_tests.rs  Config manipulation (toggle, delete, move, swap_groups, folders, paths)
   ui_tests.rs      App construction, tree building, menu/help lists, config save/load round trips
+  run_tests.rs     LaunchCommand shapes, real process output/exit/stop via `sh -c`
   utils_tests.rs   is_command_available, resolve_game_exec
 ```
 
@@ -92,23 +93,31 @@ Things that are easy to get wrong:
   tree expand/collapse state. `set_folder_expanded()` inserts missing keys, so expanding a sub-folder
   in the Addons tab turns it into a scan path.
 - **Load has side effects.** `Config::load()` rescans every folder in `folders` recursively (new files
-  are added disabled) and recomputes the missing lists. If parsing fails it returns an empty default,
-  and the TUI saves that on exit.
+  are added disabled) and recomputes the missing lists. If parsing fails, the file is copied to
+  `<name>.invalid-<unix time>` and an empty default is returned with `load_warning` set (shown in
+  the message bar).
 - **Saving happens only on clean TUI exit** (`run_tui` end), when Edit Args is confirmed, and when
   suggestions are toggled.
 - **"fd" names are historical.** The `fd` tool is no longer used. `utils::list_files()` (walkdir,
-  depth 1, case-insensitive prefix match) drives the path suggestions and the missing-file search;
-  `FD_OUTPUT_LINES_MAX`, `search_with_fd` and `rescan_missing_with_fd` keep their old names.
+  depth 1, case-insensitive prefix match) drives the path suggestions; `FD_OUTPUT_LINES_MAX` keeps its
+  old name. Missing addons are found by `config::find_files_by_name()`: one recursive walk over the
+  scan folders and then `$HOME`, skipping hidden and trash dirs.
 
 ## Launching (`run.rs`)
 
-`pre_args` and `post_args` are split with `shlex`. If `pre_args` starts with `prime-run`, that becomes the
-program and the game binary its argument. The command is built in two places that must stay in sync:
-`build_launch_command()` (the logged string) and `spawn_game_process()` (the real `Command`). The game
-runs in a background thread with stdout/stderr piped into an `mpsc` channel that
-`App::check_console_output()` drains every frame. The Console buffer is capped at
-`CONSOLE_OUTPUT_MAX_LINES`. `spawn_fake_process()` imitates this for `--fake-launch` and can be
-stopped from the menu ("Terminate Fake").
+`LaunchCommand::new(settings, binary, addons)` builds the command line, and both the real and the
+fake launcher use it. `pre_args` is a command prefix: leading `NAME=value` tokens become env vars, and
+the rest is a wrapper chain (`prime-run`, `gamemoderun mangohud`, …) that gets the binary as its first
+argument. Addons are passed once, after `-file`, followed by `post_args`. `display()` gives the
+shell-quoted form shown in the Console.
+
+`spawn_game_process()` starts the game in its own process group, with stdout/stderr going to
+`log::game_log_path()` (`$XDG_STATE_HOME/uzdoom-loader/game.log`) instead of a pipe, so the game survives
+the loader exiting. A thread follows that file and sends `GameEvent::Output` lines, then one
+`GameEvent::Exited { message, failed }`. `GameProcess::stop()` kills the game. `spawn_fake_process()`
+(`--fake-launch`) produces the same events. In the TUI, `App::game` holds the running process,
+`check_console_output()` drains it every frame, and a failed exit opens the Launch Error popup with
+the last console lines.
 
 ## TUI (`ui.rs`)
 
@@ -122,22 +131,27 @@ move the cursor in the input fields.
 Command-menu actions (`MenuAction` → `action_*`) re-implement the Addons tab key handlers
 (`handle_addons_tab_key`). If you change one behaviour, change both.
 
-The missing report rescan runs in a thread. It takes `self.config` with `std::mem::replace`, so while
-the thread runs, `App` holds an empty default config, and `check_scan_complete()` puts the real one back.
+The missing report rescan (`search_missing_addons`) runs in a thread that gets only the missing names and
+search roots. `check_scan_complete()` applies the result with `Config::apply_missing_search()`. `Esc`
+cancels it through `scan_cancel`.
+
+`run_tui()` wraps the loop in a `TerminalGuard` (raw mode, alternate screen, mouse capture, plus a
+panic hook that restores the terminal). It always saves the config afterwards, even if the loop
+returned an error.
 
 ### Keys
 
 | Context                       | Keys                                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------- |
 | Everywhere (no popup)         | `Tab` / `Shift+Tab` cycle Addons → Scan Paths → Console; `Enter`/`Esc` dismiss message            |
-| Addons                        | `q` quit · `r` launch · `p` add path · `m` menu · `h` help · `e` edit launch args                 |
+| Addons                        | `q` quit · `r` launch · `t` stop game · `p` add path · `m` menu · `h` help · `e` edit launch args  |
 |                               | `↑↓`/`k j` move (skips missing addons) · `PgUp/PgDn` ±10 · `←/→` collapse/expand                  |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |
 |                               | `w`/`s` move addon or folder group up/down · `Delete` remove addon or folder                      |
 | Scan Paths                    | `↑↓`/`k j` · `Space` toggle checkbox · `a`/`d` select/deselect all · `p` add folder               |
 |                               | `Delete` remove folder (and its direct addons) · `m` folder menu · `q` quit                       |
-| Console                       | `PgUp/PgDn` scroll (PgDn to bottom re-enables autoscroll) · `m` menu · `q` quit                   |
+| Console                       | `PgUp/PgDn` scroll (PgDn to bottom re-enables autoscroll) · `t` stop game · `m` menu · `q` quit   |
 | Add path / Add folder         | type path · `Tab` toggle suggestions · `↑↓` pick · `Enter` fill/confirm · `Esc` cancel            |
 | Edit Args (`e`)               | `Tab`/`↑↓` focus · `←→` cursor or button · `Enter` on OK/Cancel · `Esc` close                     |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (Esc cancels a running scan) · `←→` · `Enter`   |
@@ -151,8 +165,8 @@ Args, so those letters cannot be typed there. The help popup (`get_help_items`) 
 
 - Match the existing style: plain `match` on `KeyCode`, `Style::reset()`-based styling, colors and
   sizes come from `types.rs` constants (add a constant rather than a literal).
-- Keep `tracing` logging, but nothing may write to stdout or stderr while the TUI is running (the
-  default subscriber writes to stderr; see open bugs).
+- Use `tracing` for logging, never `println!`/`eprintln!` while the TUI is running. The stderr
+  subscriber writes through `log::StderrUnlessTui`, which drops output while `log::TUI_ACTIVE` is set.
 - New behaviour in `config.rs` gets a test in `tests/config_tests.rs`. Tests use the lib crate
   (`uzdoom_loader::...`), so new items must be `pub`.
 - `uzdoom-loader.json` is git-ignored user data. Don't commit it or rely on its contents in tests.

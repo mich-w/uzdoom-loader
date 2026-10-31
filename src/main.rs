@@ -56,7 +56,7 @@ fn init_logging(logging: bool, debug: bool) {
         .with_target(false)
         .with_ansi(false)
         .without_time()
-        .with_writer(std::io::stderr)
+        .with_writer(|| crate::log::StderrUnlessTui)
         .init();
 }
 

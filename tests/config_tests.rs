@@ -418,3 +418,80 @@ fn test_addon_order_preserved_after_removal() {
     config.delete_addon_by_name("addon2");
     assert_eq!(config.addon_order, vec!["addon1", "addon3", "addon4"]);
 }
+
+mod missing_search {
+    use std::path::PathBuf;
+    use std::sync::atomic::AtomicBool;
+    use uzdoom_loader::config::{find_files_by_name, search_missing_addons, AddonInfo, Config};
+
+    fn tree(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("uzdoom-loader-search-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("deep/er")).unwrap();
+        std::fs::create_dir_all(root.join(".hidden")).unwrap();
+        std::fs::write(root.join("deep/er/moved.pk3"), b"").unwrap();
+        std::fs::write(root.join(".hidden/secret.wad"), b"").unwrap();
+        root
+    }
+
+    #[test]
+    fn test_find_files_by_name_recursive_full_path() {
+        let root = tree("recursive");
+        let names = vec!["moved.pk3".to_string(), "secret.wad".to_string(), "gone.wad".to_string()];
+        let found = find_files_by_name(&[root.clone()], &names, &AtomicBool::new(false));
+        assert_eq!(found.get("moved.pk3"), Some(&root.join("deep/er/moved.pk3")));
+        assert!(!found.contains_key("secret.wad"), "hidden dirs are skipped");
+        assert!(!found.contains_key("gone.wad"));
+    }
+
+    #[test]
+    fn test_find_files_by_name_cancelled() {
+        let root = tree("cancel");
+        let found = find_files_by_name(&[root], &["moved.pk3".to_string()], &AtomicBool::new(true));
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn test_search_and_apply_missing() {
+        let root = tree("apply");
+        let mut config = Config::default();
+        for name in ["moved.pk3", "gone.wad"] {
+            config.addons.insert(
+                name.to_string(),
+                AddonInfo { path: format!("/nowhere/{}", name), enabled: true },
+            );
+            config.addon_order.push(name.to_string());
+        }
+        config.check_addon_paths();
+        assert_eq!(config.missing_addons.len(), 2);
+
+        let result = search_missing_addons(&config.missing_addons, &[root.clone()], &AtomicBool::new(false));
+        assert!(result.report.contains("1/2 found"), "{}", result.report);
+        config.apply_missing_search(&result);
+
+        assert_eq!(config.addons["moved.pk3"].path, root.join("deep/er/moved.pk3").to_string_lossy());
+        assert_eq!(config.missing_addons, vec!["gone.wad".to_string()]);
+    }
+}
+
+#[test]
+fn test_load_invalid_json_backs_up_file() {
+    let dir = std::env::temp_dir().join(format!("uzdoom-loader-invalid-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cfg.json");
+    std::fs::write(&path, "{ not json").unwrap();
+
+    let config = Config::load(&path);
+    assert!(config.addons.is_empty());
+    let warning = config.load_warning.expect("should warn about invalid config");
+    assert!(warning.contains("backed up"), "{}", warning);
+
+    let backups: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with("cfg.json.invalid-"))
+        .collect();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(std::fs::read_to_string(backups[0].path()).unwrap(), "{ not json");
+}

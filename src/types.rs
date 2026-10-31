@@ -89,6 +89,9 @@ pub const HELP_MENU_WIDTH: u16 = 60;
 /// UI timing
 pub const TUI_POLL_INTERVAL_MS: u64 = 16;
 
+/// How often the game output follower checks the log file and the process status
+pub const GAME_OUTPUT_POLL_MS: u64 = 50;
+
 /// Maximum lines to display from fd stdout
 pub const FD_OUTPUT_LINES_MAX: usize = 50;
 
@@ -134,6 +137,9 @@ pub const PAGE_JUMP_ITEMS: usize = 10;
 
 /// Maximum number of lines to keep in console output buffer
 pub const CONSOLE_OUTPUT_MAX_LINES: usize = 1000;
+
+/// Console lines shown in the error popup when the game exits with an error
+pub const LAUNCH_ERROR_TAIL_LINES: usize = 8;
 
 /// Number of lines to drain when console output exceeds maximum
 pub const CONSOLE_OUTPUT_DRAIN_AMOUNT: usize = 500;

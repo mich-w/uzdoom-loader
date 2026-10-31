@@ -3,7 +3,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -21,6 +20,9 @@ pub struct Config {
     pub missing_addons: Vec<String>,
     #[serde(default)]
     pub missing_scan_paths: Vec<String>,
+    /// Problem found while loading (e.g. unreadable JSON), shown once in the TUI message bar.
+    #[serde(skip)]
+    pub load_warning: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -64,6 +66,7 @@ impl Default for Config {
             settings: Settings::default(),
             missing_addons: Vec::new(),
             missing_scan_paths: Vec::new(),
+            load_warning: None,
         }
     }
 }
@@ -77,7 +80,18 @@ impl Config {
                     Ok(c) => c,
                     Err(e) => {
                         warn!("Failed to parse config: {}, using default", e);
-                        return Config::default();
+                        let mut config = Config::default();
+                        config.load_warning = Some(match Self::backup_invalid(path) {
+                            Ok(backup) => format!(
+                                "Config {} is invalid ({}). It was backed up to {}; starting empty.",
+                                path.display(), e, backup.display()
+                            ),
+                            Err(err) => format!(
+                                "Config {} is invalid ({}) and could not be backed up ({}); starting empty.",
+                                path.display(), e, err
+                            ),
+                        });
+                        return config;
                     }
                 };
 
@@ -95,6 +109,19 @@ impl Config {
                 Config::default()
             }
         }
+    }
+
+    /// Copy an unparseable config aside so the empty default saved on exit doesn't destroy it.
+    fn backup_invalid(path: &Path) -> io::Result<PathBuf> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(".invalid-{}", stamp));
+        let backup = path.with_file_name(name);
+        fs::copy(path, &backup)?;
+        Ok(backup)
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
@@ -155,48 +182,28 @@ impl Config {
         info!("Removed {} missing addons and {} missing scan paths from config", addons_to_remove.len(), scan_path_count);
     }
 
-    pub fn rescan_missing_with_fd(&mut self, cancel: &Arc<AtomicBool>) -> String {
-        let total = self.missing_addons.len();
-        let mut results = String::new();
-        let mut found = 0usize;
-        let mut not_found = 0usize;
-        let mut still_missing = Vec::new();
+    /// Where to look for missing addons: existing scan folders first, then `$HOME`.
+    pub fn missing_search_roots(&self) -> Vec<PathBuf> {
+        let mut roots: Vec<PathBuf> = self
+            .folders
+            .keys()
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+            .collect();
+        if let Ok(home) = std::env::var("HOME") {
+            roots.push(PathBuf::from(home));
+        }
+        roots
+    }
 
-        for name in self.missing_addons.iter() {
-            if cancel.load(Ordering::SeqCst) {
-                results.push_str("\nScan interrupted by user.\n");
-                break;
-            }
-
-            if let Some(_addon) = self.addons.get(name) {
-                results.push_str(&format!("Rescanning: {}...\n", name));
-                if let Some(new_path) = Self::search_with_fd(name) {
-                    results.push_str(&format!("  Found: {}\n", new_path.display()));
-                    if let Some(info) = self.addons.get_mut(name) {
-                        info.path = new_path.to_string_lossy().to_string();
-                    }
-                    found += 1;
-                } else {
-                    results.push_str("  Not found\n");
-                    not_found += 1;
-                    still_missing.push(name.clone());
-                }
+    /// Record paths found by `search_missing_addons` and keep the rest marked as missing.
+    pub fn apply_missing_search(&mut self, result: &MissingSearch) {
+        for (name, path) in &result.found {
+            if let Some(info) = self.addons.get_mut(name) {
+                info.path = path.to_string_lossy().to_string();
             }
         }
-
-        self.missing_addons = still_missing;
-
-        if results.contains("interrupted") {
-            // Do nothing, already added message
-        } else if total == 0 {
-            results.push_str("No missing addons to rescan.\n");
-        } else if not_found == 0 {
-            results.push_str(&format!("\nRescan complete: {found}/{total} addons found.\n"));
-        } else {
-            results.push_str(&format!("\nRescan complete: {found}/{total} found, {not_found} still missing.\n"));
-        }
-
-        results
+        self.missing_addons.retain(|name| !result.found.iter().any(|(n, _)| n == name));
     }
 
     pub fn toggle_addon_by_name(&mut self, name: &str) {
@@ -480,74 +487,19 @@ impl Config {
 
         if let Some(filename) = pb.file_name() {
             let filename_str = filename.to_string_lossy().to_string();
-            if let Some(resolved) = Self::search_with_fd(&filename_str) {
-                return resolved.to_string_lossy().to_string();
-            }
-        }
-
-        path.to_string()
-    }
-
-    #[allow(dead_code)]
-    fn resolve_paths(&self) -> Config {
-        let mut new_addons = BTreeMap::new();
-        let mut new_order = Vec::new();
-
-        for name in &self.addon_order {
-            if let Some(addon) = self.addons.get(name) {
-                let path = PathBuf::from(&addon.path);
-                if path.is_file() {
-                    new_addons.insert(name.clone(), addon.clone());
-                    new_order.push(name.clone());
-                } else {
-                    warn!("Addon not found: {} (was: {})", name, path.display());
-                    if let Some(filename) = path.file_name() {
-                        let filename_str = filename.to_string_lossy().to_string();
-                        if let Some(resolved) = Self::search_with_fd(&filename_str) {
-                            info!("  Resolved via fd: {}", resolved.display());
-                            new_addons.insert(name.clone(), AddonInfo {
-                                path: resolved.to_string_lossy().to_string(),
-                                enabled: addon.enabled,
-                            });
-                            new_order.push(name.clone());
-                            continue;
-                        }
-                    }
-                    warn!("  Could not resolve via fd, keeping original path");
-                    new_addons.insert(name.clone(), addon.clone());
-                    new_order.push(name.clone());
+            if let Ok(home) = std::env::var("HOME") {
+                let found = find_files_by_name(
+                    &[PathBuf::from(home)],
+                    std::slice::from_ref(&filename_str),
+                    &AtomicBool::new(false),
+                );
+                if let Some(resolved) = found.get(&filename_str) {
+                    return resolved.to_string_lossy().to_string();
                 }
             }
         }
 
-        Config {
-            addons: new_addons,
-            addon_order: new_order,
-            folders: self.folders.clone(),
-            settings: self.settings.clone(),
-            missing_addons: self.missing_addons.clone(),
-            missing_scan_paths: self.missing_scan_paths.clone(),
-        }
-    }
-
-    fn search_with_fd(filename: &str) -> Option<PathBuf> {
-        let home_dir = std::env::var("HOME").ok()?;
-
-        let results = crate::utils::list_files(
-            std::path::Path::new(&home_dir),
-            filename,
-            &[],
-            10,
-        );
-
-        for line in results {
-            let path = PathBuf::from(&line);
-            if !line.is_empty() && path.is_file() {
-                return Some(path);
-            }
-        }
-
-        None
+        path.to_string()
     }
 
     pub fn add_folders(&mut self, folder_paths: &[PathBuf]) {
@@ -573,4 +525,89 @@ impl Config {
             }
         }
     }
+}
+
+/// Outcome of a missing-addon search; produced off the UI thread, applied with
+/// `Config::apply_missing_search`.
+pub struct MissingSearch {
+    pub found: Vec<(String, PathBuf)>,
+    pub report: String,
+}
+
+/// Look for each missing addon by file name under `roots` (one recursive walk for all of them).
+pub fn search_missing_addons(names: &[String], roots: &[PathBuf], cancel: &AtomicBool) -> MissingSearch {
+    let mut report = String::new();
+    if names.is_empty() {
+        report.push_str("No missing addons to rescan.\n");
+        return MissingSearch { found: Vec::new(), report };
+    }
+
+    for root in roots {
+        report.push_str(&format!("Searching {}\n", root.display()));
+    }
+    let found_map = find_files_by_name(roots, names, cancel);
+
+    let mut found = Vec::new();
+    for name in names {
+        match found_map.get(name) {
+            Some(path) => {
+                report.push_str(&format!("  Found: {} -> {}\n", name, path.display()));
+                found.push((name.clone(), path.clone()));
+            }
+            None => report.push_str(&format!("  Not found: {}\n", name)),
+        }
+    }
+
+    if cancel.load(Ordering::SeqCst) {
+        report.push_str("\nScan interrupted by user.\n");
+    }
+    let total = names.len();
+    let still_missing = total - found.len();
+    if still_missing == 0 {
+        report.push_str(&format!("\nRescan complete: {}/{} addons found.\n", found.len(), total));
+    } else {
+        report.push_str(&format!(
+            "\nRescan complete: {}/{} found, {} still missing.\n",
+            found.len(), total, still_missing
+        ));
+    }
+
+    MissingSearch { found, report }
+}
+
+/// Walk `roots` (skipping hidden and trash directories, staying on one filesystem) and return the
+/// first file found for each of `names`. Stops early once everything is found or `cancel` is set.
+pub fn find_files_by_name(
+    roots: &[PathBuf],
+    names: &[String],
+    cancel: &AtomicBool,
+) -> std::collections::HashMap<String, PathBuf> {
+    let mut wanted: std::collections::HashSet<&str> = names.iter().map(String::as_str).collect();
+    let mut found = std::collections::HashMap::new();
+
+    for root in roots {
+        let walker = walkdir::WalkDir::new(root)
+            .same_file_system(true)
+            .into_iter()
+            .filter_entry(|e| {
+                e.depth() == 0 || {
+                    let name = e.file_name().to_str().unwrap_or("");
+                    !name.starts_with('.') && !SCAN_EXCLUDE_DIRS.contains(&name)
+                }
+            });
+        for entry in walker.filter_map(|e| e.ok()) {
+            if wanted.is_empty() || cancel.load(Ordering::SeqCst) {
+                return found;
+            }
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            if let Some(name) = entry.file_name().to_str() {
+                if wanted.remove(name) {
+                    found.insert(name.to_string(), entry.path().to_path_buf());
+                }
+            }
+        }
+    }
+    found
 }

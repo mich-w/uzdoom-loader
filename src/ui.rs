@@ -36,12 +36,12 @@ use crate::types::{
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
     MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS, POPUP_HEIGHT_PERCENT,
     REPORT_HEIGHT_PERCENT, REPORT_SCROLL_INCREMENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT,
-    TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, WIDGET_PADDING,
+    TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, WIDGET_PADDING, LAUNCH_ERROR_TAIL_LINES,
 };
 
 use tracing::info;
 
-use crate::config::Config;
+use crate::config::{search_missing_addons, Config, MissingSearch};
 use crate::run;
 
 #[derive(Debug)]
@@ -67,19 +67,17 @@ pub struct App {
     console_scroll_offset: usize,
     console_scrollbar_state: ScrollbarState,
     current_tab: Tab,
+    exec_available: bool,
     fake_launch: bool,
-    fake_running: bool,
-    fake_stop: Arc<AtomicBool>,
-    fake_thread_handle: Option<thread::JoinHandle<()>>,
     folder_add_mode: Option<FolderAddMode>,
     folder_list_rect: Option<ratatui::layout::Rect>,
     folder_list_state: ListState,
     folder_menu_list_state: ListState,
     folder_menu_mode: bool,
     folder_menu_scrollbar_state: ScrollbarState,
+    game: Option<run::GameProcess>,
     game_exec: String,
     game_process_running: bool,
-    game_process_rx: Option<mpsc::Receiver<String>>,
     help_list_state: ListState,
     help_mode: bool,
     help_scrollbar_state: ScrollbarState,
@@ -107,7 +105,7 @@ pub struct App {
     missing_report_text: String,
     running: bool,
     scan_cancel: Arc<AtomicBool>,
-    scan_handle: Option<thread::JoinHandle<(String, Config, PathBuf)>>,
+    scan_handle: Option<thread::JoinHandle<MissingSearch>>,
     scan_interrupted: bool,
     scroll_offset: usize,
     selected_item: usize,
@@ -294,7 +292,7 @@ pub enum MenuAction {
     ToggleSuggestions,
     RescanMissing,
     LaunchConfig,
-    TerminateFake,
+    StopGame,
     ToggleConsoleAutoscroll,
     Quit,
 }
@@ -306,17 +304,19 @@ impl App {
         if !welcome {
             list_state.select(Some(0));
         }
+        let message = config.load_warning.clone().unwrap_or_default();
         App {
             config,
             config_file,
             list_state,
             selected_item: 0,
-            message: String::new(),
+            message,
             running: true,
+            exec_available: crate::utils::is_command_available(game_exec),
+            game: None,
             game_exec: game_exec.to_string(),
             welcome,
             fake_launch,
-            fake_running: false,
             launch_config_mode: false,
             last_mouse_click: None,
             last_mouse_pos: None,
@@ -358,10 +358,7 @@ impl App {
             console_scrollbar_state: ScrollbarState::default(),
             console_rect: None,
             console_autoscroll: true,
-            game_process_rx: None,
             game_process_running: false,
-            fake_stop: Arc::new(AtomicBool::new(false)),
-            fake_thread_handle: None,
         }
     }
 
@@ -374,24 +371,42 @@ impl App {
     }
 
     fn check_console_output(&mut self) {
-        if let Some(rx) = &self.game_process_rx {
-            loop {
-                match rx.try_recv() {
-                    Ok(line) => {
-                        self.console_output.push(line);
-                    }
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(mpsc::TryRecvError::Disconnected) => {
-                        self.game_process_running = false;
-                        break;
-                    }
+        let Some(game) = &self.game else {
+            return;
+        };
+        let mut exit = None;
+        loop {
+            match game.events.try_recv() {
+                Ok(run::GameEvent::Output(line)) => self.console_output.push(line),
+                Ok(run::GameEvent::Exited { message, failed }) => {
+                    self.console_output.push(format!("--- {} ---", message));
+                    exit = Some((message, failed));
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    exit.get_or_insert(("Game process ended".to_string(), false));
+                    break;
                 }
             }
-            if self.console_output.len() > CONSOLE_OUTPUT_MAX_LINES {
-                self.console_output.drain(..CONSOLE_OUTPUT_DRAIN_AMOUNT);
-                self.console_scroll_offset = self
-                    .console_scroll_offset
-                    .saturating_sub(CONSOLE_OUTPUT_DRAIN_AMOUNT);
+        }
+        if self.console_output.len() > CONSOLE_OUTPUT_MAX_LINES {
+            self.console_output.drain(..CONSOLE_OUTPUT_DRAIN_AMOUNT);
+            self.console_scroll_offset = self
+                .console_scroll_offset
+                .saturating_sub(CONSOLE_OUTPUT_DRAIN_AMOUNT);
+        }
+        if let Some((message, failed)) = exit {
+            info!("{}", message);
+            self.game = None;
+            self.game_process_running = false;
+            self.message = message.clone();
+            if failed {
+                let tail_start = self.console_output.len().saturating_sub(LAUNCH_ERROR_TAIL_LINES);
+                let mut text = message;
+                text.push_str("\n\n");
+                text.push_str(&self.console_output[tail_start..].join("\n"));
+                self.launch_error_output = text;
+                self.launch_error_mode = true;
             }
         }
     }
@@ -407,46 +422,40 @@ impl App {
     }
 
     fn rescan_missing_in_report(&mut self) {
-        self.cleanup_scan();
+        if self.scan_handle.is_some() {
+            return;
+        }
         self.scan_cancel.store(false, Ordering::SeqCst);
         self.scan_interrupted = false;
 
         let cancel = Arc::clone(&self.scan_cancel);
-        let mut config = std::mem::replace(&mut self.config, Config::default());
-        let config_file = self.config_file.clone();
+        let names = self.config.missing_addons.clone();
+        let roots = self.config.missing_search_roots();
 
-        let handle = thread::spawn(move || {
-            let result = config.rescan_missing_with_fd(&cancel);
-            let mut text = String::new();
-            text.push_str("--- Starting rescan ---\n");
-            text.push_str(&result);
-            text.push_str("\n--- End of rescan ---\n");
-
-            let new_config = config;
-            (text, new_config, config_file)
-        });
+        let handle = thread::spawn(move || search_missing_addons(&names, &roots, &cancel));
 
         self.scan_handle = Some(handle);
-        self.set_report_text("--- Starting rescan ---\n".to_string(), false);
+        self.set_report_text(
+            "--- Starting rescan (Esc to interrupt) ---\n".to_string(),
+            false,
+        );
     }
 
     fn check_scan_complete(&mut self) {
-        if let Some(handle) = self.scan_handle.take() {
-            if handle.is_finished() {
-                if let Ok((text, config, config_file)) = handle.join() {
-                    self.config = config;
-                    self.config_file = config_file;
-                    if self.scan_interrupted {
-                        self.message = "Scan interrupted.".to_string();
-                        self.scan_interrupted = false;
-                    }
-                    self.set_report_text(text, true);
-                    self.scan_cancel.store(false, Ordering::SeqCst);
-                }
-            } else {
-                self.scan_handle = Some(handle);
-            }
+        let finished = self.scan_handle.as_ref().is_some_and(|h| h.is_finished());
+        if !finished {
+            return;
         }
+        if let Some(Ok(result)) = self.scan_handle.take().map(|h| h.join()) {
+            self.config.apply_missing_search(&result);
+            if self.scan_interrupted {
+                self.message = "Scan interrupted.".to_string();
+                self.scan_interrupted = false;
+            }
+            let text = format!("--- Rescan ---\n{}--- End of rescan ---\n", result.report);
+            self.set_report_text(text, true);
+        }
+        self.scan_cancel.store(false, Ordering::SeqCst);
     }
 
     fn clear_missing_in_report(&mut self) {
@@ -971,7 +980,7 @@ impl App {
             MenuAction::ToggleSuggestions => self.action_toggle_suggestions(),
             MenuAction::RescanMissing => self.action_rescan_missing(),
             MenuAction::LaunchConfig => self.action_launch_config(),
-            MenuAction::TerminateFake => self.action_terminate_fake(),
+            MenuAction::StopGame => self.action_stop_game(),
             MenuAction::ToggleConsoleAutoscroll => self.console_autoscroll = !self.console_autoscroll,
             MenuAction::Quit => self.action_quit(),
         }
@@ -1286,15 +1295,12 @@ impl App {
         self.message = "Exiting...".to_string();
     }
 
-    fn action_terminate_fake(&mut self) {
-        if self.fake_running {
-            self.fake_stop.store(true, Ordering::SeqCst);
-            if let Some(handle) = self.fake_thread_handle.take() {
-                let _ = handle.join();
-            }
-            self.fake_running = false;
-            self.game_process_running = false;
-            self.message = "Fake game process terminated.".to_string();
+    fn action_stop_game(&mut self) {
+        if let Some(game) = &self.game {
+            game.stop();
+            self.message = "Stopping game...".to_string();
+        } else {
+            self.message = "No game is running.".to_string();
         }
     }
 
@@ -1317,8 +1323,8 @@ impl App {
             ("Edit Args", "E   ", MenuAction::LaunchConfig),
             ("Toggle Console AutScroll", "    ", MenuAction::ToggleConsoleAutoscroll),
         ];
-        if self.fake_running {
-            commands.push(("Terminate Fake", "T   ", MenuAction::TerminateFake));
+        if self.game.is_some() {
+            commands.push(("Stop Game", "T   ", MenuAction::StopGame));
         }
         commands.push(("Quit", "Q   ", MenuAction::Quit));
         commands
@@ -1341,6 +1347,7 @@ impl App {
             ("Collapse All", "-"),
             ("Delete", "Delete"),
             ("Launch Game", "R"),
+            ("Stop Game", "T"),
             ("Add Addon", "P"),
             ("Edit Launch Args", "E"),
             ("Toggle Suggestions", "Tab (in add mode)"),
@@ -2062,6 +2069,7 @@ impl App {
             KeyCode::Char('m') => {
                 self.toggle_menu();
             }
+            KeyCode::Char('t') | KeyCode::Char('T') => self.action_stop_game(),
             KeyCode::Char('q') => {
                 self.running = false;
                 self.message = "Exiting...".to_string();
@@ -2101,6 +2109,7 @@ impl App {
             KeyCode::Char('h') => {
                 self.help_mode = !self.help_mode;
             }
+            KeyCode::Char('t') | KeyCode::Char('T') => self.action_stop_game(),
             KeyCode::Char('e') => {
                 self.launch_config_mode = true;
                 self.launch_config_focus = 0;
@@ -2507,72 +2516,39 @@ impl App {
     }
 
     pub fn run_uzdoom(&mut self) {
-        let selected: Vec<(String, PathBuf)> = self.config.get_ordered_enabled();
+        if self.game.is_some() {
+            self.message = "The game is already running. Stop it first (T or menu: Stop Game).".to_string();
+            return;
+        }
 
-        let binary = &self.game_exec;
+        let selected: Vec<(String, PathBuf)> = self.config.get_ordered_enabled();
         let game_name = if self.game_exec == "gzdoom" {
             "GZDoom"
         } else {
             "UZdoom"
         };
+        let command = run::LaunchCommand::new(&self.config.settings, &self.game_exec, &selected);
 
-        if self.fake_launch {
-            let handles = run::spawn_fake_process(&self.config, binary, &selected, game_name);
-
-            self.game_process_rx = Some(handles.output_rx);
-            self.game_process_running = true;
-            self.fake_running = true;
-            self.fake_stop = handles.stop_flag;
-            self.fake_thread_handle = handles.thread_handle;
-            self.console_output.clear();
-            self.console_scroll_offset = 0;
-            self.console_output.push(format!("[00:00.000] {}", handles.launch_command));
-
-            self.current_tab = Tab::Console;
-
-            if let Ok(error_text) = handles.error_rx.try_recv() {
-                if error_text.0 {
-                    self.launch_error_output = error_text.1;
-                    self.launch_error_mode = true;
-                    self.game_process_running = false;
-                    self.fake_running = false;
-                    return;
-                }
-            }
-
-            self.message = format!(
-                "{} (fake) launched with {} addons (background)",
-                game_name,
-                selected.len()
-            );
+        let game = if self.fake_launch {
+            run::spawn_fake_process(&command, &selected, game_name)
         } else {
-            let cmd_string = run::build_launch_command(&self.config, binary, &selected);
-            info!("Executing: {}", cmd_string);
+            info!("Executing: {}", command.display());
+            run::spawn_game_process(&command, game_name, &crate::log::game_log_path())
+        };
 
-            let (error_rx, output_rx) = run::spawn_game_process(&self.config, binary, &selected, game_name);
-
-            self.game_process_rx = Some(output_rx);
-            self.game_process_running = true;
-            self.console_output.clear();
-            self.console_scroll_offset = 0;
-
-            self.current_tab = Tab::Console;
-
-            if let Ok(error_text) = error_rx.try_recv() {
-                if error_text.0 {
-                    self.launch_error_output = error_text.1;
-                    self.launch_error_mode = true;
-                    self.game_process_running = false;
-                    return;
-                }
-            }
-
-            self.message = format!(
-                "{} launched with {} addons (background)",
-                game_name,
-                selected.len()
-            );
-        }
+        self.console_output.clear();
+        self.console_scroll_offset = 0;
+        self.console_autoscroll = true;
+        self.console_output.push(format!("$ {}", game.launch_command));
+        self.message = format!(
+            "{}{} launched with {} addons",
+            game_name,
+            if game.fake { " (fake)" } else { "" },
+            selected.len()
+        );
+        self.game = Some(game);
+        self.game_process_running = true;
+        self.current_tab = Tab::Console;
     }
 
     pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
@@ -2674,7 +2650,7 @@ impl App {
     ) {
         let folders = self.config.folders.len();
         let addons = self.config.total_count();
-        let exec_available = crate::utils::is_command_available(&self.game_exec);
+        let exec_available = self.exec_available;
 
         let mut spans = Vec::new();
         spans.push(Span::raw(format!(
@@ -3249,7 +3225,7 @@ impl App {
         let options_height: u16 = 1;
 
         let total_height = 2 * field_height + options_height;
-        let start_y = popup_inner.y + (popup_inner.height - total_height) / 2;
+        let start_y = popup_inner.y + popup_inner.height.saturating_sub(total_height) / 2;
 
         let pre_args_box = Rect {
             x: popup_inner.x,
@@ -3745,12 +3721,6 @@ pub fn run_tui(
     game_exec: &str,
     fake_launch: bool,
 ) -> io::Result<()> {
-    enable_raw_mode()?;
-    let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
-    let backend = CrosstermBackend::new(stdout);
-    let mut terminal = Terminal::new(backend)?;
-
     let mut app = App::new(config, config_file.to_path_buf(), game_exec, fake_launch);
 
     let has_missing =
@@ -3780,6 +3750,65 @@ pub fn run_tui(
         app.missing_report_text = report;
     }
 
+    let result = {
+        let _guard = TerminalGuard::enter()?;
+        let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+        let result = event_loop(&mut terminal, &mut app);
+        let _ = terminal.show_cursor();
+        result
+    };
+
+    if let Some(game) = &app.game {
+        if game.fake {
+            game.stop();
+        } else {
+            info!(
+                "Exiting while the game is still running; its output continues in {}",
+                crate::log::game_log_path().display()
+            );
+        }
+    }
+
+    let saved = app.config.save(config_file);
+    result.and(saved)
+}
+
+/// Raw mode + alternate screen + mouse capture for the lifetime of the value. Also restores the
+/// terminal before a panic message is printed.
+struct TerminalGuard;
+
+impl TerminalGuard {
+    fn enter() -> io::Result<Self> {
+        enable_raw_mode()?;
+        let guard = TerminalGuard;
+        execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture)?;
+        crate::log::TUI_ACTIVE.store(true, Ordering::SeqCst);
+
+        let previous_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            Self::restore();
+            previous_hook(info);
+        }));
+        Ok(guard)
+    }
+
+    fn restore() {
+        crate::log::TUI_ACTIVE.store(false, Ordering::SeqCst);
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        Self::restore();
+    }
+}
+
+fn event_loop(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    app: &mut App,
+) -> io::Result<()> {
     loop {
         app.check_scan_complete();
         app.check_console_output();
@@ -4042,14 +4071,5 @@ pub fn run_tui(
         }
     }
 
-    disable_raw_mode()?;
-    execute!(
-        terminal.backend_mut(),
-        LeaveAlternateScreen,
-        DisableMouseCapture,
-    )?;
-    terminal.show_cursor()?;
-
-    app.config.save(config_file)?;
     Ok(())
 }

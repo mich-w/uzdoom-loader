@@ -1,14 +1,16 @@
-use std::io::BufRead;
-use std::path::PathBuf;
-use std::process::Stdio;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::config::Config;
-use crate::types::DEFAULT_CONFIG_FILE;
+use crate::config::Settings;
+use crate::types::{DEFAULT_CONFIG_FILE, GAME_OUTPUT_POLL_MS};
 
 pub fn config_path(args: &crate::cli::AppArgs) -> PathBuf {
     if let Some(path) = &args.config {
@@ -18,162 +20,217 @@ pub fn config_path(args: &crate::cli::AppArgs) -> PathBuf {
     }
 }
 
-pub fn build_launch_command(config: &Config, binary: &str, selected: &[(String, PathBuf)]) -> String {
-    let pre_args: Vec<String> = shlex::split(&config.settings.pre_args).unwrap_or_default();
-    let post_args: Vec<String> = shlex::split(&config.settings.post_args).unwrap_or_default();
-    let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
-
-    let (cmd_binary, cmd_pre_args): (&str, Vec<&str>) = if let Some(first) = pre_args.first() {
-        if first == "prime-run" {
-            (first, pre_args[1..].iter().map(|s| s.as_str()).collect())
-        } else {
-            (binary, pre_args.iter().map(|s| s.as_str()).collect())
-        }
-    } else {
-        (binary, Vec::new())
-    };
-
-    let mut cmd = std::process::Command::new(cmd_binary);
-    for arg in &cmd_pre_args {
-        cmd.arg(*arg);
-    }
-    cmd.arg(binary);
-    let has_paths = !paths.is_empty();
-    if has_paths {
-        for path in &paths {
-            cmd.arg(path);
-        }
-        cmd.arg("-file");
-        for path in &paths {
-            cmd.arg(path);
-        }
-    }
-    for arg in &post_args {
-        cmd.arg(arg.as_str());
-    }
-
-    let mut parts = vec![cmd_binary.to_string()];
-    parts.extend(cmd_pre_args.iter().map(|s| s.to_string()));
-    parts.push(binary.to_string());
-    if has_paths {
-        for path in &paths {
-            parts.push(format!("\"{}\"", path.display()));
-        }
-        parts.push("-file".to_string());
-        for path in &paths {
-            parts.push(format!("\"{}\"", path.display()));
-        }
-    }
-    if !post_args.is_empty() {
-        parts.push(config.settings.post_args.clone());
-    }
-    parts.join(" ")
+/// A fully resolved game command line.
+///
+/// `pre_args` is a command prefix: leading `NAME=value` tokens become environment variables and the
+/// rest is a wrapper program (e.g. `prime-run`, `gamemoderun mangohud`) that receives the game binary
+/// as its first argument. Addons are passed once, after `-file`, followed by `post_args`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchCommand {
+    pub env: Vec<(String, String)>,
+    pub program: String,
+    pub args: Vec<String>,
 }
 
-pub fn spawn_game_process(
-    config: &Config,
-    binary: &str,
-    selected: &[(String, PathBuf)],
-    game_name: &str,
-) -> (mpsc::Receiver<(bool, String)>, mpsc::Receiver<String>) {
-    let pre_args: Vec<String> = shlex::split(&config.settings.pre_args).unwrap_or_default();
-    let post_args: Vec<String> = shlex::split(&config.settings.post_args).unwrap_or_default();
-    let paths: Vec<&PathBuf> = selected.iter().map(|(_, p)| p).collect();
+impl LaunchCommand {
+    pub fn new(settings: &Settings, binary: &str, addons: &[(String, PathBuf)]) -> Self {
+        let pre_args: Vec<String> = shlex::split(&settings.pre_args).unwrap_or_default();
+        let post_args: Vec<String> = shlex::split(&settings.post_args).unwrap_or_default();
 
-    let (cmd_binary, cmd_pre_args): (&str, Vec<&str>) = if let Some(first) = pre_args.first() {
-        if first == "prime-run" {
-            (first, pre_args[1..].iter().map(|s| s.as_str()).collect())
-        } else {
-            (binary, pre_args.iter().map(|s| s.as_str()).collect())
-        }
-    } else {
-        (binary, Vec::new())
-    };
+        let env_count = pre_args.iter().take_while(|a| is_env_assignment(a)).count();
+        let env = pre_args[..env_count]
+            .iter()
+            .filter_map(|a| a.split_once('='))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let wrapper = &pre_args[env_count..];
 
-    let mut cmd = std::process::Command::new(cmd_binary);
-    for arg in &cmd_pre_args {
-        cmd.arg(*arg);
-    }
-    cmd.arg(binary);
-    let has_paths = !paths.is_empty();
-    if has_paths {
-        for path in &paths {
-            cmd.arg(path);
-        }
-        cmd.arg("-file");
-        for path in &paths {
-            cmd.arg(path);
-        }
-    }
-    for arg in &post_args {
-        cmd.arg(arg.as_str());
-    }
-
-    let (error_tx, error_rx) = mpsc::channel();
-    let (output_tx, output_rx) = mpsc::channel();
-    let output_tx_for_error = output_tx.clone();
-
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    let game_name_owned = game_name.to_string();
-    thread::spawn(move || {
-        match cmd.spawn() {
-            Ok(mut child) => {
-                let stdout = child.stdout.take().expect("failed to take stdout");
-                let stderr = child.stderr.take().expect("failed to take stderr");
-
-                let output_tx1 = output_tx.clone();
-                let output_tx2 = output_tx.clone();
-
-                thread::spawn(move || {
-                    let reader = std::io::BufReader::new(stdout);
-                    for line in reader.lines() {
-                        match line {
-                            Ok(l) => {
-                                let _ = output_tx1.send(l);
-                            }
-                            Err(_) => break,
-                        }
-                    }
-                });
-
-                let reader = std::io::BufReader::new(stderr);
-                for line in reader.lines() {
-                    match line {
-                        Ok(l) => {
-                            let _ = output_tx2.send(l.clone());
-                            let _ = error_tx.send((false, l));
-                        }
-                        Err(_) => break,
-                    }
-                }
-
-                let status = child.wait();
-                match status {
-                    Ok(s) => {
-                        if !s.success() {
-                            let _ = error_tx.send((true, format!("{} exited with status {:?}", game_name_owned, s)));
-                        } else {
-                            let _ = error_tx.send((false, format!("{} exited cleanly", game_name_owned)));
-                        }
-                    }
-                    Err(e) => {
-                        let err_output = format!("Failed to wait for {}:\n{}", game_name_owned, e);
-                        let _ = error_tx.send((true, err_output));
-                    }
-                }
+        let (program, mut args) = match wrapper.split_first() {
+            Some((first, rest)) => {
+                let mut args = rest.to_vec();
+                args.push(binary.to_string());
+                (first.clone(), args)
             }
+            None => (binary.to_string(), Vec::new()),
+        };
+
+        if !addons.is_empty() {
+            args.push("-file".to_string());
+            args.extend(addons.iter().map(|(_, p)| p.to_string_lossy().to_string()));
+        }
+        args.extend(post_args);
+
+        LaunchCommand { env, program, args }
+    }
+
+    /// Shell-quoted form for logs and the Console tab.
+    pub fn display(&self) -> String {
+        let quote = |s: &str| shlex::try_quote(s).map(|q| q.into_owned()).unwrap_or_else(|_| s.to_string());
+        self.env
+            .iter()
+            .map(|(k, v)| format!("{}={}", k, quote(v)))
+            .chain(std::iter::once(quote(&self.program)))
+            .chain(self.args.iter().map(|a| quote(a)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn to_command(&self) -> Command {
+        let mut cmd = Command::new(&self.program);
+        cmd.args(&self.args);
+        cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
+        cmd
+    }
+}
+
+fn is_env_assignment(arg: &str) -> bool {
+    match arg.split_once('=') {
+        Some((name, _)) => {
+            let mut chars = name.chars();
+            matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+                && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        }
+        None => false,
+    }
+}
+
+/// Something that happened to a running game process.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameEvent {
+    Output(String),
+    Exited { message: String, failed: bool },
+}
+
+/// Handle to a launched (real or fake) game. Dropping it does not stop the game.
+pub struct GameProcess {
+    pub events: mpsc::Receiver<GameEvent>,
+    pub launch_command: String,
+    pub fake: bool,
+    stop_flag: Arc<AtomicBool>,
+}
+
+impl GameProcess {
+    /// Ask the game to stop: kills the real process, ends the fake one.
+    pub fn stop(&self) {
+        self.stop_flag.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Launch the game in its own process group with stdout/stderr redirected to `log_path`.
+///
+/// Output goes to a file rather than a pipe so the game keeps running (and doesn't hit a broken
+/// pipe) after the loader exits. A background thread follows the file and reports new lines and the
+/// exit status through `GameProcess::events`.
+pub fn spawn_game_process(command: &LaunchCommand, game_name: &str, log_path: &Path) -> GameProcess {
+    let (tx, rx) = mpsc::channel();
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    let launch_command = command.display();
+
+    let mut cmd = command.to_command();
+    cmd.stdin(Stdio::null()).process_group(0);
+
+    let log_file = log_path
+        .parent()
+        .map(std::fs::create_dir_all)
+        .transpose()
+        .and_then(|_| File::create(log_path));
+    match log_file.and_then(|f| Ok((f.try_clone()?, f))) {
+        Ok((out, err)) => {
+            cmd.stdout(out).stderr(err);
+        }
+        Err(e) => {
+            let _ = tx.send(GameEvent::Output(format!(
+                "Console output unavailable ({}: {})",
+                log_path.display(),
+                e
+            )));
+            cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+    }
+
+    let game_name = game_name.to_string();
+    let log_path = log_path.to_path_buf();
+    let stop = stop_flag.clone();
+    thread::spawn(move || {
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
             Err(e) => {
-                let err_output = format!("Failed to start {}:\n{}", game_name_owned, e);
-                let _ = error_tx.send((true, err_output.clone()));
-                let _ = output_tx_for_error.send(err_output);
+                let _ = tx.send(GameEvent::Exited {
+                    message: format!("Failed to start {}: {}", game_name, e),
+                    failed: true,
+                });
+                return;
+            }
+        };
+
+        let mut reader = File::open(&log_path).ok().map(BufReader::new);
+        let mut partial = Vec::new();
+        let mut killed = false;
+        loop {
+            if let Some(reader) = reader.as_mut() {
+                forward_lines(reader, &mut partial, &tx);
+            }
+            if stop.load(Ordering::SeqCst) && !killed {
+                let _ = child.kill();
+                killed = true;
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if let Some(reader) = reader.as_mut() {
+                        forward_lines(reader, &mut partial, &tx);
+                    }
+                    if !partial.is_empty() {
+                        let _ = tx.send(GameEvent::Output(lossy_line(&partial)));
+                    }
+                    let (message, failed) = if killed {
+                        (format!("{} stopped", game_name), false)
+                    } else if status.success() {
+                        (format!("{} exited cleanly", game_name), false)
+                    } else {
+                        (format!("{} exited with {}", game_name, status), true)
+                    };
+                    let _ = tx.send(GameEvent::Exited { message, failed });
+                    return;
+                }
+                Ok(None) => thread::sleep(Duration::from_millis(GAME_OUTPUT_POLL_MS)),
+                Err(e) => {
+                    let _ = tx.send(GameEvent::Exited {
+                        message: format!("Failed to wait for {}: {}", game_name, e),
+                        failed: true,
+                    });
+                    return;
+                }
             }
         }
     });
 
-    (error_rx, output_rx)
+    GameProcess {
+        events: rx,
+        launch_command,
+        fake: false,
+        stop_flag,
+    }
+}
+
+/// Send every complete line currently available; keep an unterminated tail in `partial`.
+fn forward_lines(reader: &mut BufReader<File>, partial: &mut Vec<u8>, tx: &mpsc::Sender<GameEvent>) {
+    loop {
+        match reader.read_until(b'\n', partial) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {
+                if partial.ends_with(b"\n") {
+                    let _ = tx.send(GameEvent::Output(lossy_line(partial)));
+                    partial.clear();
+                }
+            }
+        }
+    }
+}
+
+fn lossy_line(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .trim_end_matches(['\n', '\r'])
+        .to_string()
 }
 
 const FAKE_OUTPUT_LINES: &[&str] = &[
@@ -238,130 +295,68 @@ const FAKE_OUTPUT_LINES: &[&str] = &[
     "Frame 100000: Simulation continuing...",
 ];
 
-struct TimestampedMessage {
-    timestamp: String,
-    content: String,
+const FAKE_STATUS_LINES: &[&str] = &[
+    "Game loop running...",
+    "Processing input events...",
+    "Updating game state...",
+    "Rendering frame...",
+    "Syncing network state...",
+    "Processing AI decisions...",
+    "Updating audio positions...",
+    "Checking for collisions...",
+    "Maintaining simulation...",
+];
+
+fn timestamped(content: &str, start: Instant) -> String {
+    let elapsed = start.elapsed();
+    let secs = elapsed.as_secs();
+    format!("[{:02}:{:02}.{:03}] {}", secs / 60, secs % 60, elapsed.subsec_millis(), content)
 }
 
-impl TimestampedMessage {
-    fn new(content: &str, start: Instant) -> Self {
-        let elapsed = start.elapsed();
-        let secs = elapsed.as_secs();
-        let ms = elapsed.subsec_millis();
-        let timestamp = format!("{:02}:{:02}.{:03}", secs / 60, secs % 60, ms);
-        TimestampedMessage {
-            timestamp: timestamp.clone(),
-            content: content.to_string(),
-        }
-    }
-
-    fn formatted(&self) -> String {
-        format!("[{}] {}", self.timestamp, self.content)
-    }
-}
-
-pub struct FakeProcessHandles {
-    pub error_rx: mpsc::Receiver<(bool, String)>,
-    pub output_rx: mpsc::Receiver<String>,
-    pub stop_flag: Arc<AtomicBool>,
-    pub thread_handle: Option<thread::JoinHandle<()>>,
-    pub launch_command: String,
-}
-
-pub fn spawn_fake_process(
-    _config: &Config,
-    binary: &str,
-    selected: &[(String, PathBuf)],
-    game_name: &str,
-) -> FakeProcessHandles {
-    let paths: Vec<PathBuf> = selected.iter().map(|(_, p)| p.clone()).collect();
-    let addon_info: Vec<(String, PathBuf)> = selected.iter().cloned().collect();
-    let has_paths = !paths.is_empty();
-
-    let mut launch_parts = vec![format!("[FAKE] {}", binary)];
-    if has_paths {
-        for path in &paths {
-            launch_parts.push(format!("\"{}\"", path.display()));
-        }
-        launch_parts.push("-file".to_string());
-        for path in &paths {
-            launch_parts.push(format!("\"{}\"", path.display()));
-        }
-    }
-    let launch_cmd = launch_parts.join(" ");
-
-    let (error_tx, error_rx) = mpsc::channel();
-    let (output_tx, output_rx) = mpsc::channel();
+/// Simulated game for `--fake-launch`: prints a line every 400 ms until stopped.
+pub fn spawn_fake_process(command: &LaunchCommand, addons: &[(String, PathBuf)], game_name: &str) -> GameProcess {
+    let (tx, rx) = mpsc::channel();
     let stop_flag = Arc::new(AtomicBool::new(false));
-    let game_name_owned = game_name.to_string();
-    let stop_flag_clone = stop_flag.clone();
+    let addons = addons.to_vec();
+    let game_name = game_name.to_string();
+    let stop = stop_flag.clone();
 
-    let thread_handle = thread::spawn(move || {
+    thread::spawn(move || {
         let start = Instant::now();
+        let send = |line: &str| tx.send(GameEvent::Output(timestamped(line, start)));
 
-        let init_lines = vec![
-            format!("{} (fake mode)", game_name_owned),
-            format!("Launching with {} addon(s):", addon_info.len()),
-        ];
-        for (name, path) in &addon_info {
-            let msg = TimestampedMessage::new(&format!("  [x] {} ({})", path.display(), name), start);
-            let _ = output_tx.send(msg.formatted());
-        }
-        for line in &init_lines {
-            let msg = TimestampedMessage::new(line, start);
-            let _ = output_tx.send(msg.formatted());
+        let _ = send(&format!("{} (fake mode)", game_name));
+        let _ = send(&format!("Launching with {} addon(s):", addons.len()));
+        for (name, path) in &addons {
+            let _ = send(&format!("  [x] {} ({})", path.display(), name));
         }
 
         let mut line_index = 0;
-        let fake_duration = Duration::from_millis(400);
-
-        loop {
-            if stop_flag_clone.load(Ordering::SeqCst) {
+        while !stop.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(400));
+            if stop.load(Ordering::SeqCst) {
                 break;
             }
-
-            thread::sleep(fake_duration);
-
-            if stop_flag_clone.load(Ordering::SeqCst) {
-                break;
+            let line = FAKE_OUTPUT_LINES
+                .get(line_index)
+                .copied()
+                .unwrap_or(FAKE_STATUS_LINES[line_index % FAKE_STATUS_LINES.len()]);
+            if send(line).is_err() {
+                return;
             }
-
-            if line_index < FAKE_OUTPUT_LINES.len() {
-                let line = FAKE_OUTPUT_LINES[line_index].to_string();
-                let ts_msg = TimestampedMessage::new(&line, start);
-                let _ = error_tx.send((false, format!("FAKE: {}", &line)));
-                let _ = output_tx.send(ts_msg.formatted());
-                line_index += 1;
-            } else {
-                let status_messages = vec![
-                    "Game loop running...",
-                    "Processing input events...",
-                    "Updating game state...",
-                    "Rendering frame...",
-                    "Syncing network state...",
-                    "Processing AI decisions...",
-                    "Updating audio positions...",
-                    "Checking for collisions...",
-                    "Maintaining simulation...",
-                ];
-                let msg = status_messages[line_index % status_messages.len()];
-                let ts_msg = TimestampedMessage::new(msg, start);
-                let _ = output_tx.send(ts_msg.formatted());
-                let _ = error_tx.send((false, format!("FAKE: {}", msg)));
-                line_index += 1;
-            }
+            line_index += 1;
         }
 
-        let shutdown_msg = TimestampedMessage::new("Fake game process terminated.", start);
-        let _ = output_tx.send(shutdown_msg.formatted());
-        let _ = error_tx.send((false, "FAKE: Fake game process terminated.".to_string()));
+        let _ = tx.send(GameEvent::Exited {
+            message: format!("{} (fake) stopped", game_name),
+            failed: false,
+        });
     });
 
-    FakeProcessHandles {
-        error_rx,
-        output_rx,
+    GameProcess {
+        events: rx,
+        launch_command: format!("[FAKE] {}", command.display()),
+        fake: true,
         stop_flag,
-        thread_handle: Some(thread_handle),
-        launch_command: launch_cmd,
     }
 }

@@ -1,0 +1,160 @@
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use uzdoom_loader::config::Settings;
+use uzdoom_loader::run::{spawn_game_process, GameEvent, GameProcess, LaunchCommand};
+
+fn settings(pre: &str, post: &str) -> Settings {
+    Settings {
+        show_suggestions: true,
+        pre_args: pre.to_string(),
+        post_args: post.to_string(),
+    }
+}
+
+fn addons() -> Vec<(String, PathBuf)> {
+    vec![
+        ("a.pk3".to_string(), PathBuf::from("/mods/a.pk3")),
+        ("b c.wad".to_string(), PathBuf::from("/mods/b c.wad")),
+    ]
+}
+
+fn strings(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn test_launch_command_plain() {
+    let cmd = LaunchCommand::new(&settings("", ""), "uzdoom", &addons());
+    assert_eq!(cmd.program, "uzdoom");
+    assert_eq!(cmd.args, strings(&["-file", "/mods/a.pk3", "/mods/b c.wad"]));
+    assert!(cmd.env.is_empty());
+}
+
+#[test]
+fn test_launch_command_no_addons() {
+    let cmd = LaunchCommand::new(&settings("", "-skill 4"), "gzdoom", &[]);
+    assert_eq!(cmd.program, "gzdoom");
+    assert_eq!(cmd.args, strings(&["-skill", "4"]));
+}
+
+#[test]
+fn test_launch_command_wrapper_chain() {
+    let cmd = LaunchCommand::new(&settings("gamemoderun mangohud", "+map E1M1"), "uzdoom", &addons());
+    assert_eq!(cmd.program, "gamemoderun");
+    assert_eq!(
+        cmd.args,
+        strings(&["mangohud", "uzdoom", "-file", "/mods/a.pk3", "/mods/b c.wad", "+map", "E1M1"])
+    );
+}
+
+#[test]
+fn test_launch_command_prime_run() {
+    let cmd = LaunchCommand::new(&settings("prime-run", ""), "uzdoom", &addons()[..1]);
+    assert_eq!(cmd.program, "prime-run");
+    assert_eq!(cmd.args, strings(&["uzdoom", "-file", "/mods/a.pk3"]));
+}
+
+#[test]
+fn test_launch_command_env_prefix() {
+    let cmd = LaunchCommand::new(&settings("DXVK_HUD=1 __GL_SYNC=0 prime-run", ""), "uzdoom", &[]);
+    assert_eq!(
+        cmd.env,
+        vec![
+            ("DXVK_HUD".to_string(), "1".to_string()),
+            ("__GL_SYNC".to_string(), "0".to_string())
+        ]
+    );
+    assert_eq!(cmd.program, "prime-run");
+    assert_eq!(cmd.args, strings(&["uzdoom"]));
+}
+
+#[test]
+fn test_launch_command_env_only() {
+    let cmd = LaunchCommand::new(&settings("FOO=bar", ""), "uzdoom", &[]);
+    assert_eq!(cmd.program, "uzdoom");
+    assert_eq!(cmd.env.len(), 1);
+    assert!(cmd.args.is_empty());
+}
+
+#[test]
+fn test_launch_command_display_quotes() {
+    let cmd = LaunchCommand::new(&settings("", ""), "uzdoom", &addons());
+    assert_eq!(cmd.display(), "uzdoom -file /mods/a.pk3 '/mods/b c.wad'");
+}
+
+fn log_path(name: &str) -> PathBuf {
+    std::env::temp_dir()
+        .join(format!("uzdoom-loader-test-{}", std::process::id()))
+        .join(name)
+}
+
+fn sh(script: &str) -> LaunchCommand {
+    LaunchCommand {
+        env: vec![("UZL_TEST".to_string(), "env-ok".to_string())],
+        program: "sh".to_string(),
+        args: vec!["-c".to_string(), script.to_string()],
+    }
+}
+
+/// Collect events until the process exits (or 10 s pass).
+fn collect(game: &GameProcess) -> (Vec<String>, Option<(String, bool)>) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut lines = Vec::new();
+    while Instant::now() < deadline {
+        match game.events.recv_timeout(Duration::from_millis(100)) {
+            Ok(GameEvent::Output(line)) => lines.push(line),
+            Ok(GameEvent::Exited { message, failed }) => return (lines, Some((message, failed))),
+            Err(_) => {}
+        }
+    }
+    (lines, None)
+}
+
+#[test]
+fn test_spawn_game_process_output_and_clean_exit() {
+    let path = log_path("clean.log");
+    let game = spawn_game_process(&sh("echo out; echo err >&2; printf 'no newline'; echo; echo $UZL_TEST"), "Test", &path);
+    let (lines, exit) = collect(&game);
+    assert_eq!(lines, strings(&["out", "err", "no newline", "env-ok"]));
+    let (message, failed) = exit.expect("process should exit");
+    assert!(!failed);
+    assert!(message.contains("exited cleanly"), "{}", message);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("out"));
+}
+
+#[test]
+fn test_spawn_game_process_failure_status() {
+    let game = spawn_game_process(&sh("echo boom; exit 3"), "Test", &log_path("fail.log"));
+    let (lines, exit) = collect(&game);
+    assert_eq!(lines, strings(&["boom"]));
+    let (message, failed) = exit.expect("process should exit");
+    assert!(failed);
+    assert!(message.contains('3'), "{}", message);
+}
+
+#[test]
+fn test_spawn_game_process_missing_binary() {
+    let cmd = LaunchCommand {
+        env: vec![],
+        program: "uzdoom-loader-no-such-binary".to_string(),
+        args: vec![],
+    };
+    let game = spawn_game_process(&cmd, "Test", &log_path("missing.log"));
+    let (_, exit) = collect(&game);
+    let (message, failed) = exit.expect("should report failure");
+    assert!(failed);
+    assert!(message.starts_with("Failed to start Test"), "{}", message);
+}
+
+#[test]
+fn test_spawn_game_process_stop() {
+    let game = spawn_game_process(&sh("echo started; sleep 30"), "Test", &log_path("stop.log"));
+    let first = game.events.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(first, GameEvent::Output("started".to_string()));
+    game.stop();
+    let (_, exit) = collect(&game);
+    let (message, failed) = exit.expect("stopped process should exit");
+    assert!(!failed);
+    assert!(message.contains("stopped"), "{}", message);
+}
