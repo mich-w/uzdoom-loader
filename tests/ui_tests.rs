@@ -353,7 +353,7 @@ fn test_config_get_path_by_name_empty_config() {
 #[test]
 fn test_config_get_folder_expanded_empty_config() {
     let config = Config::default();
-    assert!(!config.get_folder_expanded("/any/path"));
+    assert!(config.get_folder_expanded("/any/path"));
 }
 
 #[test]
@@ -445,4 +445,55 @@ fn test_select_all_key_does_not_toggle() {
         .iter()
         .all(|i| matches!(i, TreeItem::Folder { .. } | TreeItem::File { selected: true, .. }));
     assert!(all_selected);
+}
+
+fn tree_app() -> App {
+    let mut config = Config::default();
+    for i in 0..30 {
+        let name = format!("addon{:02}.pk3", i);
+        let folder = if i < 15 { "/mods/a" } else { "/mods/b" };
+        config.addons.insert(name.clone(), AddonInfo { path: format!("{}/{}", folder, name), enabled: false });
+        config.addon_order.push(name);
+    }
+    App::new(config, std::env::temp_dir().join("uzdoom-ui-unused.json"), "uzdoom", true)
+}
+
+#[test]
+fn test_collapse_all_keeps_cursor_on_parent_folder() {
+    use crossterm::event::KeyCode;
+    let mut app = tree_app();
+    // Folder a (0), 15 files (1..=15), folder b (16), files...; go to addon20 (index 21).
+    for _ in 0..21 {
+        press(&mut app, KeyCode::Down);
+    }
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('-'));
+    assert_eq!(app.get_tree_items().len(), 2);
+    // Cursor must be on folder b: Space toggles all of b's addons (addon20 was on, so b is mixed → all on).
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('+'));
+    let selected: Vec<String> = app
+        .get_tree_items()
+        .into_iter()
+        .filter_map(|i| match i {
+            TreeItem::File { name, selected: true } => Some(name),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(selected.len(), 15, "{:?}", selected);
+    assert!(selected.iter().all(|n| n.as_str() >= "addon15.pk3"));
+}
+
+#[test]
+fn test_missing_addons_can_be_selected_with_keyboard() {
+    use crossterm::event::KeyCode;
+    let mut app = tree_app();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Delete);
+    let files = app
+        .get_tree_items()
+        .iter()
+        .filter(|i| matches!(i, TreeItem::File { .. }))
+        .count();
+    assert_eq!(files, 29, "Down from the folder lands on its first addon (even if missing)");
 }

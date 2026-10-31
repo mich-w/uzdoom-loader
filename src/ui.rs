@@ -36,7 +36,7 @@ use crate::types::{
     CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, FD_OUTPUT_LINES_MAX, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
     MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS, POPUP_HEIGHT_PERCENT,
-    REPORT_HEIGHT_PERCENT, REPORT_SCROLL_INCREMENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT,
+    MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_SCROLL_INCREMENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, WIDGET_PADDING, LAUNCH_ERROR_TAIL_LINES,
 };
 
@@ -46,7 +46,7 @@ use crate::config::{search_missing_addons, Config, MissingSearch};
 use crate::input::Edit;
 use crate::run;
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TreeItem {
     Folder {
         name: String,
@@ -67,6 +67,7 @@ pub struct App {
     console_output: Vec<String>,
     console_rect: Option<ratatui::layout::Rect>,
     console_scroll_offset: usize,
+    console_total_rows: usize,
     console_scrollbar_state: ScrollbarState,
     current_tab: Tab,
     exec_available: bool,
@@ -110,7 +111,7 @@ pub struct App {
     scan_cancel: Arc<AtomicBool>,
     scan_handle: Option<thread::JoinHandle<MissingSearch>>,
     scan_interrupted: bool,
-    scroll_offset: usize,
+    scan_selected: usize,
     selected_item: usize,
     sug_list_state: ListState,
 }
@@ -266,7 +267,7 @@ impl App {
     pub fn get_folder_menu_commands() -> Vec<(&'static str, &'static str, FolderMenuAction)> {
         vec![
             ("Add Folder", "P     ", FolderMenuAction::AddFolder),
-            ("Remove Folder", "Del  ", FolderMenuAction::RemoveFolder),
+            ("Remove Folder", "Del   ", FolderMenuAction::RemoveFolder),
             ("Select All", "A     ", FolderMenuAction::SelectAllFolders),
             (
                 "Deselect All",
@@ -287,33 +288,15 @@ impl App {
         self.folder_menu_mode = false;
         match action {
             FolderMenuAction::AddFolder => self.enter_folder_add_mode(),
-            FolderMenuAction::RemoveFolder => {
-                let folder_keys: Vec<String> = self.config.folders.keys().cloned().collect();
-                if !folder_keys.is_empty() && self.selected_item < folder_keys.len() {
-                    let path = folder_keys[self.selected_item].clone();
-                    self.config.delete_folder(&path);
-                    self.message = format!("Removed folder: {}", path);
-                    if self.selected_item >= self.config.folders.len() {
-                        self.selected_item = self.config.folders.len().saturating_sub(1);
-                    }
-                    self.folder_list_state.select(Some(self.selected_item));
-                }
-            }
+            FolderMenuAction::RemoveFolder => self.remove_scan_paths(),
             FolderMenuAction::SelectAllFolders => {
                 self.config.select_all_folders();
             }
             FolderMenuAction::DeselectAllFolders => {
                 self.config.deselect_all_folders();
             }
-            FolderMenuAction::RescanFolders => {
-                self.config.rescan_configured_folders();
-                self.message = "Folders rescanned.".to_string();
-            }
-            FolderMenuAction::SwitchToAddons => {
-                self.current_tab = Tab::Addons;
-                self.selected_item = 0;
-                self.list_state.select(Some(self.selected_item));
-            }
+            FolderMenuAction::RescanFolders => self.rescan_scan_paths(),
+            FolderMenuAction::SwitchToAddons => self.current_tab = Tab::Addons,
             FolderMenuAction::Quit => {
                 self.running = false;
                 self.message = "Exiting...".to_string();
@@ -392,7 +375,7 @@ impl App {
             last_mouse_pos: None,
             last_click_item: None,
             list_rect: None,
-            scroll_offset: 0,
+            scan_selected: 0,
             add_mode: None,
             sug_list_state: ListState::default(),
             current_tab: Tab::Addons,
@@ -426,6 +409,7 @@ impl App {
             scan_interrupted: false,
             console_output: Vec::new(),
             console_scroll_offset: 0,
+            console_total_rows: 0,
             console_scrollbar_state: ScrollbarState::default(),
             console_rect: None,
             console_autoscroll: true,
@@ -781,36 +765,73 @@ impl App {
         }
     }
 
-    fn action_toggle_selection(&mut self) {
+    fn current_item(&self) -> Option<TreeItem> {
+        self.get_tree_items().get(self.selected_item).cloned()
+    }
+
+    fn select_item(&mut self, index: usize) {
+        self.selected_item = index;
+        self.list_state.select(Some(index));
+    }
+
+    /// Put the cursor back on `item` after the tree changed; a file hidden by a collapse lands on its folder.
+    fn reselect(&mut self, item: Option<TreeItem>) {
+        let Some(item) = item else {
+            return;
+        };
         let items = self.get_tree_items();
-        if !items.is_empty() && self.selected_item < items.len() {
-            let item = &items[self.selected_item];
-            match item {
-                TreeItem::Folder { name, .. } => {
-                    self.config.toggle_addons_in_folder(name);
-                }
-                TreeItem::File { name, .. } => {
-                    self.config.toggle_addon_by_name(name);
-                }
+        let folder_of = |name: &str| {
+            self.config
+                .get_path_by_name(name)
+                .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_string()))
+        };
+        let position = items.iter().position(|i| match (i, &item) {
+            (TreeItem::Folder { name: a, .. }, TreeItem::Folder { name: b, .. }) => a == b,
+            (TreeItem::File { name: a, .. }, TreeItem::File { name: b, .. }) => a == b,
+            _ => false,
+        });
+        let position = position.or_else(|| match &item {
+            TreeItem::File { name, .. } => {
+                let folder = folder_of(name)?;
+                items
+                    .iter()
+                    .position(|i| matches!(i, TreeItem::Folder { name, .. } if *name == folder))
             }
+            TreeItem::Folder { .. } => None,
+        });
+        if let Some(index) = position {
+            self.select_item(index);
+        }
+    }
+
+    fn action_toggle_selection(&mut self) {
+        match self.current_item() {
+            Some(TreeItem::Folder { name, .. }) => self.config.toggle_addons_in_folder(&name),
+            Some(TreeItem::File { name, .. }) => self.config.toggle_addon_by_name(&name),
+            None => {}
         }
     }
 
     fn action_expand_folder(&mut self) {
-        let items = self.get_tree_items();
-        if !items.is_empty() && self.selected_item < items.len() {
-            if let Some(TreeItem::Folder { name, .. }) = items.get(self.selected_item) {
-                self.config.set_folder_expanded(name, true);
-            }
+        if let Some(TreeItem::Folder { name, .. }) = self.current_item() {
+            self.config.set_folder_expanded(&name, true);
         }
     }
 
+    /// Collapse the folder under the cursor, or the folder containing the addon under the cursor.
     fn action_collapse_folder(&mut self) {
-        let items = self.get_tree_items();
-        if !items.is_empty() && self.selected_item < items.len() {
-            if let Some(TreeItem::Folder { name, .. }) = items.get(self.selected_item) {
-                self.config.set_folder_expanded(name, false);
-            }
+        let item = self.current_item();
+        let folder = match &item {
+            Some(TreeItem::Folder { name, .. }) => Some(name.clone()),
+            Some(TreeItem::File { name, .. }) => self
+                .config
+                .get_path_by_name(name)
+                .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_string())),
+            None => None,
+        };
+        if let Some(folder) = folder {
+            self.config.set_folder_expanded(&folder, false);
+            self.reselect(item);
         }
     }
 
@@ -823,21 +844,21 @@ impl App {
     }
 
     fn set_all_folders_expanded(&mut self, expanded: bool) {
-        let folders: Vec<String> = self
+        let item = self.current_item();
+        let folders: std::collections::BTreeSet<String> = self
             .config
             .addons
-            .iter()
-            .filter_map(|(_name, addon)| {
-                PathBuf::from(&addon.path)
+            .values()
+            .filter_map(|addon| {
+                Path::new(&addon.path)
                     .parent()
                     .map(|p| p.to_string_lossy().to_string())
             })
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
             .collect();
         for folder in &folders {
             self.config.set_folder_expanded(folder, expanded);
         }
+        self.reselect(item);
     }
 
     fn action_move_up(&mut self) {
@@ -907,6 +928,9 @@ impl App {
                     self.config.move_up(&name_clone);
                 }
             }
+            let new_items = self.get_tree_items();
+            self.track_moved_item(item, &new_items);
+            self.list_state.select(Some(self.selected_item));
         }
     }
 
@@ -984,6 +1008,9 @@ impl App {
                     self.config.move_down(&name_clone);
                 }
             }
+            let new_items = self.get_tree_items();
+            self.track_moved_item(item, &new_items);
+            self.list_state.select(Some(self.selected_item));
         }
     }
 
@@ -996,23 +1023,22 @@ impl App {
     }
 
     fn action_delete(&mut self) {
-        let items = self.get_tree_items();
-        if !items.is_empty() && self.selected_item < items.len() {
-            let item = &items[self.selected_item];
-            let message = match item {
-                TreeItem::Folder { name, .. } => {
-                    self.config.delete_folder(name);
+        self.message = match self.current_item() {
+            Some(TreeItem::Folder { name, .. }) => {
+                let was_scan_path = self.config.folders.contains_key(&name);
+                self.config.delete_folder(&name);
+                if was_scan_path {
+                    format!("Removed scan path {} and its addons", name)
+                } else {
                     format!("Deleted folder {}", name)
                 }
-                TreeItem::File { name, .. } => {
-                    self.config.delete_addon_by_name(name);
-                    format!("Deleted {}", name)
-                }
-            };
-            if !message.is_empty() {
-                self.message = message;
             }
-        }
+            Some(TreeItem::File { name, .. }) => {
+                self.config.delete_addon_by_name(&name);
+                format!("Deleted {}", name)
+            }
+            None => return,
+        };
     }
 
     fn action_launch_doom(&mut self) {
@@ -1089,25 +1115,33 @@ impl App {
         }
     }
 
+    /// Command menu for the current tab (the Scan Paths tab has its own folder menu).
     pub fn get_menu_commands(&self) -> Vec<(&'static str, &'static str, MenuAction)> {
-        let mut commands = vec![
-            ("Toggle Selection", "Space", MenuAction::ToggleSelection),
-            ("Expand Folder", "Enter", MenuAction::ExpandFolder),
-            ("Collapse Folder", "Left", MenuAction::CollapseFolder),
-            ("Expand All", "+/= ", MenuAction::ExpandAll),
-            ("Collapse All", "-   ", MenuAction::CollapseAll),
-            ("Move Up", "W   ", MenuAction::MoveUp),
-            ("Move Down", "S   ", MenuAction::MoveDown),
-            ("Select All", "A   ", MenuAction::SelectAll),
-            ("Deselect All", "D   ", MenuAction::DeselectAll),
-            ("Delete", "Del ", MenuAction::Delete),
-            ("Launch", "R   ", MenuAction::LaunchDoom),
-            ("Add Addon", "P   ", MenuAction::AddAddon),
-            ("Toggle Suggestions", "Tab ", MenuAction::ToggleSuggestions),
-            ("Rescan Missing", "    ", MenuAction::RescanMissing),
-            ("Edit Args", "E   ", MenuAction::LaunchConfig),
-            ("Toggle Console AutScroll", "    ", MenuAction::ToggleConsoleAutoscroll),
-        ];
+        let mut commands = if self.current_tab == Tab::Console {
+            vec![
+                ("Launch", "R   ", MenuAction::LaunchDoom),
+                ("Edit Args", "E   ", MenuAction::LaunchConfig),
+                ("Toggle Autoscroll", "A   ", MenuAction::ToggleConsoleAutoscroll),
+            ]
+        } else {
+            vec![
+                ("Toggle Selection", "Space", MenuAction::ToggleSelection),
+                ("Expand Folder", "→   ", MenuAction::ExpandFolder),
+                ("Collapse Folder", "←   ", MenuAction::CollapseFolder),
+                ("Expand All", "+/= ", MenuAction::ExpandAll),
+                ("Collapse All", "-   ", MenuAction::CollapseAll),
+                ("Move Up", "W   ", MenuAction::MoveUp),
+                ("Move Down", "S   ", MenuAction::MoveDown),
+                ("Select All", "A   ", MenuAction::SelectAll),
+                ("Deselect All", "D   ", MenuAction::DeselectAll),
+                ("Delete", "Del ", MenuAction::Delete),
+                ("Launch", "R   ", MenuAction::LaunchDoom),
+                ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
+                ("Toggle Path Suggestions", "    ", MenuAction::ToggleSuggestions),
+                ("Check Missing Files", "    ", MenuAction::RescanMissing),
+                ("Edit Args", "E   ", MenuAction::LaunchConfig),
+            ]
+        };
         if self.game.is_some() {
             commands.push(("Stop Game", "T   ", MenuAction::StopGame));
         }
@@ -1119,32 +1153,33 @@ impl App {
         vec![
             ("Navigate Up", "↑ / K"),
             ("Navigate Down", "↓ / J"),
-            ("Jump 10 Up", "PageUp"),
-            ("Jump 10 Down", "PageDown"),
-            ("Toggle Selection", "Space / Enter"),
-            ("Expand Folder", "→ / Enter"),
-            ("Collapse Folder", "←"),
-            ("Move Up", "W"),
-            ("Move Down", "S"),
+            ("Jump 10 Up / Down", "PageUp / PageDown"),
+            ("First / Last", "Home / End (G / Shift+G)"),
+            ("Toggle Selection", "Space"),
+            ("Toggle Addon / Folder", "Enter"),
+            ("Expand / Collapse Folder", "→ / ←"),
+            ("Expand / Collapse All", "+ / -"),
+            ("Move Up / Down", "W / S"),
             ("Select All", "A"),
             ("Deselect All", "D"),
-            ("Expand All", "+ / ="),
-            ("Collapse All", "-"),
             ("Delete", "Delete"),
             ("Launch Game", "R"),
             ("Stop Game", "T"),
-            ("Add Addon", "P"),
+            ("Add Addon/Folder", "P"),
             ("Edit Launch Args", "E"),
-            ("Toggle Suggestions", "Tab (in add mode)"),
-            ("Switch Tabs", "Tab / Shift+Tab"),
             ("Toggle Menu", "M"),
-            ("Folder Commands", "M (on Scan Paths tab)"),
             ("Toggle Help", "H"),
-            ("Console: Scroll Bottom", "G"),
-            ("Console: Scroll Top", "Shift+G"),
-            ("Console: Page Up", "PageUp"),
-            ("Console: Page Down", "PageDown"),
-            ("Quit", "Q / Esc"),
+            ("Switch Tabs", "Tab / Shift+Tab"),
+            ("Scan Paths: Add Folder", "P"),
+            ("Scan Paths: Rescan", "R"),
+            ("Scan Paths: Remove", "Delete (checked or current)"),
+            ("Scan Paths: Folder Menu", "M"),
+            ("Console: Scroll", "↑ ↓ / PageUp PageDown"),
+            ("Console: Top / Bottom", "G / Shift+G"),
+            ("Console: Autoscroll", "A"),
+            ("Path Input: Suggestions", "Tab toggle, ↑↓ pick"),
+            ("Text: Word / Line", "Ctrl+←→, Ctrl+W, Ctrl+U"),
+            ("Quit", "Q / Ctrl+C"),
         ]
     }
 
@@ -1152,18 +1187,9 @@ impl App {
         if items.is_empty() {
             self.selected_item = 0;
             self.list_state.select(None);
-        } else if self.selected_item >= items.len() {
-            self.selected_item = items.len().saturating_sub(1);
-            self.list_state.select(Some(self.selected_item));
         } else {
+            self.selected_item = self.selected_item.min(items.len() - 1);
             self.list_state.select(Some(self.selected_item));
-        }
-
-        let max_scroll = items
-            .len()
-            .saturating_sub(self.list_rect.map(|r| r.height as usize).unwrap_or(1));
-        if self.scroll_offset > max_scroll {
-            self.scroll_offset = max_scroll;
         }
     }
 
@@ -1298,42 +1324,24 @@ impl App {
             return;
         }
         if key == KeyCode::Tab || key == KeyCode::BackTab {
-            if self.menu_mode || self.help_mode || self.folder_menu_mode {
-                return;
-            }
-            if key == KeyCode::Tab {
-                self.current_tab = self.current_tab.next();
+            self.current_tab = if key == KeyCode::Tab {
+                self.current_tab.next()
             } else {
-                self.current_tab = self.current_tab.prev();
-            }
-            self.selected_item = 0;
-            self.list_state.select(Some(self.selected_item));
+                self.current_tab.prev()
+            };
             return;
         }
-        if self.current_tab == Tab::Console {
-            self.handle_console_key(key);
-            return;
-        }
-        if self.current_tab == Tab::ScanPaths {
-            self.handle_scanpaths_key(key);
-            return;
-        }
-        self.handle_common_keys(key);
-        if self.current_tab == Tab::Addons {
-            let items = self.get_tree_items();
-            if !items.is_empty() {
-                if key == KeyCode::PageUp {
-                    self.selected_item = self.selected_item.saturating_sub(PAGE_JUMP_ITEMS);
-                    if self.selected_item >= items.len() {
-                        self.selected_item = items.len().saturating_sub(1);
-                    }
-                    self.list_state.select(Some(self.selected_item));
-                } else if key == KeyCode::PageDown {
-                    self.selected_item =
-                        (self.selected_item + PAGE_JUMP_ITEMS).min(items.len().saturating_sub(1));
-                    self.list_state.select(Some(self.selected_item));
-                } else {
-                    self.handle_addons_tab_key(key, &items);
+        match self.current_tab {
+            Tab::Console => self.handle_console_key(key),
+            Tab::ScanPaths => self.handle_scanpaths_key(key),
+            Tab::Addons => {
+                self.handle_common_keys(key);
+                let items = self.get_tree_items();
+                let last = items.len().saturating_sub(1);
+                match key {
+                    KeyCode::PageUp => self.select_item(self.selected_item.saturating_sub(PAGE_JUMP_ITEMS)),
+                    KeyCode::PageDown => self.select_item((self.selected_item + PAGE_JUMP_ITEMS).min(last)),
+                    _ => self.handle_addons_tab_key(key, &items),
                 }
             }
         }
@@ -1548,87 +1556,105 @@ impl App {
     }
 
     fn handle_scanpaths_key(&mut self, key: KeyCode) {
-        let folder_keys: Vec<String> = self.config.folders.keys().cloned().collect();
+        let folder_count = self.config.folders.len();
+        let last = folder_count.saturating_sub(1);
         match key {
             KeyCode::Char('m') => {
-                if self.folder_add_mode.is_none() {
-                    self.folder_menu_mode = !self.folder_menu_mode;
-                    if self.folder_menu_mode {
-                        self.folder_menu_list_state.select(Some(0));
-                    } else {
-                        self.folder_menu_list_state.select(None);
-                    }
-                }
+                self.folder_menu_mode = true;
+                self.folder_menu_list_state.select(Some(0));
             }
-            KeyCode::Char('a') => {
-                self.config.select_all_folders();
-            }
-            KeyCode::Char('d') => {
-                self.config.deselect_all_folders();
-            }
+            KeyCode::Char('a') => self.config.select_all_folders(),
+            KeyCode::Char('d') => self.config.deselect_all_folders(),
             KeyCode::Char('p') | KeyCode::Char('P') => self.enter_folder_add_mode(),
-            KeyCode::Delete => {
-                if !folder_keys.is_empty() && self.selected_item < folder_keys.len() {
-                    let path = folder_keys[self.selected_item].clone();
-                    self.config.delete_folder(&path);
-                    self.message = format!("Removed folder: {}", path);
-                    if self.selected_item >= self.config.folders.len() {
-                        self.selected_item = self.config.folders.len().saturating_sub(1);
-                    }
-                    self.list_state.select(Some(self.selected_item));
-                }
-            }
-            KeyCode::Char('q') => {
-                self.running = false;
-                self.message = "Exiting...".to_string();
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                if self.selected_item > 0 {
-                    self.selected_item -= 1;
-                }
-                self.list_state.select(Some(self.selected_item));
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                if self.selected_item < folder_keys.len().saturating_sub(1) {
-                    self.selected_item += 1;
-                }
-                self.list_state.select(Some(self.selected_item));
-            }
+            KeyCode::Char('r') | KeyCode::Char('R') => self.rescan_scan_paths(),
+            KeyCode::Delete => self.remove_scan_paths(),
+            KeyCode::Up | KeyCode::Char('k') => self.scan_selected = self.scan_selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => self.scan_selected = (self.scan_selected + 1).min(last),
+            KeyCode::PageUp => self.scan_selected = self.scan_selected.saturating_sub(PAGE_JUMP_ITEMS),
+            KeyCode::PageDown => self.scan_selected = (self.scan_selected + PAGE_JUMP_ITEMS).min(last),
+            KeyCode::Home | KeyCode::Char('g') => self.scan_selected = 0,
+            KeyCode::End | KeyCode::Char('G') => self.scan_selected = last,
             KeyCode::Char(' ') => {
-                if !folder_keys.is_empty() && self.selected_item < folder_keys.len() {
-                    let path = folder_keys[self.selected_item].clone();
+                if let Some(path) = self.config.folders.keys().nth(self.scan_selected).cloned() {
                     self.config.toggle_folder_selection(&path);
                 }
             }
-            _ => {}
+            _ => self.handle_common_keys(key),
         }
     }
 
-    fn handle_console_key(&mut self, key: KeyCode) {
-        match key {
-            KeyCode::PageUp => {
-                self.console_autoscroll = false;
-                let visible_lines = self.console_rect.map(|r| r.height as usize).unwrap_or(1);
-                self.console_scroll_offset = self.console_scroll_offset.saturating_sub(visible_lines);
-            }
-            KeyCode::PageDown => {
-                let visible_lines = self.console_rect.map(|r| r.height as usize).unwrap_or(1);
-                let max_offset = self.console_output.len().saturating_sub(visible_lines);
-                self.console_scroll_offset = (self.console_scroll_offset + visible_lines).min(max_offset);
-                if self.console_scroll_offset >= max_offset {
-                    self.console_autoscroll = true;
-                }
-            }
-            KeyCode::Char('m') => {
-                self.toggle_menu();
-            }
-            KeyCode::Char('t') | KeyCode::Char('T') => self.action_stop_game(),
-            KeyCode::Char('q') => {
-                self.running = false;
-                self.message = "Exiting...".to_string();
-            }
-            _ => {}
+    /// Remove the checked scan paths, or the one under the cursor when none is checked.
+    fn remove_scan_paths(&mut self) {
+        let checked: Vec<String> = self
+            .config
+            .folders
+            .iter()
+            .filter(|(_, f)| f.selected)
+            .map(|(p, _)| p.clone())
+            .collect();
+        let targets = if checked.is_empty() {
+            self.config.folders.keys().nth(self.scan_selected).cloned().into_iter().collect()
+        } else {
+            checked
+        };
+        if targets.is_empty() {
+            return;
         }
+        let before = self.config.addons.len();
+        for path in &targets {
+            self.config.remove_scan_path(path);
+        }
+        let removed_addons = before - self.config.addons.len();
+        self.message = match targets.as_slice() {
+            [one] => format!("Removed scan path {} ({} addons)", one, removed_addons),
+            many => format!("Removed {} scan paths ({} addons)", many.len(), removed_addons),
+        };
+        self.scan_selected = self.scan_selected.min(self.config.folders.len().saturating_sub(1));
+    }
+
+    fn rescan_scan_paths(&mut self) {
+        let before = self.config.addons.len();
+        self.config.rescan_configured_folders();
+        self.config.check_addon_paths();
+        self.message = format!(
+            "Rescanned {} folder(s): {} new addon(s).",
+            self.config.folders.len(),
+            self.config.addons.len() - before
+        );
+    }
+
+    fn handle_console_key(&mut self, key: KeyCode) {
+        let page = self.console_page() as isize;
+        match key {
+            KeyCode::Up | KeyCode::Char('k') => self.console_scroll(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.console_scroll(1),
+            KeyCode::PageUp => self.console_scroll(-page),
+            KeyCode::PageDown => self.console_scroll(page),
+            KeyCode::Home | KeyCode::Char('g') => {
+                self.console_autoscroll = false;
+                self.console_scroll_offset = 0;
+            }
+            KeyCode::End | KeyCode::Char('G') => self.console_autoscroll = true,
+            KeyCode::Char('a') => self.console_autoscroll = !self.console_autoscroll,
+            _ => self.handle_common_keys(key),
+        }
+    }
+
+    fn console_page(&self) -> usize {
+        self.console_rect.map(|r| r.height as usize).unwrap_or(1).max(1)
+    }
+
+    /// Scroll the console by display rows; reaching the bottom turns autoscroll back on.
+    fn console_scroll(&mut self, delta: isize) {
+        let max = self.console_total_rows.saturating_sub(self.console_page());
+        let current = if self.console_autoscroll {
+            max
+        } else {
+            self.console_scroll_offset.min(max)
+        };
+        let new = (current as isize + delta).clamp(0, max as isize) as usize;
+        self.console_scroll_offset = new;
+        self.console_autoscroll = new >= max;
     }
 
     fn handle_common_keys(&mut self, key: KeyCode) {
@@ -1655,320 +1681,97 @@ impl App {
         if items.is_empty() {
             return;
         }
-
+        let last = items.len() - 1;
         match key {
-            KeyCode::Up | KeyCode::Char('k') => {
-                if self.selected_item > 0 {
-                    loop {
-                        self.selected_item -= 1;
-                        if let Some(item) = items.get(self.selected_item) {
-                            if let TreeItem::File { name, .. } = item {
-                                if !self.config.missing_addons.contains(name) {
-                                    break;
-                                }
-                            } else {
-                                break;
-                            }
-                        } else {
-                            self.selected_item += 1;
-                            break;
-                        }
-                    }
-                }
-                if self.selected_item < self.scroll_offset {
-                    self.scroll_offset = self.selected_item;
-                }
-                self.list_state.select(Some(self.selected_item));
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                let visible_items = self.list_rect.map(|r| r.height as usize).unwrap_or(1);
-                let max_selected = (self.scroll_offset + visible_items).min(items.len());
-                loop {
-                    if self.selected_item < items.len().saturating_sub(1) {
-                        self.selected_item += 1;
-                    }
-                    if let Some(item) = items.get(self.selected_item) {
-                        if let TreeItem::File { name, .. } = item {
-                            if !self.config.missing_addons.contains(name) {
-                                break;
-                            }
-                        } else {
-                            break;
-                        }
-                    } else {
-                        break;
-                    }
-                    if self.selected_item >= items.len().saturating_sub(1) {
-                        break;
-                    }
-                }
-                if self.selected_item >= max_selected {
-                    self.scroll_offset += 1;
-                }
-                self.list_state.select(Some(self.selected_item));
-            }
-            KeyCode::Left => {
-                if let Some(item) = items.get(self.selected_item) {
-                    if let TreeItem::Folder { name, .. } = item {
-                        self.config.set_folder_expanded(name, false);
-                    }
-                }
-                self.list_state.select(Some(self.selected_item));
-            }
-            KeyCode::Right => {
-                if let Some(item) = items.get(self.selected_item) {
-                    if let TreeItem::Folder { name, expanded, .. } = item {
-                        if !*expanded {
-                            self.config.set_folder_expanded(name, true);
-                        }
-                    }
-                }
-                self.list_state.select(Some(self.selected_item));
-            }
-            KeyCode::Enter => {
-                let item = &items[self.selected_item];
-                match item {
-                    TreeItem::Folder { name, .. } => {
-                        let is_expanded = self.config.get_folder_expanded(name);
-                        self.config.set_folder_expanded(name, !is_expanded);
-                    }
-                    TreeItem::File { name, .. } => {
-                        self.config.toggle_addon_by_name(name);
-                    }
-                }
-                self.list_state.select(Some(self.selected_item));
-            }
-            KeyCode::Char(' ') => {
-                let item = &items[self.selected_item];
-                match item {
-                    TreeItem::Folder { name, .. } => {
-                        self.config.toggle_addons_in_folder(name);
-                    }
-                    TreeItem::File { name, .. } => {
-                        self.config.toggle_addon_by_name(name);
-                    }
-                }
-                self.list_state.select(Some(self.selected_item));
-            }
-            KeyCode::Char('+') | KeyCode::Char('=') => {
-                let folders: Vec<String> = self
-                    .config
-                    .addons
-                    .iter()
-                    .filter_map(|(_name, addon)| {
-                        PathBuf::from(&addon.path)
-                            .parent()
-                            .map(|p| p.to_string_lossy().to_string())
-                    })
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
-                for folder in &folders {
-                    self.config.set_folder_expanded(folder, true);
-                }
-                let items = self.get_tree_items();
-                if !items.is_empty() {
-                    self.list_state.select(Some(items.len() - 1));
-                }
-            }
-            KeyCode::Char('-') => {
-                let folders: Vec<String> = self
-                    .config
-                    .addons
-                    .iter()
-                    .filter_map(|(_name, addon)| {
-                        PathBuf::from(&addon.path)
-                            .parent()
-                            .map(|p| p.to_string_lossy().to_string())
-                    })
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
-                for folder in &folders {
-                    self.config.set_folder_expanded(folder, false);
-                }
-                let items = self.get_tree_items();
-                if !items.is_empty() {
-                    self.list_state.select(Some(0));
-                }
-            }
+            KeyCode::Up | KeyCode::Char('k') => self.select_item(self.selected_item.saturating_sub(1)),
+            KeyCode::Down | KeyCode::Char('j') => self.select_item((self.selected_item + 1).min(last)),
+            KeyCode::Home | KeyCode::Char('g') => self.select_item(0),
+            KeyCode::End | KeyCode::Char('G') => self.select_item(last),
+            KeyCode::Left => self.action_collapse_folder(),
+            KeyCode::Right => self.action_expand_folder(),
+            KeyCode::Enter => match &items[self.selected_item] {
+                TreeItem::Folder { name, expanded, .. } => self.config.set_folder_expanded(name, !expanded),
+                TreeItem::File { name, .. } => self.config.toggle_addon_by_name(name),
+            },
+            KeyCode::Char(' ') => self.action_toggle_selection(),
+            KeyCode::Char('+') | KeyCode::Char('=') => self.action_expand_all(),
+            KeyCode::Char('-') => self.action_collapse_all(),
             KeyCode::Char('a') => self.action_select_all(),
             KeyCode::Char('d') => self.action_deselect_all(),
-            KeyCode::Char('w') | KeyCode::Char('W') => {
-                let item = &items[self.selected_item];
-                let items_before = &items[..self.selected_item];
-                let items_after = &items[self.selected_item + 1..];
-
-                match item {
-                    TreeItem::Folder { name, .. } => {
-                        let folder_path = name.clone();
-
-                        let fragment: Vec<String> = items_after
-                            .iter()
-                            .take_while(|i| matches!(i, TreeItem::File { .. }))
-                            .filter_map(|i| {
-                                if let TreeItem::File { name, .. } = i {
-                                    self.config
-                                        .addons
-                                        .get(name)
-                                        .map(|a| {
-                                            PathBuf::from(&a.path)
-                                                .parent()
-                                                .map(|p| p.to_string_lossy().to_string())
-                                                .unwrap_or_else(|| "Root".to_string())
-                                                == folder_path
-                                        })
-                                        .unwrap_or(false)
-                                        .then(|| name.clone())
-                                } else {
-                                    None
-                                }
-                            })
-                            .collect();
-
-                        if !fragment.is_empty() {
-                            let other: Vec<String> = items_before
-                                .iter()
-                                .rev()
-                                .take_while(|i| matches!(i, TreeItem::File { .. }))
-                                .filter_map(|i| {
-                                    if let TreeItem::File { name, .. } = i {
-                                        self.config
-                                            .addons
-                                            .get(name.as_str())
-                                            .map(|a| {
-                                                PathBuf::from(&a.path)
-                                                    .parent()
-                                                    .map(|p| p.to_string_lossy().to_string())
-                                                    .unwrap_or_else(|| "Root".to_string())
-                                                    != folder_path
-                                            })
-                                            .unwrap_or(false)
-                                            .then(|| name.clone())
-                                    } else {
-                                        None
-                                    }
-                                })
-                                .collect();
-
-                            if !other.is_empty() {
-                                let mut fragment_reversed = fragment.clone();
-                                fragment_reversed.reverse();
-                                self.config.swap_groups(&fragment_reversed, &other);
-                            }
-                        }
-                    }
-                    TreeItem::File { name, .. } => {
-                        let name_clone = name.clone();
-                        self.config.move_up(&name_clone);
-                    }
-                }
-                let new_items = self.get_tree_items();
-                self.track_moved_item(item, &new_items);
-            }
-            KeyCode::Char('s') | KeyCode::Char('S') => {
-                let item = &items[self.selected_item];
-                let items_after = &items[self.selected_item + 1..];
-                match item {
-                    TreeItem::Folder { name, .. } => {
-                        let folder_path = name.clone();
-                        let fragment: Vec<String> = items_after
-                            .iter()
-                            .take_while(|i| matches!(i, TreeItem::File { .. }))
-                            .filter_map(|i| {
-                                if let TreeItem::File { name, .. } = i {
-                                    self.config
-                                        .addons
-                                        .get(name)
-                                        .map(|a| {
-                                            PathBuf::from(&a.path)
-                                                .parent()
-                                                .map(|p| p.to_string_lossy().to_string())
-                                                .unwrap_or_else(|| "Root".to_string())
-                                                == folder_path
-                                        })
-                                        .unwrap_or(false)
-                                        .then(|| name.clone())
-                                } else {
-                                    None
-                                }
-                            })
-                            .collect();
-
-                        if !fragment.is_empty() {
-                            let has_folder_after = items_after
-                                .iter()
-                                .any(|i| matches!(i, TreeItem::Folder { .. }));
-
-                            if has_folder_after {
-                                let skip_current: Vec<&TreeItem> = items_after
-                                    .iter()
-                                    .skip_while(|i| matches!(i, TreeItem::File { .. }))
-                                    .skip_while(|i| matches!(i, TreeItem::Folder { .. }))
-                                    .collect();
-
-                                let other: Vec<String> = skip_current
-                                    .iter()
-                                    .take_while(|i| matches!(i, TreeItem::File { .. }))
-                                    .filter_map(|i| {
-                                        if let TreeItem::File { name, .. } = i {
-                                            self.config
-                                                .addons
-                                                .get(name)
-                                                .map(|a| {
-                                                    PathBuf::from(&a.path)
-                                                        .parent()
-                                                        .map(|p| p.to_string_lossy().to_string())
-                                                        .unwrap_or_else(|| "Root".to_string())
-                                                        != folder_path
-                                                })
-                                                .unwrap_or(false)
-                                                .then(|| name.clone())
-                                        } else {
-                                            None
-                                        }
-                                    })
-                                    .collect();
-
-                                if !other.is_empty() {
-                                    self.config.swap_groups(&fragment, &other);
-                                }
-                            }
-                        }
-                    }
-                    TreeItem::File { name, .. } => {
-                        let name_clone = name.clone();
-                        self.config.move_down(&name_clone);
-                    }
-                }
-                let new_items = self.get_tree_items();
-                self.track_moved_item(item, &new_items);
-            }
-            KeyCode::Delete => {
-                let item = &items[self.selected_item];
-                let message = match item {
-                    TreeItem::Folder { name, .. } => {
-                        self.config.delete_folder(name);
-                        format!("Deleted folder {}", name)
-                    }
-                    TreeItem::File { name, .. } => {
-                        self.config.delete_addon_by_name(name);
-                        format!("Deleted {}", name)
-                    }
-                };
-                if !message.is_empty() {
-                    self.message = message;
-                    let new_items = self.get_tree_items();
-                    if self.selected_item >= new_items.len() {
-                        self.selected_item = new_items.len().saturating_sub(1);
-                    }
-                    if new_items.is_empty() {
-                        self.selected_item = 0;
-                    }
-                    self.list_state.select(Some(self.selected_item));
-                }
-            }
+            KeyCode::Char('w') | KeyCode::Char('W') => self.action_move_up(),
+            KeyCode::Char('s') | KeyCode::Char('S') => self.action_move_down(),
+            KeyCode::Delete => self.action_delete(),
             _ => {}
+        }
+    }
+
+    /// Wheel scrolls whatever is on top; a click selects in the Addons and Scan Paths lists.
+    pub fn handle_mouse_event(&mut self, mouse: MouseEvent) {
+        if self.launch_config_mode
+            || self.launch_error_mode
+            || self.add_mode.is_some()
+            || self.folder_add_mode.is_some()
+        {
+            return;
+        }
+        let direction: isize = match mouse.kind {
+            MouseEventKind::ScrollDown => 1,
+            MouseEventKind::ScrollUp => -1,
+            MouseEventKind::Down(_) => 0,
+            _ => return,
+        };
+        let down = direction > 0;
+
+        if direction != 0 {
+            if self.help_mode {
+                let count = Self::get_help_items().len();
+                Self::scroll_list_state(&mut self.help_list_state, count, down);
+            } else if self.missing_report_mode {
+                self.handle_report_mouse_scroll(down);
+            } else if self.menu_mode {
+                let count = self.get_menu_commands().len();
+                Self::scroll_list_state(&mut self.menu_list_state, count, down);
+            } else if self.folder_menu_mode {
+                let count = Self::get_folder_menu_commands().len();
+                Self::scroll_list_state(&mut self.folder_menu_list_state, count, down);
+            } else {
+                match self.current_tab {
+                    Tab::Console => self.console_scroll(direction * MOUSE_SCROLL_LINES as isize),
+                    Tab::ScanPaths => {
+                        let last = self.config.folders.len().saturating_sub(1);
+                        self.scan_selected = (self.scan_selected as isize + direction).clamp(0, last as isize) as usize;
+                    }
+                    Tab::Addons => {
+                        let last = self.get_tree_items().len().saturating_sub(1);
+                        let index = (self.selected_item as isize + direction).clamp(0, last as isize);
+                        self.select_item(index as usize);
+                    }
+                }
+            }
+            return;
+        }
+
+        if self.is_popup_active() {
+            return;
+        }
+        match self.current_tab {
+            Tab::Addons => {
+                if let Some(rect) = self.list_rect {
+                    let offset = self.list_state.offset();
+                    self.handle_mouse(mouse, rect, offset);
+                }
+            }
+            Tab::ScanPaths => {
+                if let Some(rect) = self.folder_list_rect {
+                    if mouse.row >= rect.top() && mouse.row < rect.bottom() {
+                        let index = (mouse.row - rect.top()) as usize + self.folder_list_state.offset();
+                        if index < self.config.folders.len() {
+                            self.scan_selected = index;
+                        }
+                    }
+                }
+            }
+            Tab::Console => {}
         }
     }
 
@@ -1981,7 +1784,7 @@ impl App {
         let row = event.row;
         let col = event.column;
 
-        if row < list_rect.top() || row > list_rect.bottom() {
+        if row < list_rect.top() || row >= list_rect.bottom() {
             return;
         }
 
@@ -1990,13 +1793,10 @@ impl App {
             return;
         }
 
-        let relative_row = row.saturating_sub(list_rect.top()) as usize;
-        let actual_item = relative_row + scroll_offset;
-        let actual_item = if actual_item >= items.len() {
-            items.len().saturating_sub(1)
-        } else {
-            actual_item
-        };
+        let actual_item = row.saturating_sub(list_rect.top()) as usize + scroll_offset;
+        if actual_item >= items.len() {
+            return;
+        }
 
         let is_double_click = if let Some(last_click) = self.last_mouse_click {
             let now = Instant::now();
@@ -2039,7 +1839,11 @@ impl App {
             return;
         }
 
-        let selected: Vec<(String, PathBuf)> = self.config.get_ordered_enabled();
+        let (selected, missing): (Vec<(String, PathBuf)>, Vec<_>) = self
+            .config
+            .get_ordered_enabled()
+            .into_iter()
+            .partition(|(_, path)| self.fake_launch || path.exists());
         let game_name = if self.game_exec == "gzdoom" {
             "GZDoom"
         } else {
@@ -2064,6 +1868,10 @@ impl App {
             if game.fake { " (fake)" } else { "" },
             selected.len()
         );
+        if !missing.is_empty() {
+            let names: Vec<&str> = missing.iter().map(|(n, _)| n.as_str()).collect();
+            self.message.push_str(&format!(" (skipped missing: {})", names.join(", ")));
+        }
         self.game = Some(game);
         self.game_process_running = true;
         self.current_tab = Tab::Console;
@@ -2969,11 +2777,9 @@ impl App {
     }
 
     fn render_console_tab(&mut self, f: &mut Frame, area: ratatui::layout::Rect) {
-        let console_block = Block::default()
-            .borders(Borders::ALL)
-            .title(" Console ");
-        self.console_rect = Some(console_block.inner(area));
+        let console_block = Block::default().borders(Borders::ALL).title(" Console ");
         let console_inner = console_block.inner(area);
+        self.console_rect = Some(console_inner);
 
         let scrollbar_area = Rect {
             x: area.right().saturating_sub(1),
@@ -2982,33 +2788,39 @@ impl App {
             height: area.height.saturating_sub(2),
         };
 
-        let visible_lines = console_inner.height as usize;
+        // Wrap by hand so scrolling works in display rows, not source lines.
+        let width = console_inner.width.max(1) as usize;
+        let mut rows: Vec<String> = Vec::new();
+        for line in &self.console_output {
+            let chars: Vec<char> = line.replace('\t', "    ").chars().collect();
+            if chars.is_empty() {
+                rows.push(String::new());
+            }
+            rows.extend(chars.chunks(width).map(|c| c.iter().collect::<String>()));
+        }
+        self.console_total_rows = rows.len();
 
-        if self.console_autoscroll && self.game_process_running {
-            let max_offset = self.console_output.len().saturating_sub(visible_lines);
+        let visible_rows = console_inner.height as usize;
+        let max_offset = rows.len().saturating_sub(visible_rows);
+        if self.console_autoscroll {
             self.console_scroll_offset = max_offset;
         }
+        self.console_scroll_offset = self.console_scroll_offset.min(max_offset);
+        let offset = self.console_scroll_offset;
 
-        let max_offset = self.console_output.len().saturating_sub(visible_lines);
-        let display_offset = self.console_scroll_offset.min(max_offset);
-        let console_text: String = self
-            .console_output
-            .iter()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n");
+        let lines: Vec<Line> = rows
+            .into_iter()
+            .skip(offset)
+            .take(visible_rows)
+            .map(Line::raw)
+            .collect();
 
-        let paragraph = Paragraph::new(console_text)
-            .style(Style::reset())
-            .scroll((display_offset as u16, 0))
-            .wrap(ratatui::widgets::Wrap { trim: true });
-
-        let total_scrollable = self.console_output.len().saturating_add(visible_lines);
-        self.console_scrollbar_state =
-            ScrollbarState::new(total_scrollable).position(display_offset + visible_lines);
+        self.console_scrollbar_state = ScrollbarState::new(max_offset + 1)
+            .viewport_content_length(visible_rows)
+            .position(offset);
 
         f.render_widget(console_block, area);
-        f.render_widget(paragraph, console_inner);
+        f.render_widget(Paragraph::new(lines).style(Style::reset()), console_inner);
         f.render_stateful_widget(
             Scrollbar::new(ratatui::widgets::ScrollbarOrientation::VerticalRight)
                 .begin_symbol(Some("↑"))
@@ -3045,14 +2857,14 @@ impl App {
                 )),
             ]
         } else {
-            self.folder_list_state
-                .select(Some(self.selected_item.min(folder_keys.len() - 1)));
+            self.scan_selected = self.scan_selected.min(folder_keys.len() - 1);
+            self.folder_list_state.select(Some(self.scan_selected));
 
             folder_keys
                 .iter()
                 .enumerate()
                 .map(|(idx, path)| {
-                    let is_cursor_selected = idx == self.selected_item;
+                    let is_cursor_selected = idx == self.scan_selected;
                     let folder_selected = self
                         .config
                         .folders
@@ -3093,11 +2905,8 @@ impl App {
                 .collect()
         };
 
-        self.list_scrollbar_state = ScrollbarState::new(if folder_keys.is_empty() {
-            1
-        } else {
-            folder_keys.len()
-        });
+        self.list_scrollbar_state =
+            ScrollbarState::new(folder_keys.len().max(1)).position(self.scan_selected);
 
         f.render_widget(folder_block, area);
         f.render_stateful_widget(
@@ -3292,11 +3101,6 @@ fn event_loop(
             app.draw(f, &items);
         })?;
 
-        let list_rect = match app.list_rect {
-            Some(rect) => rect,
-            None => continue,
-        };
-
         if !event::poll(Duration::from_millis(TUI_POLL_INTERVAL_MS))? {
             continue;
         }
@@ -3326,149 +3130,7 @@ fn event_loop(
 
                 app.handle_key(key.code, key.modifiers);
             }
-            Event::Mouse(mouse) => match mouse.kind {
-                MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
-                    let scroll_down = mouse.kind == MouseEventKind::ScrollDown;
-                    if app.launch_config_mode || app.launch_error_mode {
-                        continue;
-                    }
-                    if app.help_mode {
-                        let count = App::get_help_items().len();
-                        App::scroll_list_state(&mut app.help_list_state, count, scroll_down);
-                    } else if app.missing_report_mode {
-                        app.handle_report_mouse_scroll(scroll_down);
-                    } else if app.menu_mode {
-                        let count = app.get_menu_commands().len();
-                        App::scroll_list_state(&mut app.menu_list_state, count, scroll_down);
-                    } else if app.folder_menu_mode {
-                        let count = App::get_folder_menu_commands().len();
-                        App::scroll_list_state(&mut app.folder_menu_list_state, count, scroll_down);
-                    } else if app.current_tab == Tab::Console {
-                        if let Some(console_rect) = app.console_rect {
-                            let mouse_row = mouse.row as usize;
-                            if mouse_row >= console_rect.top() as usize
-                                && mouse_row <= console_rect.bottom() as usize
-                            {
-                                let visible_lines = console_rect.height as usize;
-                                let max_offset = app.console_output.len().saturating_sub(visible_lines);
-                                if scroll_down {
-                                    if app.console_scroll_offset < max_offset {
-                                        app.console_scroll_offset += 5;
-                                    }
-                                    if app.console_scroll_offset >= max_offset {
-                                        app.console_autoscroll = true;
-                                    }
-                                } else {
-                                    if app.console_scroll_offset > 0 {
-                                        app.console_scroll_offset = app.console_scroll_offset.saturating_sub(5);
-                                        app.console_autoscroll = false;
-                                    }
-                                }
-                            }
-                        }
-                    } else if app.current_tab == Tab::ScanPaths {
-                        if let Some(folder_rect) = app.folder_list_rect {
-                            let mouse_row = mouse.row as usize;
-                            if mouse_row >= folder_rect.top() as usize
-                                && mouse_row <= folder_rect.bottom() as usize
-                            {
-                                let folder_keys: Vec<String> =
-                                    app.config.folders.keys().cloned().collect();
-                                let visible_items = folder_rect.height as usize;
-                                if mouse.kind == MouseEventKind::ScrollDown {
-                                    if app.selected_item < folder_keys.len().saturating_sub(1) {
-                                        app.selected_item += 1;
-                                    }
-                                    if app.selected_item >= app.scroll_offset + visible_items {
-                                        app.scroll_offset += 1;
-                                    }
-                                    app.folder_list_state.select(Some(app.selected_item));
-                                } else if mouse.kind == MouseEventKind::ScrollUp {
-                                    if app.selected_item > 0 {
-                                        app.selected_item -= 1;
-                                    }
-                                    if app.selected_item < app.scroll_offset {
-                                        app.scroll_offset -= 1;
-                                    }
-                                    app.folder_list_state.select(Some(app.selected_item));
-                                }
-                            }
-                        }
-                    } else {
-                        let mouse_row = mouse.row as usize;
-                        if mouse_row >= list_rect.top() as usize
-                            && mouse_row <= list_rect.bottom() as usize
-                        {
-                            let visible_items = list_rect.height as usize;
-                            if mouse.kind == MouseEventKind::ScrollDown {
-                                if app.selected_item < app.get_tree_items().len().saturating_sub(1)
-                                {
-                                    app.selected_item += 1;
-                                }
-                                if app.selected_item >= app.scroll_offset + visible_items {
-                                    app.scroll_offset += 1;
-                                }
-                                app.list_state.select(Some(app.selected_item));
-                            } else if mouse.kind == MouseEventKind::ScrollUp {
-                                if app.selected_item > 0 {
-                                    app.selected_item -= 1;
-                                }
-                                if app.selected_item < app.scroll_offset {
-                                    app.scroll_offset -= 1;
-                                }
-                                app.list_state.select(Some(app.selected_item));
-                            }
-                        }
-                    }
-                }
-                MouseEventKind::Down(_) => {
-                    if app.current_tab == Tab::ScanPaths {
-                        if let Some(folder_rect) = app.folder_list_rect {
-                            let mouse_row = mouse.row as usize;
-                            if mouse_row >= folder_rect.top() as usize
-                                && mouse_row <= folder_rect.bottom() as usize
-                            {
-                                let relative_row =
-                                    mouse_row.saturating_sub(folder_rect.top() as usize);
-                                let actual_item = relative_row + app.scroll_offset;
-                                let folder_keys: Vec<String> =
-                                    app.config.folders.keys().cloned().collect();
-                                let actual_item = if actual_item >= folder_keys.len() {
-                                    folder_keys.len().saturating_sub(1)
-                                } else {
-                                    actual_item
-                                };
-                                app.selected_item = actual_item;
-                                app.folder_list_state.select(Some(actual_item));
-                            }
-                        }
-                    } else if app.current_tab == Tab::Console {
-                        if let Some(console_rect) = app.console_rect {
-                            let mouse_row = mouse.row as usize;
-                            if mouse_row >= console_rect.top() as usize
-                                && mouse_row <= console_rect.bottom() as usize
-                            {
-                                let relative_row = mouse_row.saturating_sub(console_rect.top() as usize);
-                                let visible_lines = console_rect.height as usize;
-                                app.console_scroll_offset = app
-                                    .console_output
-                                    .len()
-                                    .saturating_sub(relative_row + app.console_scroll_offset + 1)
-                                    .min(app.console_output.len().saturating_sub(visible_lines));
-                                let max_offset = app.console_output.len().saturating_sub(visible_lines);
-                                if app.console_scroll_offset >= max_offset {
-                                    app.console_autoscroll = true;
-                                } else {
-                                    app.console_autoscroll = false;
-                                }
-                            }
-                        }
-                    } else {
-                        app.handle_mouse(mouse, list_rect, app.scroll_offset);
-                    }
-                }
-                _ => {}
-            },
+            Event::Mouse(mouse) => app.handle_mouse_event(mouse),
             _ => {}
         }
 

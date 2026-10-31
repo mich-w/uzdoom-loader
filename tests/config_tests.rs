@@ -260,7 +260,7 @@ fn test_set_folder_expanded_new() {
 #[test]
 fn test_get_folder_expanded_nonexistent() {
     let config = sample_config();
-    assert!(!config.get_folder_expanded("/nonexistent"));
+    assert!(config.get_folder_expanded("/nonexistent"), "tree folders default to expanded");
 }
 
 #[test]
@@ -529,4 +529,73 @@ fn test_merge_keeps_existing_entries() {
     assert_eq!(config.addons["a.pk3"].path, "/old/a.pk3");
     assert!(config.addons["b.pk3"].enabled);
     assert!(config.folders.contains_key("/new"));
+}
+
+#[test]
+fn test_expanding_tree_folder_does_not_add_scan_path() {
+    let mut config = Config::default();
+    config.folders.insert("/mods".to_string(), FolderInfo { expanded: true, selected: false });
+    config.set_folder_expanded("/mods/sub", false);
+    assert!(!config.get_folder_expanded("/mods/sub"));
+    assert_eq!(config.folders.len(), 1);
+}
+
+#[test]
+fn test_normalize_scan_paths_moves_nested_entries() {
+    let mut config = Config::default();
+    config.folders.insert("/mods".to_string(), FolderInfo { expanded: true, selected: false });
+    config.folders.insert("/mods/sub".to_string(), FolderInfo { expanded: false, selected: false });
+    config.folders.insert("/mods-other".to_string(), FolderInfo { expanded: true, selected: false });
+    config.normalize_scan_paths();
+    let keys: Vec<&String> = config.folders.keys().collect();
+    assert_eq!(keys, vec!["/mods", "/mods-other"]);
+    assert!(!config.get_folder_expanded("/mods/sub"));
+}
+
+fn scanned_config() -> Config {
+    let mut config = Config::default();
+    config.folders.insert("/mods".to_string(), FolderInfo { expanded: true, selected: false });
+    for (name, path) in [("a.pk3", "/mods/a.pk3"), ("b.pk3", "/mods/sub/b.pk3"), ("c.wad", "/elsewhere/c.wad")] {
+        config.addons.insert(name.to_string(), AddonInfo { path: path.to_string(), enabled: true });
+        config.addon_order.push(name.to_string());
+    }
+    config
+}
+
+#[test]
+fn test_remove_scan_path_removes_nested_addons() {
+    let mut config = scanned_config();
+    config.remove_scan_path("/mods");
+    assert!(config.folders.is_empty());
+    assert_eq!(config.addon_order, vec!["c.wad".to_string()]);
+}
+
+#[test]
+fn test_deleted_addon_under_scan_path_is_excluded_from_rescan() {
+    let root = std::env::temp_dir().join(format!("uzdoom-loader-exclude-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    std::fs::write(root.join("keep.pk3"), b"").unwrap();
+    std::fs::write(root.join("drop.pk3"), b"").unwrap();
+
+    let mut config = Config::default();
+    config.add_folders(&[root.clone()]);
+    assert_eq!(config.addons.len(), 2);
+
+    config.delete_addon_by_name("drop.pk3");
+    config.rescan_configured_folders();
+    assert!(!config.addons.contains_key("drop.pk3"), "deleted addon must not come back");
+
+    config.add_folders(&[root.clone()]);
+    assert!(config.addons.contains_key("drop.pk3"), "re-adding the folder restores it");
+}
+
+#[test]
+fn test_delete_addon_outside_scan_path_is_not_excluded() {
+    let mut config = scanned_config();
+    config.delete_addon_by_name("c.wad");
+    assert!(config.excluded_paths.is_empty());
+    config.delete_addon_by_name("b.pk3");
+    assert!(config.excluded_paths.contains("/mods/sub/b.pk3"));
 }

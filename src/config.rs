@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,14 @@ use crate::types::{ADDON_EXTENSIONS, SCAN_EXCLUDE_DIRS};
 pub struct Config {
     pub addons: BTreeMap<String, AddonInfo>,
     pub addon_order: Vec<String>,
+    /// Scan paths: folders searched recursively for addons on load and rescan.
     pub folders: BTreeMap<String, FolderInfo>,
+    /// Expanded/collapsed state of folders in the Addons tree (any addon parent dir).
+    #[serde(default)]
+    pub tree_expanded: BTreeMap<String, bool>,
+    /// Addon files the user deleted that live under a scan path; rescans skip them.
+    #[serde(default)]
+    pub excluded_paths: BTreeSet<String>,
     #[serde(default)]
     pub settings: Settings,
     #[serde(default)]
@@ -63,6 +70,8 @@ impl Default for Config {
             addons: BTreeMap::new(),
             addon_order: Vec::new(),
             folders: BTreeMap::new(),
+            tree_expanded: BTreeMap::new(),
+            excluded_paths: BTreeSet::new(),
             settings: Settings::default(),
             missing_addons: Vec::new(),
             missing_scan_paths: Vec::new(),
@@ -96,6 +105,7 @@ impl Config {
                 };
 
                 let mut loaded = config;
+                loaded.normalize_scan_paths();
                 loaded.rescan_configured_folders();
                 loaded.check_addon_paths();
 
@@ -234,36 +244,82 @@ impl Config {
     }
 
     pub fn delete_addon_by_name(&mut self, name: &str) {
-        self.addons.remove(name);
+        if let Some(addon) = self.addons.remove(name) {
+            if self.is_under_scan_path(Path::new(&addon.path)) {
+                self.excluded_paths.insert(addon.path);
+            }
+        }
         self.addon_order.retain(|n| n != name);
     }
 
+    /// Delete one tree folder: a scan path is removed entirely (see `remove_scan_path`); otherwise the
+    /// addons directly inside it are deleted, and files under a scan path are remembered in
+    /// `excluded_paths` so a rescan doesn't bring them back.
     pub fn delete_folder(&mut self, folder_path: &str) {
+        if self.folders.contains_key(folder_path) {
+            self.remove_scan_path(folder_path);
+            self.tree_expanded.remove(folder_path);
+            return;
+        }
         let addons_in_folder: Vec<String> = self
             .addon_order
             .iter()
             .filter(|name| {
-                if let Some(addon) = self.addons.get(*name) {
-                    if addon.path.is_empty() {
-                        return false;
-                    }
-                    PathBuf::from(&addon.path)
+                self.addons.get(*name).is_some_and(|addon| {
+                    Path::new(&addon.path)
                         .parent()
-                        .map(|p| p.to_string_lossy().to_string() == folder_path)
-                        .unwrap_or(false)
-                } else {
-                    false
-                }
+                        .is_some_and(|p| p.to_string_lossy() == folder_path)
+                })
             })
             .cloned()
             .collect();
 
         for name in &addons_in_folder {
-            self.addons.remove(name);
-            self.addon_order.retain(|n| n != name);
+            self.delete_addon_by_name(name);
         }
+        self.tree_expanded.remove(folder_path);
+    }
 
+    /// Stop scanning `folder_path` and drop every addon found under it (recursively), except ones
+    /// another scan path still covers.
+    pub fn remove_scan_path(&mut self, folder_path: &str) {
         self.folders.remove(folder_path);
+        let root = Path::new(folder_path);
+        let to_remove: Vec<String> = self
+            .addons
+            .iter()
+            .filter(|(_, a)| {
+                let path = Path::new(&a.path);
+                path.starts_with(root) && !self.is_under_scan_path(path)
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in &to_remove {
+            self.addons.remove(name);
+        }
+        self.addon_order.retain(|n| !to_remove.contains(n));
+        self.excluded_paths.retain(|p| !Path::new(p).starts_with(root));
+        self.missing_scan_paths.retain(|p| p != folder_path);
+    }
+
+    pub fn is_under_scan_path(&self, path: &Path) -> bool {
+        self.folders.keys().any(|folder| path.starts_with(folder))
+    }
+
+    /// Scan paths nested inside another scan path are redundant (scans are recursive). Older versions
+    /// added them when a tree folder was expanded, so move them to `tree_expanded`.
+    pub fn normalize_scan_paths(&mut self) {
+        let keys: Vec<String> = self.folders.keys().cloned().collect();
+        for key in &keys {
+            let nested = keys
+                .iter()
+                .any(|other| other != key && Path::new(key).starts_with(other));
+            if nested {
+                if let Some(info) = self.folders.remove(key) {
+                    self.tree_expanded.entry(key.clone()).or_insert(info.expanded);
+                }
+            }
+        }
     }
 
     pub fn get_path_by_name(&self, name: &str) -> Option<PathBuf> {
@@ -291,6 +347,9 @@ impl Config {
 
             let addons = Self::scan_folder_for_addons(&canonical);
             for (filename, path) in addons {
+                if self.excluded_paths.contains(&path) {
+                    continue;
+                }
                 if self.addons.contains_key(&filename) {
                     already_known.push(filename);
                 } else {
@@ -357,14 +416,16 @@ impl Config {
     }
 
     pub fn set_folder_expanded(&mut self, folder_path: &str, expanded: bool) {
-        self.folders.entry(folder_path.to_string()).and_modify(|f| f.expanded = expanded).or_insert_with(|| FolderInfo { expanded, selected: false });
+        self.tree_expanded.insert(folder_path.to_string(), expanded);
     }
 
+    /// Tree folders are expanded unless collapsed by the user (or by an older config's scan path entry).
     pub fn get_folder_expanded(&self, folder_path: &str) -> bool {
-        self.folders
+        self.tree_expanded
             .get(folder_path)
-            .map(|f| f.expanded)
-            .unwrap_or(false)
+            .copied()
+            .or_else(|| self.folders.get(folder_path).map(|f| f.expanded))
+            .unwrap_or(true)
     }
 
     pub fn toggle_folder_selection(&mut self, folder_path: &str) {
@@ -530,6 +591,8 @@ impl Config {
 
             self.folders.entry(folder_str.clone())
                 .or_insert_with(|| FolderInfo { expanded: true, selected: false });
+            // Adding a folder explicitly brings back files deleted from it earlier.
+            self.excluded_paths.retain(|p| !Path::new(p).starts_with(&canonical));
 
             let addons = Self::scan_folder_for_addons(&canonical);
             for (filename, path) in addons {

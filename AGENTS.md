@@ -66,7 +66,9 @@ tests/
 ```
 addons:             BTreeMap<String, AddonInfo>   // key = file name (e.g. "brutal.pk3") → { path, enabled }
 addon_order:        Vec<String>                   // load order; entries are keys of `addons`
-folders:            BTreeMap<String, FolderInfo>  // absolute dir → { expanded, selected }
+folders:            BTreeMap<String, FolderInfo>  // scan paths: absolute dir → { expanded, selected(checkbox) }
+tree_expanded:      BTreeMap<String, bool>        // Addons tree folder → expanded (missing = expanded)
+excluded_paths:     BTreeSet<String>              // deleted addon files under a scan path; rescans skip them
 settings:           Settings                      // { show_suggestions, pre_args, post_args }
 missing_addons:     Vec<String>                   // recomputed on load by check_addon_paths()
 missing_scan_paths: Vec<String>                   // recomputed on load by check_addon_paths()
@@ -77,6 +79,8 @@ missing_scan_paths: Vec<String>                   // recomputed on load by check
   "addons": { "myaddon.pk3": { "path": "/abs/path/myaddon.pk3", "enabled": true } },
   "addon_order": ["myaddon.pk3"],
   "folders": { "/abs/path": { "expanded": true, "selected": false } },
+  "tree_expanded": { "/abs/path/sub": false },
+  "excluded_paths": ["/abs/path/unwanted.wad"],
   "settings": { "show_suggestions": true, "pre_args": "prime-run", "post_args": "-skill 4" },
   "missing_addons": [],
   "missing_scan_paths": []
@@ -91,9 +95,14 @@ Things that are easy to get wrong:
   `TreeItem::Folder` whenever the parent dir of the addon path changes, so one directory can appear
   more than once if its addons are not contiguous in the order. Folder group moves (W/S on a folder)
   go through `Config::swap_groups()`, and `track_moved_item()` puts the cursor back on the moved item.
-- **`folders` holds two kinds of data.** It is the scan-path list (Scan Paths tab, rescans) *and* the
-  tree expand/collapse state. `set_folder_expanded()` inserts missing keys, so expanding a sub-folder
-  in the Addons tab turns it into a scan path.
+- **Scan paths vs. tree folders.** `folders` holds only scan paths. Tree expand/collapse state lives in
+  `tree_expanded` (`get_folder_expanded` falls back to an old `folders[..].expanded`, then `true`).
+  On load, `normalize_scan_paths()` moves scan paths nested in another scan path (old versions created
+  them on expand) into `tree_expanded`.
+- **Deleting.** `delete_addon_by_name` / `delete_folder` (tree) record files under a scan path in
+  `excluded_paths`, so the next rescan doesn't re-add them. Deleting a tree folder that *is* a scan path
+  calls `remove_scan_path`, which drops every addon under it recursively. Adding a folder explicitly
+  (`add_folders`) clears exclusions under it.
 - **Load has side effects.** `Config::load()` rescans every folder in `folders` recursively (new files
   are added disabled) and recomputes the missing lists. If parsing fails, the file is copied to
   `<name>.invalid-<unix time>` and an empty default is returned with `load_warning` set (shown in
@@ -138,10 +147,16 @@ keeps the input open and shows `AddMode::error` in its title. Edit Args takes a 
 (`launch_config_backup`) and restores it on Esc/Cancel.
 
 The Addons tab welcome screen is derived from `config.addons.is_empty()` (`is_welcome()`), not
-stored.
+stored. Each tab has its own cursor: `selected_item` (Addons tree index, kept in sync with
+`list_state`) and `scan_selected` (Scan Paths). The list widgets own their scroll offset; mouse
+hit-testing uses `ListState::offset()`. Tree operations use `current_item()` / `reselect()`, which put
+the cursor back on the same addon or folder after the tree changes. The Console wraps lines by hand in
+`render_console_tab`, so `console_scroll_offset` / `console_total_rows` count display rows.
+`get_menu_commands()` depends on the tab, and the Console gets a short menu. On launch, enabled addons
+whose files are missing are skipped and named in the message.
 
-Command-menu actions (`MenuAction` → `action_*`) re-implement the Addons tab key handlers
-(`handle_addons_tab_key`). If you change one behaviour, change both.
+Addons tab keys (`handle_addons_tab_key`) and command-menu entries (`MenuAction`) call the same
+`action_*` methods. Add behaviour there, not in the key handler.
 
 The missing report rescan (`search_missing_addons`) runs in a thread that gets only the missing names and
 search roots. `check_scan_complete()` applies the result with `Config::apply_missing_search()`. `Esc`
@@ -155,22 +170,20 @@ returned an error.
 
 | Context                       | Keys                                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------- |
-| Everywhere (no popup)         | `Tab` / `Shift+Tab` cycle Addons → Scan Paths → Console; `Enter`/`Esc` dismiss message            |
-| Addons                        | `q` quit · `r` launch · `t` stop game · `p` add path · `m` menu · `h` help · `e` edit launch args  |
-|                               | `↑↓`/`k j` move (skips missing addons) · `PgUp/PgDn` ±10 · `←/→` collapse/expand                  |
+| Everywhere (no popup)         | `Tab` / `Shift+Tab` cycle Addons → Scan Paths → Console · `Enter`/`Esc` dismiss message · `Ctrl+C` quit |
+| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `t` stop game · `h` help · `e` edit launch args · `m` menu |
+| Addons                        | `↑↓`/`k j` move · `PgUp/PgDn` ±10 · `Home/End`/`g G` first/last · `←/→` collapse/expand · `p` add path |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |
 |                               | `w`/`s` move addon or folder group up/down · `Delete` remove addon or folder                      |
-| Scan Paths                    | `↑↓`/`k j` · `Space` toggle checkbox · `a`/`d` select/deselect all · `p` add folder               |
-|                               | `Delete` remove folder (and its direct addons) · `m` folder menu · `q` quit                       |
-| Console                       | `PgUp/PgDn` scroll (PgDn to bottom re-enables autoscroll) · `t` stop game · `m` menu · `q` quit   |
+| Scan Paths                    | `↑↓`/`k j` `PgUp/PgDn` `Home/End` · `Space` check · `a`/`d` check/uncheck all · `p` add folder     |
+|                               | `r` rescan · `Delete` remove checked (or current) scan paths and their addons · `m` folder menu   |
+| Console                       | `↑↓`/`k j` `PgUp/PgDn` scroll · `g`/`Home` top · `G`/`End` bottom + autoscroll · `a` autoscroll    |
 | Add path / Add folder         | type path · `Tab` toggle suggestions · `↑↓` pick · `Enter` use pick / confirm · `Esc` cancel      |
 | Edit Args (`e`)               | `Tab`/`↑↓` focus · `Enter` save (Cancel button: discard) · `Esc` discard                          |
 | Any text field                | `←→` `Home` `End` · `Ctrl+←/→` word · `Backspace`/`Delete` · `Ctrl+W` word · `Ctrl+U` to start   |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (Esc cancels a running scan) · `←→` · `Enter`   |
 | Mouse                         | wheel scrolls lists/menus/console · click selects · double-click toggles                          |
-
-The help popup (`get_help_items`) lists `G` / `Shift+G` for the Console, which are not implemented yet.
 
 ## Conventions
 

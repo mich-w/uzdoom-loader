@@ -146,6 +146,9 @@ pub const CONSOLE_OUTPUT_DRAIN_AMOUNT: usize = 500;
 
 // ── Mouse Constants ────────────────────────────────────────────────────────
 
+/// Console rows scrolled per mouse wheel step
+pub const MOUSE_SCROLL_LINES: usize = 3;
+
 /// Duration in milliseconds for double-click detection
 pub const MOUSE_DOUBLE_CLICK_MS: u64 = 500;
 
@@ -158,14 +161,20 @@ pub fn footer_addons(selected: usize, total: usize) -> String {
 
 /// Footer legend for the Scan Paths tab
 pub fn footer_scan_paths(folders: usize, selected: usize) -> String {
-    format!(" {} folder(s), {} selected  |  {}", folders, selected, FOOTER_LEGEND_COMMON)
+    format!(
+        " {} folder(s), {} checked  |  [Space]Check | [P]Add Folder | [R]escan | [Del]Remove | [m]Menu | [Tab]Switch | [H]elp | [Q]uit ",
+        folders, selected
+    )
 }
 
 /// Footer text for the Console tab with status indicators
 pub fn footer_console(running: bool, autoscroll: bool) -> String {
     let status = if running { "●" } else { "○" };
     let scroll = if autoscroll { "ON" } else { "OFF" };
-    format!(" Console {} | Autoscroll: {}  |  [PgUp/PgDn]Scroll | [m]Menu | [H]elp | [Q]uit ", status, scroll)
+    format!(
+        " Console {} | Autoscroll: {}  |  [R]un | [T]Stop | [↑↓/PgUp/PgDn]Scroll | [G]End | [A]utoscroll | [m]Menu | [H]elp | [Q]uit ",
+        status, scroll
+    )
 }
 
 /// Footer legend for welcome/empty state
