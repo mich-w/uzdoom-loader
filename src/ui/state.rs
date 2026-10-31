@@ -155,7 +155,7 @@ impl App {
         self.scan_interrupted = false;
 
         let cancel = Arc::clone(&self.scan_cancel);
-        let names = self.config.missing_addons.clone();
+        let names = self.config.missing_file_names();
         let roots = self.config.missing_search_roots();
 
         let handle = thread::spawn(move || search_missing_addons(&names, &roots, &cancel));
@@ -451,6 +451,7 @@ impl App {
                 if is_expanded {
                     items.push(TreeItem::File {
                         name: addon_name.clone(),
+                        label: self.config.addon_label(addon_name),
                         selected,
                     });
                 }
@@ -567,7 +568,7 @@ impl App {
             selected.len()
         );
         if !missing.is_empty() {
-            let names: Vec<&str> = missing.iter().map(|(n, _)| n.as_str()).collect();
+            let names: Vec<String> = missing.iter().map(|(key, _)| self.config.addon_label(key)).collect();
             self.message.push_str(&format!(" (skipped missing: {})", names.join(", ")));
         }
         self.game = Some(game);

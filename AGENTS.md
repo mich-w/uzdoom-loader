@@ -73,7 +73,7 @@ a notice. The old file is never deleted or overwritten.
 `Config` (`config.rs`) is the only persisted state:
 
 ```
-addons:             BTreeMap<String, AddonInfo>   // key = file name (e.g. "brutal.pk3") → { path, enabled }
+addons:             BTreeMap<String, AddonInfo>   // opaque key (new: absolute path; old configs: file name) → { path, enabled }
 addon_order:        Vec<String>                   // load order; entries are keys of `addons`
 folders:            BTreeMap<String, FolderInfo>  // scan paths: absolute dir → { expanded, selected(checkbox) }
 tree_expanded:      BTreeMap<String, bool>        // Addons tree folder → expanded (missing = expanded)
@@ -85,8 +85,8 @@ missing_scan_paths: Vec<String>                   // recomputed on load by check
 
 ```json
 {
-  "addons": { "myaddon.pk3": { "path": "/abs/path/myaddon.pk3", "enabled": true } },
-  "addon_order": ["myaddon.pk3"],
+  "addons": { "/abs/path/myaddon.pk3": { "path": "/abs/path/myaddon.pk3", "enabled": true } },
+  "addon_order": ["/abs/path/myaddon.pk3"],
   "folders": { "/abs/path": { "expanded": true, "selected": false } },
   "tree_expanded": { "/abs/path/sub": false },
   "excluded_paths": ["/abs/path/unwanted.wad"],
@@ -98,9 +98,12 @@ missing_scan_paths: Vec<String>                   // recomputed on load by check
 
 Things that are easy to get wrong:
 
-- **Addons are keyed by file name, not path.** All scans go through `Config::import_scanned()`, which
-  returns a `ScanSummary`. A known name whose file is gone gets the new path ("relocated"). A known name
-  whose file still exists elsewhere is skipped and listed in `duplicates`, which the TUI reports.
+- **Addon keys are opaque IDs.** New addons are keyed by absolute path; configs written before that
+  use the file name, and both keep working, so never derive a key from a path. Find addons by file with
+  `key_for_path()`, show `addon_label()` (the file name), and read `AddonInfo::path`. Same-named files in
+  different folders coexist. All scans go through `Config::import_scanned()` (returns a `ScanSummary`):
+  a known path is skipped, and a missing addon with the same file name gets the new path
+  ("relocated", keeping its key, state and order). `merge()` also matches by path.
 - **Tree folders are derived, not stored.** `App::get_tree_items()` walks `addon_order` and emits a
   `TreeItem::Folder` whenever the parent dir of the addon path changes, so one directory can appear
   more than once if its addons are not contiguous in the order. Folder group moves (W/S on a folder)

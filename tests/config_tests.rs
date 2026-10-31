@@ -465,7 +465,7 @@ mod missing_search {
         config.check_addon_paths();
         assert_eq!(config.missing_addons.len(), 2);
 
-        let result = search_missing_addons(&config.missing_addons, std::slice::from_ref(&root), &AtomicBool::new(false));
+        let result = search_missing_addons(&config.missing_file_names(), std::slice::from_ref(&root), &AtomicBool::new(false));
         assert!(result.report.contains("1/2 found"), "{}", result.report);
         config.apply_missing_search(&result);
 
@@ -525,10 +525,27 @@ fn test_merge_keeps_existing_entries() {
     other.folders.insert("/new".to_string(), FolderInfo { expanded: true, selected: false });
 
     config.merge(other);
-    assert_eq!(config.addon_order, vec!["a.pk3".to_string(), "b.pk3".to_string()]);
+    // /new/a.pk3 is a different file than /old/a.pk3, so it is added under its path.
+    assert_eq!(config.addon_order, vec!["a.pk3".to_string(), "/new/a.pk3".to_string(), "b.pk3".to_string()]);
     assert_eq!(config.addons["a.pk3"].path, "/old/a.pk3");
+    assert!(!config.addons["a.pk3"].enabled);
     assert!(config.addons["b.pk3"].enabled);
     assert!(config.folders.contains_key("/new"));
+}
+
+#[test]
+fn test_merge_same_path_enables_existing_instead_of_duplicating() {
+    let mut config = Config::default();
+    config.addons.insert("a.pk3".to_string(), AddonInfo { path: "/mods/a.pk3".to_string(), enabled: false });
+    config.addon_order.push("a.pk3".to_string());
+
+    let mut other = Config::default();
+    other.addons.insert("/mods/a.pk3".to_string(), AddonInfo { path: "/mods/a.pk3".to_string(), enabled: true });
+    other.addon_order.push("/mods/a.pk3".to_string());
+
+    config.merge(other);
+    assert_eq!(config.addon_order, vec!["a.pk3".to_string()]);
+    assert!(config.addons["a.pk3"].enabled);
 }
 
 #[test]
@@ -583,12 +600,14 @@ fn test_deleted_addon_under_scan_path_is_excluded_from_rescan() {
     config.add_folders(std::slice::from_ref(&root));
     assert_eq!(config.addons.len(), 2);
 
-    config.delete_addon_by_name("drop.pk3");
+    let drop = root.join("drop.pk3").to_string_lossy().to_string();
+    assert!(config.addons.contains_key(&drop), "scanned addons are keyed by path");
+    config.delete_addon_by_name(&drop);
     config.rescan_configured_folders();
-    assert!(!config.addons.contains_key("drop.pk3"), "deleted addon must not come back");
+    assert!(!config.addons.contains_key(&drop), "deleted addon must not come back");
 
     config.add_folders(std::slice::from_ref(&root));
-    assert!(config.addons.contains_key("drop.pk3"), "re-adding the folder restores it");
+    assert!(config.addons.contains_key(&drop), "re-adding the folder restores it");
 }
 
 #[test]
@@ -613,7 +632,7 @@ fn test_save_is_atomic_and_creates_dirs() {
 }
 
 #[test]
-fn test_rescan_relocates_moved_addon_and_reports_duplicates() {
+fn test_rescan_relocates_moved_addon_and_keeps_same_named_files() {
     let root = std::env::temp_dir().join(format!("uzdoom-loader-dupes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("one")).unwrap();
@@ -631,12 +650,14 @@ fn test_rescan_relocates_moved_addon_and_reports_duplicates() {
     config.addon_order.push("moved.wad".to_string());
 
     let summary = config.add_folders(&[root.clone()]);
-    assert_eq!(summary.added, 1, "{:?}", summary);
+    assert_eq!(summary.added, 2, "same-named files in different folders are both added: {:?}", summary);
     assert_eq!(summary.relocated, 1);
-    assert_eq!(summary.duplicates.len(), 1);
     assert_eq!(config.addons["moved.wad"].path, root.join("two/moved.wad").to_string_lossy());
     assert!(config.addons["moved.wad"].enabled, "relocating keeps the enabled flag");
-    assert!(summary.describe().contains("1 skipped (duplicate names)"), "{}", summary.describe());
+    let same: Vec<String> = config.addons.keys().filter(|k| k.ends_with("same.pk3")).cloned().collect();
+    assert_eq!(same.len(), 2);
+    assert!(same.iter().all(|k| config.addon_label(k) == "same.pk3"));
+    assert_eq!(summary.describe(), "2 new, 1 relocated");
 
     let again = config.rescan_configured_folders();
     assert_eq!((again.added, again.relocated), (0, 0));

@@ -360,8 +360,8 @@ pub fn spawn_fake_process(command: &LaunchCommand, addons: &[(String, PathBuf)],
 
         let _ = send(&format!("{} (fake mode)", game_name));
         let _ = send(&format!("Launching with {} addon(s):", addons.len()));
-        for (name, path) in &addons {
-            let _ = send(&format!("  [x] {} ({})", path.display(), name));
+        for (_, path) in &addons {
+            let _ = send(&format!("  [x] {}", path.display()));
         }
 
         let mut line_index = 0;

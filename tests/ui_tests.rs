@@ -410,7 +410,7 @@ fn test_add_folder_from_empty_state_with_shortcut_letters_in_path() {
         .get_tree_items()
         .into_iter()
         .filter_map(|i| match i {
-            TreeItem::File { name, .. } => Some(name),
+            TreeItem::File { label, .. } => Some(label),
             _ => None,
         })
         .collect();
@@ -476,7 +476,7 @@ fn test_collapse_all_keeps_cursor_on_parent_folder() {
         .get_tree_items()
         .into_iter()
         .filter_map(|i| match i {
-            TreeItem::File { name, selected: true } => Some(name),
+            TreeItem::File { label, selected: true, .. } => Some(label),
             _ => None,
         })
         .collect();

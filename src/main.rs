@@ -95,26 +95,11 @@ fn main() -> std::io::Result<()> {
 
     if !is_tty() {
         warn!("Not running in a TTY, printing config instead of starting TUI");
-        info!("Config contents:");
-        let ordered_enabled: Vec<_> = config.get_ordered_enabled();
-        let selected_names: Vec<&String> = ordered_enabled.iter().map(|(n, _)| n).collect();
-        let deselected_names: Vec<&String> = config
-            .addon_order
-            .iter()
-            .filter(|n| {
-                !selected_names.contains(n)
-                && config.addons.contains_key(*n)
-            })
-            .collect();
-
-        eprintln!("\nSelected addons:");
-        for (name, path) in &ordered_enabled {
-            eprintln!("  [x] {} ({})", path.display(), name);
-        }
-        eprintln!("\nDeselected addons:");
-        for addon_name in &deselected_names {
-            if let Some(path) = config.get_path_by_name(addon_name) {
-                eprintln!("  [ ] {} ({})", path.display(), addon_name);
+        // stdout is what was redirected here, so the list is usable from scripts.
+        println!("Load order ([x] = enabled):");
+        for key in &config.addon_order {
+            if let Some(addon) = config.addons.get(key) {
+                println!("  [{}] {}", if addon.enabled { 'x' } else { ' ' }, addon.path);
             }
         }
         return Ok(());

@@ -371,7 +371,7 @@ impl App {
                             ListItem::new(text).style(style)
                         }
                     }
-                    TreeItem::File { name, selected, .. } => {
+                    TreeItem::File { name, label, selected } => {
                         let checkbox = if *selected { "[x]" } else { "[ ]" };
                         let is_missing = missing_addons.contains(name);
                         let normal_style = if is_selected {
@@ -396,12 +396,12 @@ impl App {
                             let missing_style = Style::reset();
                             let line = Line::from(vec![
                                 Span::styled(format!("{} {} ", prefix, checkbox), normal_style),
-                                Span::styled(format!("{} ", name), crossed_style),
+                                Span::styled(format!("{} ", label), crossed_style),
                                 Span::styled("(missing)", missing_style),
                             ]);
                             ListItem::new(line)
                         } else {
-                            let text = format!("{} {} {}", prefix, checkbox, name);
+                            let text = format!("{} {} {}", prefix, checkbox, label);
                             ListItem::new(text).style(normal_style)
                         }
                     }

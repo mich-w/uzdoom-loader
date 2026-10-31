@@ -61,7 +61,10 @@ pub enum TreeItem {
         child_count: usize,
     },
     File {
+        /// Addon key in `Config::addons`.
         name: String,
+        /// Display name (file name).
+        label: String,
         selected: bool,
     },
 }

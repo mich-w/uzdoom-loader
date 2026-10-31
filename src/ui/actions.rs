@@ -335,10 +335,14 @@ impl App {
         let mut report = String::new();
         if !self.config.missing_addons.is_empty() {
             report.push_str("The following addons are missing:\n\n");
-            for name in &self.config.missing_addons {
-                match self.config.addons.get(name) {
-                    Some(addon) => report.push_str(&format!("  - {} ({})\n", name, display_path(&addon.path))),
-                    None => report.push_str(&format!("  - {}\n", name)),
+            for key in &self.config.missing_addons {
+                match self.config.addons.get(key) {
+                    Some(addon) => report.push_str(&format!(
+                        "  - {} ({})\n",
+                        self.config.addon_label(key),
+                        display_path(&addon.path)
+                    )),
+                    None => report.push_str(&format!("  - {}\n", key)),
                 }
             }
             report.push('\n');

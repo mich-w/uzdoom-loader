@@ -12,6 +12,8 @@ use crate::types::{ADDON_EXTENSIONS, SCAN_EXCLUDE_DIRS};
 #[derive(Serialize, Deserialize, Clone)]
 #[derive(Default)]
 pub struct Config {
+    /// Addons by key. Keys are opaque IDs: new addons use their absolute path, older configs used the
+    /// file name. Show `addon_label()` to users and read `AddonInfo::path` for the file.
     pub addons: BTreeMap<String, AddonInfo>,
     pub addon_order: Vec<String>,
     /// Scan paths: folders searched recursively for addons on load and rescan.
@@ -203,14 +205,43 @@ impl Config {
         roots
     }
 
-    /// Record paths found by `search_missing_addons` and keep the rest marked as missing.
+    /// (key, file name) of every missing addon, the input for `search_missing_addons`.
+    pub fn missing_file_names(&self) -> Vec<(String, String)> {
+        self.missing_addons
+            .iter()
+            .filter(|key| self.addons.contains_key(*key))
+            .map(|key| (key.clone(), self.addon_label(key)))
+            .collect()
+    }
+
+    /// Record paths found by `search_missing_addons` and keep the rest marked as missing. A found file
+    /// that another addon already uses is ignored.
     pub fn apply_missing_search(&mut self, result: &MissingSearch) {
-        for (name, path) in &result.found {
-            if let Some(info) = self.addons.get_mut(name) {
-                info.path = path.to_string_lossy().to_string();
+        for (key, path) in &result.found {
+            let path = path.to_string_lossy().to_string();
+            if self.key_for_path(&path).is_some() {
+                continue;
+            }
+            if let Some(info) = self.addons.get_mut(key) {
+                info.path = path;
+                self.missing_addons.retain(|k| k != key);
             }
         }
-        self.missing_addons.retain(|name| !result.found.iter().any(|(n, _)| n == name));
+    }
+
+    /// File name shown for an addon (falls back to the key).
+    pub fn addon_label(&self, key: &str) -> String {
+        self.addons
+            .get(key)
+            .and_then(|a| Path::new(&a.path).file_name().map(|n| n.to_string_lossy().to_string()))
+            .unwrap_or_else(|| key.to_string())
+    }
+
+    pub fn key_for_path(&self, path: &str) -> Option<String> {
+        self.addons
+            .iter()
+            .find(|(_, a)| a.path == path)
+            .map(|(key, _)| key.clone())
     }
 
     pub fn set_all_enabled(&mut self, enabled: bool) {
@@ -219,14 +250,26 @@ impl Config {
         }
     }
 
-    /// Add addons, order entries and folders from `other` that this config doesn't have yet.
+    /// Add addons (in `other`'s order) and folders that this config doesn't have yet. Addons are
+    /// matched by path; an addon enabled in `other` gets enabled here too.
     pub fn merge(&mut self, other: Config) {
-        for (name, addon) in other.addons {
-            self.addons.entry(name).or_insert(addon);
-        }
-        for name in other.addon_order {
-            if !self.addon_order.contains(&name) {
-                self.addon_order.push(name);
+        for key in &other.addon_order {
+            let Some(addon) = other.addons.get(key) else {
+                continue;
+            };
+            match self.key_for_path(&addon.path) {
+                Some(existing) => {
+                    if addon.enabled {
+                        if let Some(info) = self.addons.get_mut(&existing) {
+                            info.enabled = true;
+                        }
+                    }
+                }
+                None => {
+                    let key = if self.addons.contains_key(key) { addon.path.clone() } else { key.clone() };
+                    self.addons.insert(key.clone(), addon.clone());
+                    self.addon_order.push(key);
+                }
             }
         }
         for (folder, info) in other.folders {
@@ -333,50 +376,50 @@ impl Config {
             }
         }
         if summary != ScanSummary::default() {
-            info!(
-                "Folders rescan: {} new, {} relocated, {} duplicate names skipped",
-                summary.added,
-                summary.relocated,
-                summary.duplicates.len()
-            );
+            info!("Folders rescan: {}", summary.describe());
         }
         summary
     }
 
-    /// Add the addons found under `folder`: new names are appended (disabled); a known name whose
-    /// file is gone is pointed at the new location; a known name that still exists elsewhere is a
-    /// duplicate and skipped (addons are keyed by file name).
+    /// Add the addons found under `folder` (disabled, keyed by path). A missing addon with the same
+    /// file name is pointed at a newly found file instead ("relocated"), keeping its state and order.
     fn import_scanned(&mut self, folder: &Path, summary: &mut ScanSummary) {
-        for (filename, path) in Self::scan_folder_for_addons(folder) {
-            if self.excluded_paths.contains(&path) {
+        for path in Self::scan_folder_for_addons(folder) {
+            if self.excluded_paths.contains(&path) || self.key_for_path(&path).is_some() {
                 continue;
             }
-            match self.addons.get_mut(&filename) {
-                None => {
-                    info!("Adding new addon from folder: {} -> {}", filename, path);
-                    self.addon_order.push(filename.clone());
-                    self.addons.insert(filename, AddonInfo { path, enabled: false });
-                    summary.added += 1;
-                }
-                Some(existing) if existing.path == path => {}
-                Some(existing) if !Path::new(&existing.path).exists() => {
-                    info!("Addon {} moved: {} -> {}", filename, existing.path, path);
+            let file_name = Path::new(&path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let moved = self
+                .addons
+                .iter_mut()
+                .find(|(_, a)| {
+                    !Path::new(&a.path).exists()
+                        && Path::new(&a.path).file_name().is_some_and(|n| n.to_string_lossy() == file_name)
+                });
+            match moved {
+                Some((key, existing)) => {
+                    info!("Addon {} moved: {} -> {}", key, existing.path, path);
                     existing.path = path;
                     summary.relocated += 1;
                 }
-                Some(existing) => {
-                    if !summary.duplicates.contains(&path) {
-                        warn!("Skipping {}: {} already uses that name", path, existing.path);
-                        summary.duplicates.push(path);
-                    }
+                None => {
+                    info!("Adding new addon from folder: {}", path);
+                    self.addon_order.push(path.clone());
+                    self.addons.insert(path.clone(), AddonInfo { path, enabled: false });
+                    summary.added += 1;
                 }
             }
         }
     }
 
-    fn scan_folder_for_addons(folder: &std::path::Path) -> Vec<(String, String)> {
+    /// Absolute paths of all WAD/PK3 files under `folder`, skipping hidden and trash directories.
+    fn scan_folder_for_addons(folder: &std::path::Path) -> Vec<String> {
         walkdir::WalkDir::new(folder)
             .min_depth(1)
+            .sort_by_file_name()
             .into_iter()
             .filter_entry(|e| {
                 let name = e.file_name().to_str().unwrap_or("");
@@ -389,14 +432,7 @@ impl Config {
                     &e.path().extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref().unwrap_or("")
                 )
             })
-            .map(|entry| {
-                let path = entry.path();
-                let filename = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| path.to_string_lossy().to_string());
-                (filename, path.to_string_lossy().to_string())
-            })
+            .map(|entry| entry.path().to_string_lossy().to_string())
             .collect()
     }
 
@@ -561,7 +597,7 @@ impl Config {
     pub fn resolve_addon_path(path: &str) -> String {
         let pb = PathBuf::from(path);
         if pb.is_file() {
-            return pb.to_string_lossy().to_string();
+            return pb.canonicalize().unwrap_or(pb).to_string_lossy().to_string();
         }
 
         if let Some(filename) = pb.file_name() {
@@ -604,19 +640,14 @@ pub struct ScanSummary {
     pub added: usize,
     /// Known addons whose file was missing and was found at a new path.
     pub relocated: usize,
-    /// Files skipped because another existing file already uses the same name.
-    pub duplicates: Vec<String>,
 }
 
 impl ScanSummary {
-    /// Short human-readable description, e.g. "3 new, 1 relocated, 2 skipped (duplicate names)".
+    /// Short human-readable description, e.g. "3 new, 1 relocated".
     pub fn describe(&self) -> String {
         let mut parts = vec![format!("{} new", self.added)];
         if self.relocated > 0 {
             parts.push(format!("{} relocated", self.relocated));
-        }
-        if !self.duplicates.is_empty() {
-            parts.push(format!("{} skipped (duplicate names)", self.duplicates.len()));
         }
         parts.join(", ")
     }
@@ -629,10 +660,10 @@ pub struct MissingSearch {
     pub report: String,
 }
 
-/// Look for each missing addon by file name under `roots` (one recursive walk for all of them).
-pub fn search_missing_addons(names: &[String], roots: &[PathBuf], cancel: &AtomicBool) -> MissingSearch {
+/// Look for each missing addon (key, file name) under `roots` (one recursive walk for all of them).
+pub fn search_missing_addons(missing: &[(String, String)], roots: &[PathBuf], cancel: &AtomicBool) -> MissingSearch {
     let mut report = String::new();
-    if names.is_empty() {
+    if missing.is_empty() {
         report.push_str("No missing addons to rescan.\n");
         return MissingSearch { found: Vec::new(), report };
     }
@@ -640,14 +671,15 @@ pub fn search_missing_addons(names: &[String], roots: &[PathBuf], cancel: &Atomi
     for root in roots {
         report.push_str(&format!("Searching {}\n", root.display()));
     }
-    let found_map = find_files_by_name(roots, names, cancel);
+    let names: Vec<String> = missing.iter().map(|(_, name)| name.clone()).collect();
+    let found_map = find_files_by_name(roots, &names, cancel);
 
     let mut found = Vec::new();
-    for name in names {
+    for (key, name) in missing {
         match found_map.get(name) {
             Some(path) => {
                 report.push_str(&format!("  Found: {} -> {}\n", name, path.display()));
-                found.push((name.clone(), path.clone()));
+                found.push((key.clone(), path.clone()));
             }
             None => report.push_str(&format!("  Not found: {}\n", name)),
         }
@@ -656,7 +688,7 @@ pub fn search_missing_addons(names: &[String], roots: &[PathBuf], cancel: &Atomi
     if cancel.load(Ordering::SeqCst) {
         report.push_str("\nScan interrupted by user.\n");
     }
-    let total = names.len();
+    let total = missing.len();
     let still_missing = total - found.len();
     if still_missing == 0 {
         report.push_str(&format!("\nRescan complete: {}/{} addons found.\n", found.len(), total));
