@@ -31,6 +31,7 @@ Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-too
 | `--exec uzdoom\|gzdoom`  | Force the game binary; otherwise auto-detect `uzdoom`, then `gzdoom`    |
 | `--fake-launch`          | Use the fake game process (`run::spawn_fake_process`) for UI testing    |
 | `--logging`              | Log at debug level to `uzdoom-loader.log` next to the executable        |
+| `--profile <NAME>`       | Apply a saved profile at startup                                        |
 | `--debug`                | Debug-level logging (e.g. every key event)                              |
 
 If stdout is not a TTY, the app prints the selected/deselected addons to stderr and exits instead of
@@ -63,6 +64,7 @@ tests/
   run_tests.rs     LaunchCommand shapes, real process output/exit/stop via `sh -c`
   input_tests.rs   text editing keys, path expansion
   iwad_tests.rs    IWAD header detection, find_iwads, scans skipping IWADs
+  profile_tests.rs save/apply/rename/delete profiles, modified detection, persistence
   utils_tests.rs   is_command_available, resolve_game_exec
 ```
 
@@ -80,7 +82,9 @@ addon_order:        Vec<String>                   // load order; entries are key
 folders:            BTreeMap<String, FolderInfo>  // scan paths: absolute dir → { expanded, selected(checkbox) }
 tree_expanded:      BTreeMap<String, bool>        // Addons tree folder → expanded (missing = expanded)
 excluded_paths:     BTreeSet<String>              // deleted addon files under a scan path; rescans skip them
-settings:           Settings                      // { show_suggestions, pre_args, post_args }
+settings:           Settings                      // { show_suggestions, pre_args, post_args, iwad, skill, warp }
+profiles:           BTreeMap<String, Profile>     // name → { addon_order, enabled (keys), settings }
+active_profile:     Option<String>                // last saved/loaded profile
 missing_addons:     Vec<String>                   // recomputed on load by check_addon_paths()
 missing_scan_paths: Vec<String>                   // recomputed on load by check_addon_paths()
 ```
@@ -114,6 +118,10 @@ Things that are easy to get wrong:
   `tree_expanded` (`get_folder_expanded` falls back to an old `folders[..].expanded`, then `true`).
   On load, `normalize_scan_paths()` moves scan paths nested in another scan path (old versions created
   them on expand) into `tree_expanded`.
+- **Profiles.** `save_profile()` snapshots the order, the enabled keys and `settings`. `apply_profile()`
+  restores them (profile order first, addons added since appended at the end, `show_suggestions`
+  kept) and returns how many of its addons no longer exist. `active_profile_modified()` compares what
+  would launch (enabled keys in order + launch options) and drives the `*` in the header.
 - **Deleting.** `delete_addon_by_name` / `delete_folder` (tree) record files under a scan path in
   `excluded_paths`, so the next rescan doesn't re-add them. Deleting a tree folder that *is* a scan path
   calls `remove_scan_path`, which drops every addon under it recursively. Adding a folder explicitly
@@ -198,7 +206,7 @@ returned an error.
 | Context                       | Keys                                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------- |
 | Everywhere (no popup)         | `Tab` / `Shift+Tab` cycle Addons → Scan Paths → Console · `Enter`/`Esc` dismiss message · `Ctrl+C` quit |
-| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `t` stop game · `h` help · `e` launch options · `m` menu |
+| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `t` stop game · `h` help · `e` launch options · `o` profiles · `m` menu |
 | Addons                        | `↑↓`/`k j` move · `PgUp/PgDn` ±10 · `Home/End`/`g G` first/last · `←/→` collapse/expand · `p` add path |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |
@@ -209,6 +217,7 @@ returned an error.
 | Add path / Add folder         | type path · `Tab` toggle suggestions · `↑↓` pick · `Enter` use pick / confirm · `Esc` cancel      |
 | Launch Options (`e`)          | `Tab`/`↑↓` focus · `←→` change IWAD / skill · `Enter` save (Cancel button: discard) · `Esc` discard |
 | Any text field                | `←→` `Home` `End` · `Ctrl+←/→` word · `Backspace`/`Delete` · `Ctrl+W` word · `Ctrl+U` to start   |
+| Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (Esc cancels a running scan) · `←→` · `Enter`   |
 | Mouse                         | wheel scrolls lists/menus/console · click selects · double-click toggles                          |
 

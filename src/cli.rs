@@ -28,6 +28,10 @@ pub struct AppArgs {
     #[arg(long)]
     pub fake_launch: bool,
 
+    /// Apply a saved profile (load order, enabled addons, launch options) at startup
+    #[arg(long)]
+    pub profile: Option<String>,
+
     /// Enable debug logging (e.g. key events)
     #[arg(long)]
     pub debug: bool,

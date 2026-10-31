@@ -26,6 +26,12 @@ pub struct Config {
     pub excluded_paths: BTreeSet<String>,
     #[serde(default)]
     pub settings: Settings,
+    /// Named snapshots of load order, enabled addons and launch options.
+    #[serde(default)]
+    pub profiles: BTreeMap<String, Profile>,
+    /// Profile last saved or loaded; the header marks it modified when the current state differs.
+    #[serde(default)]
+    pub active_profile: Option<String>,
     #[serde(default)]
     pub missing_addons: Vec<String>,
     #[serde(default)]
@@ -63,6 +69,23 @@ impl Default for Settings {
             skill: None,
             warp: String::new(),
         }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Profile {
+    /// Full load order (addon keys) when the profile was saved.
+    pub addon_order: Vec<String>,
+    /// Keys of the enabled addons.
+    pub enabled: Vec<String>,
+    /// Launch options; `show_suggestions` is not restored.
+    pub settings: Settings,
+}
+
+impl Profile {
+    /// Enabled addon keys in load order.
+    pub fn launch_order(&self) -> Vec<&String> {
+        self.addon_order.iter().filter(|k| self.enabled.contains(k)).collect()
     }
 }
 
@@ -254,6 +277,90 @@ impl Config {
             .iter()
             .find(|(_, a)| a.path == path)
             .map(|(key, _)| key.clone())
+    }
+
+    pub fn snapshot_profile(&self) -> Profile {
+        Profile {
+            addon_order: self.addon_order.clone(),
+            enabled: self
+                .addon_order
+                .iter()
+                .filter(|k| self.addons.get(*k).is_some_and(|a| a.enabled))
+                .cloned()
+                .collect(),
+            settings: self.settings.clone(),
+        }
+    }
+
+    /// Save the current state as `name` (replacing a profile with that name) and make it active.
+    pub fn save_profile(&mut self, name: &str) {
+        self.profiles.insert(name.to_string(), self.snapshot_profile());
+        self.active_profile = Some(name.to_string());
+    }
+
+    /// Restore a profile: its order first (addons added since then keep their relative order at the
+    /// end), exactly its enabled addons, and its launch options. Returns how many of its addons no
+    /// longer exist.
+    pub fn apply_profile(&mut self, name: &str) -> Option<usize> {
+        let profile = self.profiles.get(name)?.clone();
+        let mut order: Vec<String> = profile
+            .addon_order
+            .iter()
+            .filter(|k| self.addons.contains_key(*k))
+            .cloned()
+            .collect();
+        for key in &self.addon_order {
+            if !order.contains(key) {
+                order.push(key.clone());
+            }
+        }
+        self.addon_order = order;
+        for (key, addon) in self.addons.iter_mut() {
+            addon.enabled = profile.enabled.contains(key);
+        }
+        let show_suggestions = self.settings.show_suggestions;
+        self.settings = Settings { show_suggestions, ..profile.settings.clone() };
+        self.active_profile = Some(name.to_string());
+        Some(profile.enabled.iter().filter(|k| !self.addons.contains_key(*k)).count())
+    }
+
+    pub fn delete_profile(&mut self, name: &str) {
+        self.profiles.remove(name);
+        if self.active_profile.as_deref() == Some(name) {
+            self.active_profile = None;
+        }
+    }
+
+    /// Rename a profile; refuses to overwrite another one.
+    pub fn rename_profile(&mut self, from: &str, to: &str) -> bool {
+        if from == to || self.profiles.contains_key(to) {
+            return from == to;
+        }
+        let Some(profile) = self.profiles.remove(from) else {
+            return false;
+        };
+        self.profiles.insert(to.to_string(), profile);
+        if self.active_profile.as_deref() == Some(from) {
+            self.active_profile = Some(to.to_string());
+        }
+        true
+    }
+
+    /// True when the active profile would launch something different from the current state
+    /// (enabled addons in order, or launch options).
+    pub fn active_profile_modified(&self) -> bool {
+        let Some(profile) = self.active_profile.as_ref().and_then(|n| self.profiles.get(n)) else {
+            return false;
+        };
+        let current = self.snapshot_profile();
+        let existing: Vec<&String> = profile
+            .launch_order()
+            .into_iter()
+            .filter(|k| self.addons.contains_key(*k))
+            .collect();
+        let settings_differ = Settings { show_suggestions: true, ..current.settings.clone() }
+            != Settings { show_suggestions: true, ..profile.settings.clone() };
+        existing != current.launch_order() || settings_differ
     }
 
     pub fn set_all_enabled(&mut self, enabled: bool) {

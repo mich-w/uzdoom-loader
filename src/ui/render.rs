@@ -115,6 +115,9 @@ impl App {
         if self.launch_error_mode && !is_add_mode {
             self.render_error_popup(f);
         }
+        if self.profiles_popup.is_some() && !is_add_mode {
+            self.render_profiles_popup(f);
+        }
         if self.launch_options.is_some() && !is_add_mode {
             self.render_launch_config_popup(f);
         }
@@ -167,6 +170,10 @@ impl App {
             "  {} folder(s)  |  {} addon(s)  |  ",
             folders, addons
         )));
+        if let Some(profile) = &self.config.active_profile {
+            let modified = if self.config.active_profile_modified() { "*" } else { "" };
+            spans.push(Span::raw(format!("Profile: {}{}  |  ", profile, modified)));
+        }
         let iwad = self.config.settings.iwad.trim();
         if !iwad.is_empty() {
             let title = crate::iwad::Iwad::from_path(Path::new(iwad)).title;
@@ -796,6 +803,86 @@ impl App {
             spans.push(Span::raw("     "));
         }
         f.render_widget(Paragraph::new(Line::from(spans)), rows[6]);
+    }
+
+    pub(super) fn render_profiles_popup(&mut self, f: &mut Frame) {
+        let profiles: Vec<(String, String)> = self
+            .config
+            .profiles
+            .iter()
+            .map(|(name, p)| {
+                let iwad = if p.settings.iwad.trim().is_empty() {
+                    "default IWAD".to_string()
+                } else {
+                    crate::iwad::Iwad::from_path(Path::new(p.settings.iwad.trim())).title
+                };
+                let skill = p.settings.skill.map(|s| format!(" · skill {}", s)).unwrap_or_default();
+                let count = p.enabled.len();
+                let plural = if count == 1 { "" } else { "s" };
+                (name.clone(), format!("{} addon{} · {}{}", count, plural, iwad, skill))
+            })
+            .collect();
+        let active = self.config.active_profile.clone();
+        let modified = self.config.active_profile_modified();
+        let Some(popup) = self.profiles_popup.as_mut() else {
+            return;
+        };
+
+        let height = (profiles.len().max(2) as u16).saturating_add(7);
+        let rect = Self::centered_rect(f.area(), 84, height);
+        f.render_widget(ClearRect::new(rect), rect);
+        let block = Block::default().borders(Borders::ALL).title(" Profiles ");
+        let inner = block.inner(rect);
+        f.render_widget(block, rect);
+        let rows = Layout::vertical([
+            Constraint::Min(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+
+        if profiles.is_empty() {
+            f.render_widget(
+                Paragraph::new(" No profiles yet. Press N to save the current setup (enabled addons, order,\n launch options) as a profile.")
+                    .style(Style::reset().fg(COLOR_WELCOME_TEXT)),
+                rows[0],
+            );
+        } else {
+            let name_width = profiles.iter().map(|(n, _)| n.chars().count()).max().unwrap_or(0);
+            let items: Vec<ListItem> = profiles
+                .iter()
+                .map(|(name, summary)| {
+                    let marker = match &active {
+                        Some(a) if a == name && modified => "  ● active (modified)",
+                        Some(a) if a == name => "  ● active",
+                        _ => "",
+                    };
+                    ListItem::new(format!(" {:<width$}   {}{}", name, summary, marker, width = name_width))
+                })
+                .collect();
+            let list = List::new(items).highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED));
+            f.render_stateful_widget(list, rows[0], &mut popup.list_state);
+        }
+
+        if let Some(input) = &popup.name_input {
+            let label = if input.renaming.is_some() { " Rename to:" } else { " New profile name:" };
+            let mut spans = vec![Span::styled(label, Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED))];
+            let room = rows[2].width.saturating_sub(label.chars().count() as u16) as usize;
+            spans.extend(Self::windowed_spans(&input.text, input.cursor, room, true));
+            f.render_widget(Paragraph::new(Line::from(spans)), rows[2]);
+        } else if let Some(status) = &popup.status {
+            f.render_widget(
+                Paragraph::new(format!(" {}", status)).style(Style::reset().fg(COLOR_MESSAGE_TEXT)),
+                rows[2],
+            );
+        }
+        let hint = if popup.name_input.is_some() {
+            " [Enter]Save name [Esc]Back "
+        } else {
+            " [Enter]Load [N]ew from current [U]pdate [R]ename [Del]Delete [Esc]Close "
+        };
+        f.render_widget(Paragraph::new(Self::styled_title(hint)), rows[3]);
     }
 
     /// A centered popup of at most `width` x `height`, clipped to `area`.

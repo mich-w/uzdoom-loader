@@ -88,6 +88,15 @@ fn main() -> std::io::Result<()> {
     if config.load_warning.is_none() {
         config.load_warning = config_notice;
     }
+    if let Some(name) = &args.profile {
+        let notice = match config.apply_profile(name) {
+            Some(0) => format!("Profile '{}' loaded.", name),
+            Some(gone) => format!("Profile '{}' loaded ({} of its addons no longer exist).", name, gone),
+            None => format!("No profile named '{}'.", name),
+        };
+        info!("{}", notice);
+        config.load_warning.get_or_insert(notice);
+    }
 
     if config.addons.is_empty() {
         warn!("No addons configured, starting in empty mode");

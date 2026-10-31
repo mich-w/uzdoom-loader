@@ -98,6 +98,7 @@ pub struct App {
     last_mouse_click: Option<Instant>,
     last_mouse_pos: Option<(u16, u16)>,
     launch_options: Option<LaunchOptionsEdit>,
+    profiles_popup: Option<ProfilesPopup>,
     launch_error_mode: bool,
     launch_error_output: String,
     list_rect: Option<ratatui::layout::Rect>,
@@ -146,6 +147,26 @@ impl LaunchOptionsEdit {
     pub const POST: usize = 4;
     pub const BUTTONS: usize = 5;
     pub const FIELDS: usize = 6;
+}
+
+/// Profiles popup state.
+#[derive(Debug, Default)]
+pub struct ProfilesPopup {
+    pub list_state: ListState,
+    /// Name being typed for a new profile or a rename.
+    pub name_input: Option<NameInput>,
+    /// Delete was pressed once; the next Delete removes the selected profile.
+    pub confirm_delete: bool,
+    /// Result or error of the last action, shown inside the popup.
+    pub status: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct NameInput {
+    pub text: String,
+    pub cursor: usize,
+    /// Profile being renamed; `None` when creating a new one.
+    pub renaming: Option<String>,
 }
 
 /// Skill names as shown by Doom, indexed by skill - 1.
@@ -357,6 +378,7 @@ pub enum MenuAction {
     RescanMissing,
     LaunchConfig,
     StopGame,
+    Profiles,
     ToggleConsoleAutoscroll,
     Quit,
 }

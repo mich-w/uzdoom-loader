@@ -72,6 +72,7 @@ impl App {
             MenuAction::RescanMissing => self.action_rescan_missing(),
             MenuAction::LaunchConfig => self.action_launch_config(),
             MenuAction::StopGame => self.action_stop_game(),
+            MenuAction::Profiles => self.action_profiles(),
             MenuAction::ToggleConsoleAutoscroll => self.console_autoscroll = !self.console_autoscroll,
             MenuAction::Quit => self.action_quit(),
         }
@@ -370,6 +371,28 @@ impl App {
         }
     }
 
+    pub(super) fn action_profiles(&mut self) {
+        let mut popup = ProfilesPopup::default();
+        let active = self
+            .config
+            .active_profile
+            .as_ref()
+            .and_then(|name| self.config.profiles.keys().position(|n| n == name));
+        popup.list_state.select(Some(active.unwrap_or(0)));
+        self.profiles_popup = Some(popup);
+    }
+
+    pub(super) fn load_profile(&mut self, name: &str) {
+        let item = self.current_item();
+        self.message = match self.config.apply_profile(name) {
+            Some(0) => format!("Loaded profile '{}'.", name),
+            Some(gone) => format!("Loaded profile '{}' ({} of its addons no longer exist).", name, gone),
+            None => format!("No profile named '{}'.", name),
+        };
+        self.config.check_addon_paths();
+        self.reselect(item);
+    }
+
     pub(super) fn action_launch_config(&mut self) {
         let settings = &self.config.settings;
         let roots: Vec<PathBuf> = self.config.folders.keys().map(PathBuf::from).collect();
@@ -410,6 +433,7 @@ impl App {
                 ("Launch", "R   ", MenuAction::LaunchDoom),
                 ("Launch Options", "E   ", MenuAction::LaunchConfig),
                 ("Toggle Autoscroll", "A   ", MenuAction::ToggleConsoleAutoscroll),
+                ("Profiles", "O   ", MenuAction::Profiles),
             ]
         } else {
             vec![
@@ -428,6 +452,7 @@ impl App {
                 ("Toggle Path Suggestions", "    ", MenuAction::ToggleSuggestions),
                 ("Check Missing Files", "    ", MenuAction::RescanMissing),
                 ("Launch Options", "E   ", MenuAction::LaunchConfig),
+                ("Profiles", "O   ", MenuAction::Profiles),
             ]
         };
         if self.game.is_some() {
@@ -455,6 +480,7 @@ impl App {
             ("Stop Game", "T"),
             ("Add Addon/Folder", "P"),
             ("Launch Options (IWAD, skill, args)", "E"),
+            ("Profiles (save/load setups)", "O"),
             ("Toggle Menu", "M"),
             ("Toggle Help", "H"),
             ("Switch Tabs", "Tab / Shift+Tab"),

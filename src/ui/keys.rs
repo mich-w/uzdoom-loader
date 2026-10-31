@@ -61,6 +61,10 @@ impl App {
             self.handle_launch_config_key(event);
             return;
         }
+        if self.profiles_popup.is_some() {
+            self.handle_profiles_key(event);
+            return;
+        }
         if self.help_mode {
             self.handle_help_key(key);
             return;
@@ -370,6 +374,107 @@ impl App {
             }
             KeyCode::Char('t') | KeyCode::Char('T') => self.action_stop_game(),
             KeyCode::Char('e') => self.action_launch_config(),
+            KeyCode::Char('o') | KeyCode::Char('O') => self.action_profiles(),
+            _ => {}
+        }
+    }
+
+    pub(super) fn handle_profiles_key(&mut self, key: KeyEvent) {
+        let names: Vec<String> = self.config.profiles.keys().cloned().collect();
+        let Some(popup) = self.profiles_popup.as_mut() else {
+            return;
+        };
+
+        if let Some(input) = popup.name_input.as_mut() {
+            match key.code {
+                KeyCode::Esc => popup.name_input = None,
+                KeyCode::Enter => {
+                    let name = input.text.trim().to_string();
+                    if name.is_empty() {
+                        popup.status = Some("The name can't be empty.".to_string());
+                        return;
+                    }
+                    popup.status = Some(match input.renaming.clone() {
+                        Some(old) => {
+                            if !self.config.rename_profile(&old, &name) {
+                                popup.status = Some(format!("A profile named '{}' already exists.", name));
+                                return;
+                            }
+                            format!("Renamed '{}' to '{}'.", old, name)
+                        }
+                        None => {
+                            if names.contains(&name) {
+                                popup.status =
+                                    Some(format!("'{}' exists; select it and press U to update it.", name));
+                                return;
+                            }
+                            self.config.save_profile(&name);
+                            format!("Saved the current setup as '{}'.", name)
+                        }
+                    });
+                    popup.name_input = None;
+                    let index = self.config.profiles.keys().position(|n| *n == name);
+                    popup.list_state.select(index);
+                }
+                _ => {
+                    if crate::input::edit_text(&mut input.text, &mut input.cursor, key) == Edit::Changed {
+                        popup.status = None;
+                    }
+                }
+            }
+            return;
+        }
+
+        let selected = popup.list_state.selected().unwrap_or(0).min(names.len().saturating_sub(1));
+        let current = names.get(selected).cloned();
+        if !matches!(key.code, KeyCode::Delete | KeyCode::Char('d')) {
+            popup.confirm_delete = false;
+        }
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('o') => self.profiles_popup = None,
+            KeyCode::Up | KeyCode::Char('k') => popup.list_state.select(Some(selected.saturating_sub(1))),
+            KeyCode::Down | KeyCode::Char('j') => {
+                popup.list_state.select(Some((selected + 1).min(names.len().saturating_sub(1))));
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') => {
+                popup.name_input = Some(NameInput { text: String::new(), cursor: 0, renaming: None });
+                popup.status = None;
+            }
+            KeyCode::Char('r') | KeyCode::Char('R') => {
+                if let Some(name) = current {
+                    popup.name_input = Some(NameInput {
+                        cursor: name.chars().count(),
+                        text: name.clone(),
+                        renaming: Some(name),
+                    });
+                    popup.status = None;
+                }
+            }
+            KeyCode::Char('u') | KeyCode::Char('U') => {
+                if let Some(name) = current {
+                    self.config.save_profile(&name);
+                    popup.status = Some(format!("Updated '{}' from the current setup.", name));
+                }
+            }
+            KeyCode::Delete | KeyCode::Char('d') => {
+                if let Some(name) = current {
+                    if popup.confirm_delete {
+                        self.config.delete_profile(&name);
+                        popup.confirm_delete = false;
+                        popup.status = Some(format!("Deleted '{}'.", name));
+                        popup.list_state.select(Some(selected.min(names.len().saturating_sub(2))));
+                    } else {
+                        popup.confirm_delete = true;
+                        popup.status = Some(format!("Press Delete again to delete '{}'.", name));
+                    }
+                }
+            }
+            KeyCode::Enter => {
+                if let Some(name) = current {
+                    self.profiles_popup = None;
+                    self.load_profile(&name);
+                }
+            }
             _ => {}
         }
     }
@@ -420,7 +525,12 @@ impl App {
         let down = direction > 0;
 
         if direction != 0 {
-            if self.help_mode {
+            if let Some(popup) = self.profiles_popup.as_mut() {
+                let count = self.config.profiles.len();
+                if count > 0 {
+                    Self::scroll_list_state(&mut popup.list_state, count, down);
+                }
+            } else if self.help_mode {
                 let count = Self::get_help_items().len();
                 Self::scroll_list_state(&mut self.help_list_state, count, down);
             } else if self.missing_report_mode {
