@@ -143,59 +143,63 @@ fn test_move_down_nonexistent_item() {
     assert_eq!(config.addon_order[2], "addon3");
 }
 
-#[test]
-fn test_swap_groups_a_before_b() {
-    let mut config = sample_config();
-    config.swap_groups(&["addon1".to_string()], &["addon3".to_string()]);
-    assert_eq!(config.addon_order[0], "addon3");
-    assert_eq!(config.addon_order[1], "addon2");
-    assert_eq!(config.addon_order[2], "addon1");
+/// Order: a/1 a/2 | b/1 | a/3 c/1 -> runs [a: 0..2] [b: 2..3] [a: 3..4] [c: 4..5]
+fn runs_config() -> Config {
+    let mut config = Config::default();
+    for path in ["/a/1.pk3", "/a/2.pk3", "/b/1.pk3", "/a/3.pk3", "/c/1.pk3"] {
+        config.addons.insert(path.to_string(), AddonInfo { path: path.to_string(), enabled: false });
+        config.addon_order.push(path.to_string());
+    }
+    config
+}
+
+fn run_folders(config: &Config) -> Vec<String> {
+    config.folder_runs().into_iter().map(|(folder, _)| folder).collect()
 }
 
 #[test]
-fn test_swap_groups_b_before_a() {
-    let mut config = sample_config();
-    config.swap_groups(&["addon3".to_string()], &["addon1".to_string()]);
-    // addon3 is first, so group_b comes first in the swap result
-    assert_eq!(config.addon_order[0], "addon3");
-    assert_eq!(config.addon_order[1], "addon2");
-    assert_eq!(config.addon_order[2], "addon1");
+fn test_folder_runs() {
+    let config = runs_config();
+    let runs = config.folder_runs();
+    assert_eq!(run_folders(&config), vec!["/a", "/b", "/a", "/c"]);
+    assert_eq!(runs[0].1, 0..2);
+    assert_eq!(runs[3].1, 4..5);
 }
 
 #[test]
-fn test_swap_groups_empty_group_a() {
-    let mut config = sample_config();
-    config.swap_groups(&[], &["addon1".to_string()]);
-    assert_eq!(config.addon_order[0], "addon1");
-    assert_eq!(config.addon_order[1], "addon2");
-    assert_eq!(config.addon_order[2], "addon3");
+fn test_move_run_down_swaps_whole_groups() {
+    let mut config = runs_config();
+    assert_eq!(config.move_run(0, 1), Some(1));
+    assert_eq!(config.addon_order[..3], ["/b/1.pk3", "/a/1.pk3", "/a/2.pk3"]);
+    // The moved /a block now touches the other /a run, so they merge into one group.
+    assert_eq!(run_folders(&config), vec!["/b", "/a", "/c"]);
 }
 
 #[test]
-fn test_swap_groups_empty_group_b() {
-    let mut config = sample_config();
-    config.swap_groups(&["addon1".to_string()], &[]);
-    assert_eq!(config.addon_order[0], "addon1");
-    assert_eq!(config.addon_order[1], "addon2");
-    assert_eq!(config.addon_order[2], "addon3");
+fn test_move_run_up_merges_and_reports_new_index() {
+    let mut config = runs_config();
+    assert_eq!(config.move_run(2, -1), Some(0), "a/3 joins the first /a group");
+    assert_eq!(config.addon_order, ["/a/1.pk3", "/a/2.pk3", "/a/3.pk3", "/b/1.pk3", "/c/1.pk3"]);
 }
 
 #[test]
-fn test_swap_groups_identical_groups() {
-    let mut config = sample_config();
-    config.swap_groups(&["addon1".to_string()], &["addon1".to_string()]);
-    assert_eq!(config.addon_order[0], "addon1");
-    assert_eq!(config.addon_order[1], "addon2");
-    assert_eq!(config.addon_order[2], "addon3");
+fn test_move_run_at_edges_does_nothing() {
+    let mut config = runs_config();
+    let before = config.addon_order.clone();
+    assert_eq!(config.move_run(0, -1), None);
+    assert_eq!(config.move_run(3, 1), None);
+    assert_eq!(config.move_run(9, 1), None);
+    assert_eq!(config.addon_order, before);
 }
 
 #[test]
-fn test_swap_groups_three_items() {
-    let mut config = sample_config();
-    config.swap_groups(&["addon1".to_string(), "addon3".to_string()], &["addon2".to_string()]);
-    assert_eq!(config.addon_order[0], "addon2");
-    assert_eq!(config.addon_order[1], "addon1");
-    assert_eq!(config.addon_order[2], "addon3");
+fn test_normalize_order_drops_dangling_and_appends_missing() {
+    let mut config = runs_config();
+    config.addon_order.insert(1, "ghost".to_string());
+    config.addon_order.push("/a/1.pk3".to_string());
+    config.addon_order.retain(|k| k != "/c/1.pk3");
+    config.normalize_order();
+    assert_eq!(config.addon_order, ["/a/1.pk3", "/a/2.pk3", "/b/1.pk3", "/a/3.pk3", "/c/1.pk3"]);
 }
 
 #[test]

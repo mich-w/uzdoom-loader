@@ -296,25 +296,6 @@ fn test_config_addon_order_after_multiple_addons() {
 }
 
 #[test]
-fn test_config_swap_groups_complex() {
-    let mut config = Config::default();
-    config.addons.insert("a.wad".to_string(), AddonInfo { path: "/a.wad".to_string(), enabled: true });
-    config.addon_order.push("a.wad".to_string());
-    config.addons.insert("b.wad".to_string(), AddonInfo { path: "/b.wad".to_string(), enabled: true });
-    config.addon_order.push("b.wad".to_string());
-    config.addons.insert("c.wad".to_string(), AddonInfo { path: "/c.wad".to_string(), enabled: true });
-    config.addon_order.push("c.wad".to_string());
-    config.addons.insert("d.wad".to_string(), AddonInfo { path: "/d.wad".to_string(), enabled: true });
-    config.addon_order.push("d.wad".to_string());
-    
-    config.swap_groups(&["a.wad".to_string(), "b.wad".to_string()], &["c.wad".to_string(), "d.wad".to_string()]);
-    assert_eq!(config.addon_order[0], "c.wad");
-    assert_eq!(config.addon_order[1], "d.wad");
-    assert_eq!(config.addon_order[2], "a.wad");
-    assert_eq!(config.addon_order[3], "b.wad");
-}
-
-#[test]
 fn test_config_toggle_addon_multiple_times() {
     let mut config = Config::default();
     config.addons.insert("test.wad".to_string(), AddonInfo { path: "/test.wad".to_string(), enabled: true });
@@ -546,4 +527,26 @@ fn test_filter_refuses_reorder_and_shows_collapsed_matches() {
     let before = file_labels(&app);
     press(&mut app, KeyCode::Char('w'));
     assert_eq!(file_labels(&app), before, "no reordering while filtered");
+}
+
+#[test]
+fn test_move_collapsed_folder_past_collapsed_folder() {
+    use crossterm::event::KeyCode;
+    let mut app = tree_app(); // folder a: addon00..14, folder b: addon15..29
+    press(&mut app, KeyCode::Char('-')); // collapse all: [a] [b]
+    press(&mut app, KeyCode::Down); // cursor on folder b
+    press(&mut app, KeyCode::Char('w')); // move b above a
+    let folders: Vec<String> = app
+        .get_tree_items()
+        .into_iter()
+        .filter_map(|i| match i {
+            TreeItem::Folder { name, .. } => Some(name),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(folders, vec!["/mods/b".to_string(), "/mods/a".to_string()]);
+    // The cursor followed folder b: moving it down again restores the original order.
+    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Char('+'));
+    assert_eq!(file_labels(&app).first().map(String::as_str), Some("addon00.pk3"));
 }

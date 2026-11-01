@@ -131,6 +131,7 @@ impl Config {
                 };
 
                 let mut loaded = config;
+                loaded.normalize_order();
                 loaded.normalize_scan_paths();
                 loaded.rescan_configured_folders();
                 loaded.check_addon_paths();
@@ -655,59 +656,64 @@ impl Config {
         }
     }
 
-    pub fn swap_groups(&mut self, group_a: &[String], group_b: &[String]) {
-        if group_a.is_empty() || group_b.is_empty() {
-            return;
-        }
+    /// Directory an addon lives in, as shown in the tree ("Root" if its path has no parent).
+    pub fn addon_folder(&self, key: &str) -> String {
+        self.addons
+            .get(key)
+            .and_then(|a| Path::new(&a.path).parent().map(|p| p.to_string_lossy().to_string()))
+            .unwrap_or_else(|| "Root".to_string())
+    }
 
-        let a_set: std::collections::HashSet<&str> = group_a.iter().map(|s| s.as_str()).collect();
-        let b_set: std::collections::HashSet<&str> = group_b.iter().map(|s| s.as_str()).collect();
-
-        let range_start = self.addon_order.iter().enumerate()
-            .filter(|(_, n)| a_set.contains(n.as_str()) || b_set.contains(n.as_str()))
-            .map(|(i, _)| i)
-            .min()
-            .unwrap();
-        let range_end = self.addon_order.iter().enumerate()
-            .filter(|(_, n)| a_set.contains(n.as_str()) || b_set.contains(n.as_str()))
-            .map(|(i, _)| i)
-            .max()
-            .unwrap();
-
-        let mut a_items: Vec<String> = Vec::new();
-        let mut b_items: Vec<String> = Vec::new();
-        let mut other_items: Vec<String> = Vec::new();
-
-        for i in range_start..=range_end {
-            let name = &self.addon_order[i];
-            if a_set.contains(name.as_str()) {
-                a_items.push(name.clone());
-            } else if b_set.contains(name.as_str()) {
-                b_items.push(name.clone());
-            } else {
-                other_items.push(name.clone());
+    /// Contiguous runs of `addon_order` with the same folder, as (folder, index range). Each run is one
+    /// folder header in the Addons tree. Keys without an addon belong to the run they sit in.
+    pub fn folder_runs(&self) -> Vec<(String, std::ops::Range<usize>)> {
+        let mut runs: Vec<(String, std::ops::Range<usize>)> = Vec::new();
+        for (i, key) in self.addon_order.iter().enumerate() {
+            let folder = (self.addons.contains_key(key)).then(|| self.addon_folder(key));
+            match (runs.last_mut(), folder) {
+                (Some((_, range)), None) => range.end = i + 1,
+                (Some((last, range)), Some(folder)) if *last == folder => range.end = i + 1,
+                (_, folder) => runs.push((folder.unwrap_or_default(), i..i + 1)),
             }
         }
+        runs
+    }
 
-        let a_first_pos = self.addon_order.iter()
-            .position(|n| a_set.contains(n.as_str()))
-            .unwrap();
-        let b_first_pos = self.addon_order.iter()
-            .position(|n| b_set.contains(n.as_str()))
-            .unwrap();
-
-        let mut new_order = Vec::new();
-        if a_first_pos < b_first_pos {
-            new_order.extend(b_items);
-            new_order.extend(other_items);
-            new_order.extend(a_items);
-        } else {
-            new_order.extend(a_items);
-            new_order.extend(other_items);
-            new_order.extend(b_items);
+    /// Swap run `run` (see `folder_runs`) with its neighbour above (`direction < 0`) or below. Returns the
+    /// run index the moved block ends up in (runs of the same folder that become adjacent merge), or
+    /// `None` when there is no neighbour in that direction.
+    pub fn move_run(&mut self, run: usize, direction: isize) -> Option<usize> {
+        let runs = self.folder_runs();
+        let target = run.checked_add_signed(direction.signum())?;
+        if run >= runs.len() || target >= runs.len() || direction == 0 {
+            return None;
         }
+        let (upper, lower) = if direction < 0 { (target, run) } else { (run, target) };
+        let upper = runs[upper].1.clone();
+        let lower = runs[lower].1.clone();
+        let moved_start = if direction < 0 { upper.start } else { upper.start + lower.len() };
 
-        self.addon_order.splice(range_start..=range_end, new_order);
+        let swapped: Vec<String> = self.addon_order[lower.clone()]
+            .iter()
+            .chain(&self.addon_order[upper.clone()])
+            .cloned()
+            .collect();
+        self.addon_order.splice(upper.start..lower.end, swapped);
+
+        self.folder_runs().iter().position(|(_, range)| range.contains(&moved_start))
+    }
+
+    /// Drop order entries without an addon (and duplicates); append addons missing from the order.
+    pub fn normalize_order(&mut self) {
+        let mut seen = BTreeSet::new();
+        let addons = &self.addons;
+        self.addon_order
+            .retain(|key| addons.contains_key(key) && seen.insert(key.clone()));
+        for key in self.addons.keys() {
+            if !seen.contains(key) {
+                self.addon_order.push(key.clone());
+            }
+        }
     }
 
     pub fn toggle_show_suggestions(&mut self, path: &Path) -> io::Result<()> {

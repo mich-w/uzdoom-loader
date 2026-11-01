@@ -380,29 +380,6 @@ impl App {
         }
     }
 
-    pub(super) fn track_moved_item(&mut self, original_item: &TreeItem, new_items: &[TreeItem]) {
-        match original_item {
-            TreeItem::Folder { name, .. } => {
-                if let Some(folder_idx) = new_items
-                    .iter()
-                    .position(|i| matches!(i, TreeItem::Folder { name: n, .. } if n == name))
-                {
-                    self.selected_item = folder_idx;
-                }
-            }
-            TreeItem::File { name, .. } => {
-                for (idx, i) in new_items.iter().enumerate() {
-                    if let TreeItem::File { name: n, .. } = i {
-                        if n == name {
-                            self.selected_item = idx;
-                            return;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     /// Folder headers and addons in load order. A folder header starts each run of addons from the same
     /// directory; collapsed folders hide their addons. With a filter, only matching addons are listed
     /// and every folder is shown expanded.
@@ -414,12 +391,8 @@ impl App {
             .addon_order
             .iter()
             .filter_map(|key| {
-                let addon = self.config.addons.get(key)?;
-                let folder = Path::new(&addon.path)
-                    .parent()
-                    .map(|p| p.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "Root".to_string());
-                Some((key, folder, self.config.addon_label(key)))
+                self.config.addons.get(key)?;
+                Some((key, self.config.addon_folder(key), self.config.addon_label(key)))
             })
             .filter(|(_, _, label)| !filtering || label.to_lowercase().contains(&needle))
             .collect();

@@ -128,8 +128,13 @@ Things that are easy to get wrong:
   ("relocated", keeping its key, state and order). `merge()` also matches by path.
 - **Tree folders are derived, not stored.** `App::get_tree_items()` walks `addon_order` and emits a
   `TreeItem::Folder` whenever the parent dir of the addon path changes, so one directory can appear
-  more than once if its addons are not contiguous in the order. Folder group moves (W/S on a folder)
-  go through `Config::swap_groups()`, and `track_moved_item()` puts the cursor back on the moved item.
+  more than once if its addons are not contiguous in the order. Each header is one run from
+  `Config::folder_runs()` (contiguous `addon_order` entries with the same `addon_folder()`). `W`/`S` on a
+  folder call `Config::move_run(run, ±1)`, which swaps the whole run with its neighbour; this also works
+  when folders are collapsed, and adjacent runs of the same folder merge. On a file, `move_up`/`move_down`
+  swap it with the next entry in the order, which may cross into another folder (that is how you
+  interleave load order). `Config::load()` runs `normalize_order()` (drops dangling and duplicate keys,
+  appends addons missing from the order).
 - **Scan paths vs. tree folders.** `folders` holds only scan paths. Tree expand/collapse state lives in
   `tree_expanded` (`get_folder_expanded` falls back to an old `folders[..].expanded`, then `true`).
   On load, `normalize_scan_paths()` moves scan paths nested in another scan path (old versions created
