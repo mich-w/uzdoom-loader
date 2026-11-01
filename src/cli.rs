@@ -20,7 +20,8 @@ pub struct AppArgs {
     #[arg(long)]
     pub logging: bool,
 
-    /// Executable to use for launching (uzdoom or gzdoom, auto-detected if not specified)
+    /// Game executable for this run only (name in PATH or a path); overrides the one chosen in Launch
+    /// Options, which otherwise defaults to auto-detect (uzdoom, gzdoom, vkdoom, lzdoom)
     #[arg(long)]
     pub exec: Option<String>,
 

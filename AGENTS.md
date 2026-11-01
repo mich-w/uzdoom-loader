@@ -29,7 +29,7 @@ Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-too
 | `FILES...` (positional)  | WAD/PK3 files to import (added as enabled)                              |
 | `--folder <DIR>`         | Folder to scan recursively and register as a scan path (repeatable)     |
 | `-c, --config <FILE>`    | Config path (default: `$XDG_CONFIG_HOME/uzdoom-loader/config.json`)     |
-| `--exec uzdoom\|gzdoom`  | Force the game binary; otherwise auto-detect `uzdoom`, then `gzdoom`    |
+| `--exec <NAME\|PATH>`    | Game executable for this run only (not saved); overrides Launch Options  |
 | `--fake-launch`          | Use the fake game process (`run::spawn_fake_process`) for UI testing    |
 | `--logging`              | Log at debug level to `uzdoom-loader.log` next to the executable        |
 | `--profile <NAME>`       | Apply a saved profile at startup                                        |
@@ -91,7 +91,7 @@ addon_order:        Vec<String>                   // load order; entries are key
 folders:            BTreeMap<String, FolderInfo>  // scan paths: absolute dir → { expanded, selected(checkbox) }
 tree_expanded:      BTreeMap<String, bool>        // Addons tree folder → expanded (missing = expanded)
 excluded_paths:     BTreeSet<String>              // deleted addon files under a scan path; rescans skip them
-settings:           Settings                      // { show_suggestions, pre_args, post_args, iwad, skill, warp }
+settings:           Settings                      // { show_suggestions, pre_args, post_args, iwad, skill, warp, executable }
 profiles:           BTreeMap<String, Profile>     // name → { addon_order, enabled (keys), settings }
 active_profile:     Option<String>                // last saved/loaded profile
 missing_addons:     Vec<String>                   // recomputed on load by check_addon_paths()
@@ -169,6 +169,13 @@ Things that are easy to get wrong:
   shelled out to `fd`; that is gone.)
 
 ## Launching (`run.rs`, `iwad.rs`)
+
+The executable is `--exec` (this run only, `App::exec_override`) else `Settings::executable` (empty =
+auto) else the first installed of `utils::KNOWN_ENGINES` (uzdoom, gzdoom, vkdoom, lzdoom), resolved by
+`utils::resolve_game_exec()` / `App::game_exec()`. `utils::find_in_path()` checks a name in `PATH` or a
+path (must be an executable file). The header shows `engine_name()` + DETECTED / NOT FOUND
+(`App::exec_available()`, re-checked only when the executable changes). Being in `Settings`, the
+executable is part of profiles.
 
 Launch options are stored in `Settings`: `iwad` (path, empty = engine default), `skill` (1..=5),
 `warp` (passed after `-warp`), `pre_args`, and `post_args`. `iwad::is_iwad()` checks for an `IWAD` header
@@ -270,7 +277,7 @@ returned an error.
 |                               | `r` rescan · `Delete` remove checked (or current) scan paths and their addons · `m` folder menu   |
 | Console                       | `↑↓`/`k j` `PgUp/PgDn` scroll · `g`/`Home` top · `G`/`End` bottom + autoscroll · `a` autoscroll    |
 | Add path / Add folder         | type path · `Tab` toggle suggestions · `↑↓` pick · `Enter` use pick / confirm · `Esc` cancel      |
-| Launch Options (`e`)          | `Tab`/`↑↓` focus · `←→` change IWAD / skill · `Enter` save (Cancel button: discard) · `Esc` discard |
+| Launch Options (`e`)          | `Tab`/`↑↓` focus · `←→` change executable / IWAD / skill · `Enter` save (Cancel button: discard) · `Esc` discard |
 | Any text field                | `←→` `Home` `End` · `Ctrl+←/→` word · `Backspace`/`Delete` · `Ctrl+W` word · `Ctrl+U` to start   |
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |

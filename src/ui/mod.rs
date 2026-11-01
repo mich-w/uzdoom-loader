@@ -80,7 +80,12 @@ pub struct App {
     console_total_rows: usize,
     console_scrollbar_state: ScrollbarState,
     current_tab: Tab,
-    exec_available: bool,
+    /// Executable used when neither `--exec` nor Launch Options choose one (auto-detected).
+    default_exec: String,
+    /// `--exec` for this run: wins over the configured executable and is never saved.
+    exec_override: Option<String>,
+    /// Last executable checked for the header, and whether it exists.
+    exec_status: (String, bool),
     fake_launch: bool,
     folder_add_mode: Option<FolderAddMode>,
     folder_list_rect: Option<ratatui::layout::Rect>,
@@ -89,7 +94,6 @@ pub struct App {
     folder_menu_mode: bool,
     folder_menu_scrollbar_state: ScrollbarState,
     game: Option<run::GameProcess>,
-    game_exec: String,
     game_process_running: bool,
     help_list_state: ListState,
     help_mode: bool,
@@ -155,16 +159,21 @@ pub struct LaunchOptionsEdit {
     pub post_cursor: usize,
     /// Detected IWADs (plus the configured one if it wasn't detected).
     pub iwads: Vec<crate::iwad::Iwad>,
+    /// Executables to pick from, with where they were found (`None` = not installed).
+    pub executables: Vec<(String, Option<PathBuf>)>,
+    /// What "Auto" currently resolves to.
+    pub auto_exec: String,
 }
 
 impl LaunchOptionsEdit {
-    pub const IWAD: usize = 0;
-    pub const SKILL: usize = 1;
-    pub const WARP: usize = 2;
-    pub const PRE: usize = 3;
-    pub const POST: usize = 4;
-    pub const BUTTONS: usize = 5;
-    pub const FIELDS: usize = 6;
+    pub const EXEC: usize = 0;
+    pub const IWAD: usize = 1;
+    pub const SKILL: usize = 2;
+    pub const WARP: usize = 3;
+    pub const PRE: usize = 4;
+    pub const POST: usize = 5;
+    pub const BUTTONS: usize = 6;
+    pub const FIELDS: usize = 7;
 }
 
 /// Profiles popup state.
@@ -468,10 +477,12 @@ pub enum MenuAction {
 pub fn run_tui(
     config: Config,
     config_file: &Path,
-    game_exec: &str,
+    exec_override: Option<&str>,
     fake_launch: bool,
 ) -> io::Result<()> {
-    let mut app = App::new(config, config_file.to_path_buf(), game_exec, fake_launch);
+    let default_exec = crate::utils::auto_detect_game_exec();
+    let mut app = App::new(config, config_file.to_path_buf(), &default_exec, fake_launch)
+        .with_exec_override(exec_override);
 
     if !app.config.missing_addons.is_empty() || !app.config.missing_scan_paths.is_empty() {
         app.open_missing_report();

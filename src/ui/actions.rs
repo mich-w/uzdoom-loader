@@ -365,9 +365,22 @@ impl App {
         if !current.is_empty() && !iwads.iter().any(|i| i.path == Path::new(current)) {
             iwads.insert(0, crate::iwad::Iwad::from_path(Path::new(current)));
         }
+        // uzdoom and gzdoom are always offered (marked if missing); other engines only when installed,
+        // plus a configured executable that isn't one of them.
+        let mut executables: Vec<(String, Option<PathBuf>)> = crate::utils::KNOWN_ENGINES
+            .iter()
+            .map(|e| (e.to_string(), crate::utils::find_in_path(e)))
+            .filter(|(e, path)| path.is_some() || e == "uzdoom" || e == "gzdoom")
+            .collect();
+        let configured = settings.executable.trim();
+        if !configured.is_empty() && !executables.iter().any(|(e, _)| e == configured) {
+            executables.push((configured.to_string(), crate::utils::find_in_path(configured)));
+        }
         self.launch_options = Some(LaunchOptionsEdit {
             backup: settings.clone(),
-            focus: LaunchOptionsEdit::IWAD,
+            focus: LaunchOptionsEdit::EXEC,
+            executables,
+            auto_exec: self.default_exec.clone(),
             button: 0,
             warp_cursor: settings.warp.chars().count(),
             pre_cursor: settings.pre_args.chars().count(),

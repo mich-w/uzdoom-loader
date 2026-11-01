@@ -91,3 +91,25 @@ fn test_non_tty_prints_load_order_to_stdout() {
     assert!(stdout.contains(&format!("[x] {}", d.join("a.pk3").display())), "{}", stdout);
     assert!(stdout.contains(&format!("[ ] {}", d.join("b.pk3").display())), "{}", stdout);
 }
+
+#[test]
+fn test_configured_executable_and_exec_override() {
+    let d = dir("executable");
+    let cfg = write_config(&d, "");
+    let mut config = Config::load(&cfg);
+    config.settings.executable = "gzdoom".to_string();
+    config.save(&cfg).unwrap();
+    let run = |extra: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_uzdoom-loader"))
+            .arg("-c")
+            .arg(&cfg)
+            .args(["--launch", "--fake-launch"])
+            .args(extra)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    assert!(run(&[]).starts_with("gzdoom "), "configured executable is used");
+    assert!(run(&["--exec", "/opt/x/vkdoom"]).starts_with("/opt/x/vkdoom "), "--exec overrides it");
+    assert_eq!(Config::load(&cfg).settings.executable, "gzdoom", "--exec is not saved");
+}

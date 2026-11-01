@@ -3,12 +3,18 @@
 ## Unreleased
 
 ### Added
+- Pick the game executable in Launch Options (Auto, uzdoom, gzdoom, plus vkdoom / lzdoom when
+  installed); it is saved and part of profiles. The header shows whether it is installed.
 - Mouse support everywhere: tabs, menu items, list rows, buttons (Launch Options, Clear Config, missing
   report), Launch Options fields and ◀ ▶ arrows, path suggestions, the message bar, every `[X]` key hint
   in footers and popup titles, and scrollbars (click the track to jump, drag, or click the arrows).
   Double-click loads a profile or toggles a scan path; clicking outside the menu or help closes it.
 - *Clear Config…* in the menus (Addons and Scan Paths): clear all addons and scan paths (keeping launch
   options and profiles) or reset everything, after saving a `config.json.before-clear-<time>` backup.
+
+### Changed
+- `--exec` accepts any executable name or path and only applies to that run; it overrides the
+  executable chosen in Launch Options instead of being the only way to pick one.
 
 ## 0.2.0 (2026-11-01)
 

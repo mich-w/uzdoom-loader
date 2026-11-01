@@ -3,6 +3,7 @@
 use super::*;
 
 impl App {
+    /// `game_exec` is the fallback executable (auto-detected) for when Launch Options don't choose one.
     pub fn new(config: Config, config_file: PathBuf, game_exec: &str, fake_launch: bool) -> Self {
         let mut list_state = ListState::default();
         if !config.addons.is_empty() {
@@ -16,9 +17,10 @@ impl App {
             selected_item: 0,
             message,
             running: true,
-            exec_available: crate::utils::is_command_available(game_exec),
+            default_exec: game_exec.to_string(),
+            exec_override: None,
+            exec_status: (String::new(), false),
             game: None,
-            game_exec: game_exec.to_string(),
             fake_launch,
             last_mouse_click: None,
             last_mouse_pos: None,
@@ -73,6 +75,31 @@ impl App {
             console_autoscroll: true,
             game_process_running: false,
         }
+    }
+
+    /// Use `exec` (from `--exec`) for this run instead of the configured executable.
+    pub fn with_exec_override(mut self, exec: Option<&str>) -> Self {
+        self.exec_override = exec.map(str::trim).filter(|e| !e.is_empty()).map(str::to_string);
+        self
+    }
+
+    /// The executable a launch would use: `--exec`, else Launch Options, else the auto-detected one.
+    pub fn game_exec(&self) -> String {
+        let configured = self.config.settings.executable.trim();
+        match &self.exec_override {
+            Some(exec) => exec.clone(),
+            None if !configured.is_empty() => configured.to_string(),
+            None => self.default_exec.clone(),
+        }
+    }
+
+    /// Whether `game_exec()` exists; re-checked only when the executable changes.
+    pub(super) fn exec_available(&mut self) -> bool {
+        let exec = self.game_exec();
+        if self.exec_status.0 != exec {
+            self.exec_status = (exec.clone(), crate::utils::is_command_available(&exec));
+        }
+        self.exec_status.1
     }
 
     /// Save the config at most once per `AUTOSAVE_INTERVAL_MS` when it differs from what was last
@@ -526,12 +553,10 @@ impl App {
             .get_ordered_enabled()
             .into_iter()
             .partition(|(_, path)| self.fake_launch || path.exists());
-        let game_name = if self.game_exec == "gzdoom" {
-            "GZDoom"
-        } else {
-            "UZdoom"
-        };
-        let command = run::LaunchCommand::new(&self.config.settings, &self.game_exec, &selected);
+        let exec = self.game_exec();
+        let game_name = crate::utils::engine_name(&exec);
+        let game_name = game_name.as_str();
+        let command = run::LaunchCommand::new(&self.config.settings, &exec, &selected);
 
         let game = if self.fake_launch {
             run::spawn_fake_process(&command, &selected, game_name)

@@ -58,6 +58,9 @@ pub struct Settings {
     /// Arguments for `-warp` (e.g. `1 3` or `7`); empty starts normally.
     #[serde(default)]
     pub warp: String,
+    /// Game executable (name in `PATH` or a path); empty = auto-detect (`utils::KNOWN_ENGINES`).
+    #[serde(default)]
+    pub executable: String,
 }
 
 impl Default for Settings {
@@ -69,6 +72,7 @@ impl Default for Settings {
             iwad: String::new(),
             skill: None,
             warp: String::new(),
+            executable: String::new(),
         }
     }
 }

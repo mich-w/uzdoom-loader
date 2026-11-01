@@ -80,6 +80,7 @@
 - [x] Moving a folder group works when folders are collapsed (`Config::move_run`)
 - [x] Clear Config (menu): clear addons & scan paths or reset everything, with a backup first
 - [x] Mouse clicks on popups, buttons, key hints, tabs and scrollbars (click/drag)
+- [x] Choose the executable (uzdoom / gzdoom / …) in Launch Options; saved and part of profiles
 - [x] Add folders/addons from inside the TUI, including when the config is empty
 
 ### TUI

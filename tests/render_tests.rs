@@ -89,7 +89,7 @@ fn test_launch_options_popup() {
     let screen = render(&mut app, 100, 30);
     assert_shows(
         &screen,
-        &["Launch Options", "IWAD (", "Skill", "4 - Ultra-Violence", "Warp", "1 3", "Pre args", "Post args", "[OK] Save"],
+        &["Launch Options", "Executable (", "Auto (", "IWAD (", "Skill", "4 - Ultra-Violence", "Warp", "1 3", "Pre args", "Post args", "[OK] Save"],
     );
 }
 
@@ -386,4 +386,30 @@ fn test_click_scan_path_double_click_toggles_checkbox() {
     click_at(&mut app, x, y);
     click_at(&mut app, x, y);
     assert_shows(&render(&mut app, 120, 24), &["[x] /doom/mods"]);
+}
+
+#[test]
+fn test_pick_executable_in_launch_options() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('e')); // focus starts on Executable
+    press(&mut app, KeyCode::Right); // Auto -> uzdoom (always listed)
+    press(&mut app, KeyCode::Right); // -> gzdoom (always listed)
+    assert_shows(&render(&mut app, 100, 30), &["◀ gzdoom - "]);
+    press(&mut app, KeyCode::Enter);
+    let screen = render(&mut app, 120, 24);
+    assert!(screen.contains("[GZDOOM DETECTED]") || screen.contains("[GZDOOM NOT FOUND]"), "{}", screen);
+
+    press(&mut app, KeyCode::Char('r'));
+    assert_shows(&render(&mut app, 120, 24), &["$ [FAKE] gzdoom -file"]);
+}
+
+#[test]
+fn test_exec_override_wins_and_is_shown() {
+    let mut config = config();
+    config.settings.executable = "gzdoom".to_string();
+    let file = std::env::temp_dir().join(format!("uzdoom-render-override-{}.json", std::process::id()));
+    let mut app = App::new(config, file, "uzdoom", true).with_exec_override(Some("/opt/custom/doom"));
+    assert_eq!(app.game_exec(), "/opt/custom/doom");
+    press(&mut app, KeyCode::Char('e'));
+    assert_shows(&render(&mut app, 100, 30), &["this run uses --exec /opt/custom/doom", "gzdoom - "]);
 }

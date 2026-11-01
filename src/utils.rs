@@ -1,20 +1,32 @@
 //! Utility functions for the uzdoom-loader application
 
-/// Check if a command is available in the system PATH
-pub fn is_command_available(command: &str) -> bool {
-    if let Ok(path) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path) {
-            let full_path = dir.join(command);
-            if full_path.is_file() && full_path.exists() {
-                return true;
-            }
-        }
+/// Engines that take the GZDoom command line (`-iwad`, `-file`, `-skill`, `-warp`), in auto-detect order.
+pub const KNOWN_ENGINES: &[&str] = &["uzdoom", "gzdoom", "vkdoom", "lzdoom"];
+
+/// Where `command` would run from: a path containing `/` is used as is, a bare name is looked up in
+/// `PATH`. Only executable files count.
+pub fn find_in_path(command: &str) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let is_executable = |p: &std::path::Path| {
+        p.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    if command.is_empty() {
+        return None;
     }
-    std::process::Command::new("which")
-        .arg(command)
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    if command.contains('/') {
+        let path = crate::input::expand_path(command);
+        return is_executable(&path).then_some(path);
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(command))
+        .find(|p| is_executable(p))
+}
+
+/// Check if a command is available (see `find_in_path`).
+pub fn is_command_available(command: &str) -> bool {
+    find_in_path(command).is_some()
 }
 
 /// List entries of `search_base` (not recursive) whose names start with `pattern`, ignoring case.
@@ -47,34 +59,42 @@ pub fn list_files(search_base: &std::path::Path, pattern: &str, max_results: usi
     result
 }
 
-/// Determine which game executable to use based on explicit flag or auto-detection
-pub fn resolve_game_exec(exec_flag: Option<&str>) -> &'static str {
-    match exec_flag {
-        Some("gzdoom") => {
-            tracing::info!("Using explicitly specified gzdoom executable");
-            "gzdoom"
+/// The executable to launch: `--exec` for this run, else the one chosen in Launch Options, else the
+/// first installed engine from `KNOWN_ENGINES`.
+pub fn resolve_game_exec(cli: Option<&str>, configured: &str) -> String {
+    if let Some(exec) = cli.map(str::trim).filter(|e| !e.is_empty()) {
+        if !is_command_available(exec) {
+            tracing::warn!("--exec {} was not found; trying it anyway", exec);
         }
-        Some("uzdoom") => {
-            tracing::info!("Using explicitly specified uzdoom executable");
-            "uzdoom"
-        }
-        Some(other) => {
-            tracing::warn!("Unknown executable '{}', falling back to auto-detection", other);
-            auto_detect_game_exec()
-        }
-        None => auto_detect_game_exec(),
+        return exec.to_string();
     }
+    let configured = configured.trim();
+    if !configured.is_empty() {
+        return configured.to_string();
+    }
+    auto_detect_game_exec()
 }
 
-fn auto_detect_game_exec() -> &'static str {
-    if is_command_available("uzdoom") {
-        tracing::trace!("Auto-detected uzdoom in PATH");
-        "uzdoom"
-    } else if is_command_available("gzdoom") {
-        tracing::trace!("uzdoom not found, falling back to gzdoom");
-        "gzdoom"
-    } else {
-        tracing::warn!("Neither uzdoom nor gzdoom found in PATH");
-        "uzdoom"
+/// First installed engine from `KNOWN_ENGINES` (`uzdoom` if none is installed).
+pub fn auto_detect_game_exec() -> String {
+    KNOWN_ENGINES
+        .iter()
+        .find(|e| is_command_available(e))
+        .unwrap_or(&KNOWN_ENGINES[0])
+        .to_string()
+}
+
+/// Display name for an executable: "UZDoom", "GZDoom", ... or its file name.
+pub fn engine_name(exec: &str) -> String {
+    let file = std::path::Path::new(exec)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| exec.to_string());
+    match file.to_lowercase().as_str() {
+        "uzdoom" => "UZDoom".to_string(),
+        "gzdoom" => "GZDoom".to_string(),
+        "vkdoom" => "VKDoom".to_string(),
+        "lzdoom" => "LZDoom".to_string(),
+        _ => file,
     }
 }

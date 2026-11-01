@@ -93,7 +93,6 @@ fn main() -> std::io::Result<()> {
     if let Some(notice) = &config_notice {
         info!("{}", notice);
     }
-    let game_exec = resolve_game_exec(args.exec.as_deref());
 
     let config = if !args.files.is_empty() || !args.folder.is_empty() {
         let mut config = if config_file.exists() {
@@ -134,7 +133,8 @@ fn main() -> std::io::Result<()> {
     }
 
     if args.launch {
-        return launch_without_tui(&config, &config_file, game_exec, args.fake_launch);
+        let game_exec = resolve_game_exec(args.exec.as_deref(), &config.settings.executable);
+        return launch_without_tui(&config, &config_file, &game_exec, args.fake_launch);
     }
 
     if config.addons.is_empty() {
@@ -153,8 +153,12 @@ fn main() -> std::io::Result<()> {
         return Ok(());
     }
 
-    info!("Starting TUI with {} (fake_launch={})", game_exec, args.fake_launch);
-    let result = run_tui(config, &config_file, game_exec, args.fake_launch);
+    info!(
+        "Starting TUI with {} (fake_launch={})",
+        resolve_game_exec(args.exec.as_deref(), &config.settings.executable),
+        args.fake_launch
+    );
+    let result = run_tui(config, &config_file, args.exec.as_deref(), args.fake_launch);
     if let Err(e) = &result {
         error!("TUI error: {}", e);
     } else {

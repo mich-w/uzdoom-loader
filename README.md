@@ -27,8 +27,9 @@ uzdoom-loader                               # later: just open the TUI
 You can also add folders or single files from inside the TUI with `P`.
 
 1. Tick addons with `Space`, reorder with `W` / `S` (on a folder header this moves the whole group).
-2. Press `E` for **Launch Options**: pick the IWAD and skill with `←` / `→`, set a warp, add wrapper
-   commands such as `prime-run` or `gamemoderun` in *Pre args*.
+2. Press `E` for **Launch Options**: pick the executable (UZDoom, GZDoom, … or Auto), the IWAD and the
+   skill with `←` / `→`, set a warp, add wrapper commands such as `prime-run` or `gamemoderun` in
+   *Pre args*. These are saved, and profiles remember them too.
 3. Press `R` to launch. Output appears in the Console tab; `T` stops the game.
 4. Press `O` for **Profiles**, then `N` to save this setup under a name.
 
@@ -58,7 +59,7 @@ uzdoom-loader [FILES...] [--folder DIR]...   # import files / folders, then open
 uzdoom-loader --profile coop                 # open the TUI with a profile applied
 uzdoom-loader --profile coop --launch        # start the game directly, no TUI
 uzdoom-loader --profile coop --launch --fake-launch   # just print the command it would run
-uzdoom-loader --exec gzdoom                  # use gzdoom even if uzdoom is installed
+uzdoom-loader --exec gzdoom                  # use gzdoom for this run (name in PATH or a full path)
 uzdoom-loader -c other.json                  # use another config file
 uzdoom-loader | cat                          # not a terminal: print the load order and exit
 ```

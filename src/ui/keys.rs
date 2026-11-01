@@ -218,6 +218,19 @@ impl App {
                 let save = edit.focus != L::BUTTONS || edit.button == 0;
                 self.close_launch_config(save);
             }
+            KeyCode::Left | KeyCode::Right if edit.focus == L::EXEC => {
+                // Option 0 is "Auto", then each listed executable.
+                let count = edit.executables.len() as isize + 1;
+                let current = edit
+                    .executables
+                    .iter()
+                    .position(|(e, _)| e == settings.executable.trim())
+                    .map_or(0, |i| i as isize + 1);
+                settings.executable = match (current + step).rem_euclid(count) as usize {
+                    0 => String::new(),
+                    n => edit.executables[n - 1].0.clone(),
+                };
+            }
             KeyCode::Left | KeyCode::Right if edit.focus == L::IWAD => {
                 // Option 0 is "engine default", then each detected IWAD.
                 let count = edit.iwads.len() as isize + 1;

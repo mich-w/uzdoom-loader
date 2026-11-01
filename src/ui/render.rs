@@ -209,7 +209,8 @@ impl App {
     ) {
         let folders = self.config.folders.len();
         let addons = self.config.total_count();
-        let exec_available = self.exec_available;
+        let exec_available = self.exec_available();
+        let exec = crate::utils::engine_name(&self.game_exec()).to_ascii_uppercase();
 
         let mut spans = Vec::new();
         spans.push(Span::raw(format!(
@@ -227,14 +228,14 @@ impl App {
         }
         if exec_available {
             spans.push(Span::styled(
-                format!("[{} detected]", self.game_exec).to_ascii_uppercase(),
+                format!("[{} DETECTED]", exec),
                 Style::default()
                     .fg(COLOR_EXEC_FOUND)
                     .add_modifier(MODIFIER_BOLD),
             ));
         } else {
             spans.push(Span::styled(
-                "[no executable detected]",
+                format!("[{} NOT FOUND]", exec),
                 Style::default()
                     .fg(COLOR_EXEC_MISSING)
                     .add_modifier(MODIFIER_BOLD),
@@ -823,7 +824,7 @@ impl App {
         if self.launch_options.is_none() {
             return;
         }
-        let popup_rect = Self::centered_rect(f.area(), 90, 21);
+        let popup_rect = Self::centered_rect(f.area(), 90, 24);
         f.render_widget(ClearRect::new(popup_rect), popup_rect);
         let title = Self::styled_title(" Launch Options - [Tab]Next [←→]Change [Enter]Save [Esc]Cancel ");
         self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
@@ -838,18 +839,45 @@ impl App {
             Constraint::Length(3),
             Constraint::Length(3),
             Constraint::Length(3),
+            Constraint::Length(3),
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Min(0),
         ])
         .split(inner);
-        for field in L::IWAD..=L::POST {
+        for field in L::EXEC..=L::POST {
             self.add_click(rows[field], ClickTarget::LaunchField(field));
         }
         let Some(edit) = self.launch_options.as_ref() else {
             return;
         };
         let settings = &self.config.settings;
+
+        let found = |path: &Option<PathBuf>| match path {
+            Some(path) => display_path(&path.to_string_lossy()),
+            None => "not found".to_string(),
+        };
+        let configured = settings.executable.trim();
+        let exec_value = if configured.is_empty() {
+            let path = crate::utils::find_in_path(&edit.auto_exec);
+            format!("Auto (first installed of uzdoom, gzdoom…): {} - {}", edit.auto_exec, found(&path))
+        } else {
+            let path = edit
+                .executables
+                .iter()
+                .find(|(e, _)| e == configured)
+                .and_then(|(_, p)| p.clone())
+                .or_else(|| crate::utils::find_in_path(configured));
+            format!("{} - {}", configured, found(&path))
+        };
+        let exec_title = match &self.exec_override {
+            Some(exec) => format!(" Executable (this run uses --exec {}) ", exec),
+            None => format!(
+                " Executable ({} installed) ",
+                edit.executables.iter().filter(|(_, p)| p.is_some()).count()
+            ),
+        };
+        Self::render_selector(f, rows[L::EXEC], &exec_title, &exec_value.clone(), edit.focus == L::EXEC);
 
         let iwad_value = if settings.iwad.trim().is_empty() {
             "(engine default: picks the first IWAD it finds)".to_string()
@@ -859,7 +887,7 @@ impl App {
         };
         Self::render_selector(
             f,
-            rows[0],
+            rows[L::IWAD],
             &format!(" IWAD ({} found) ", edit.iwads.len()),
             &iwad_value.clone(),
             edit.focus == L::IWAD,
@@ -869,11 +897,11 @@ impl App {
             Some(n) => format!("{} - {}", n, SKILL_NAMES.get(n as usize - 1).unwrap_or(&"")),
             None => "(engine default)".to_string(),
         };
-        Self::render_selector(f, rows[1], " Skill ", &skill_value.clone(), edit.focus == L::SKILL);
+        Self::render_selector(f, rows[L::SKILL], " Skill ", &skill_value.clone(), edit.focus == L::SKILL);
 
         Self::render_text_field(
             f,
-            rows[2],
+            rows[L::WARP],
             " Warp (-warp: episode map, e.g. \"1 3\", or map number \"7\") ",
             &settings.warp,
             edit.warp_cursor,
@@ -881,7 +909,7 @@ impl App {
         );
         Self::render_text_field(
             f,
-            rows[3],
+            rows[L::PRE],
             " Pre args (env vars / wrapper before the game, e.g. prime-run) ",
             &settings.pre_args,
             edit.pre_cursor,
@@ -889,7 +917,7 @@ impl App {
         );
         Self::render_text_field(
             f,
-            rows[4],
+            rows[L::POST],
             " Post args (after addons) ",
             &settings.post_args,
             edit.post_cursor,
@@ -899,10 +927,11 @@ impl App {
         let buttons_focused = edit.focus == L::BUTTONS;
         let mut spans = Vec::new();
         let mut buttons = Vec::new();
-        let mut x = rows[6].x;
+        let button_row = rows[7]; // six fields, a blank row, then the buttons
+        let mut x = button_row.x;
         for (i, label) in ["  [OK] Save ", "  [Cancel] "].iter().enumerate() {
             let width = label.chars().count() as u16;
-            buttons.push((Rect { x, y: rows[6].y, width, height: 1 }.intersection(rows[6]), i));
+            buttons.push((Rect { x, y: button_row.y, width, height: 1 }.intersection(button_row), i));
             x = x.saturating_add(width + 5);
             if buttons_focused && i == edit.button {
                 spans.push(Span::styled(*label, Style::reset().add_modifier(MODIFIER_REVERSED)));
@@ -911,10 +940,10 @@ impl App {
             }
             spans.push(Span::raw("     "));
         }
-        f.render_widget(Paragraph::new(Line::from(spans)), rows[6]);
+        f.render_widget(Paragraph::new(Line::from(spans)), button_row);
 
         // ◀ and ▶ of the focused selector (drawn as "◀ value ▶" inside the field's borders).
-        let selector_values = [(L::IWAD, iwad_value), (L::SKILL, skill_value)];
+        let selector_values = [(L::EXEC, exec_value), (L::IWAD, iwad_value), (L::SKILL, skill_value)];
         let focus = edit.focus;
         for (field, value) in selector_values {
             if focus == field {
