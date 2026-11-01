@@ -1,4 +1,4 @@
-//! Single-line text editing shared by the path inputs and the Edit Args fields.
+//! Single-line text editing shared by the path inputs and the Launch Options fields.
 //!
 //! `cursor` is a char index (0..=char count), never a byte offset.
 

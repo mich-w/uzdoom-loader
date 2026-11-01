@@ -34,8 +34,8 @@ Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-too
 | `--profile <NAME>`       | Apply a saved profile at startup                                        |
 | `--debug`                | Debug-level logging (e.g. every key event)                              |
 
-If stdout is not a TTY, the app prints the selected/deselected addons to stderr and exits instead of
-starting the TUI.
+If stdout is not a TTY, the app prints the load order (`[x]`/`[ ]` + path) to stdout and exits instead
+of starting the TUI.
 
 ## Layout
 
@@ -96,7 +96,18 @@ missing_scan_paths: Vec<String>                   // recomputed on load by check
   "folders": { "/abs/path": { "expanded": true, "selected": false } },
   "tree_expanded": { "/abs/path/sub": false },
   "excluded_paths": ["/abs/path/unwanted.wad"],
-  "settings": { "show_suggestions": true, "pre_args": "prime-run", "post_args": "-skill 4" },
+  "settings": {
+    "show_suggestions": true, "pre_args": "prime-run", "post_args": "+sv_cheats 1",
+    "iwad": "/usr/share/games/doom/doom2.wad", "skill": 4, "warp": "1"
+  },
+  "profiles": {
+    "coop": {
+      "addon_order": ["/abs/path/myaddon.pk3"],
+      "enabled": ["/abs/path/myaddon.pk3"],
+      "settings": { "show_suggestions": true, "pre_args": "", "post_args": "", "iwad": "", "skill": null, "warp": "" }
+    }
+  },
+  "active_profile": "coop",
   "missing_addons": [],
   "missing_scan_paths": []
 }
