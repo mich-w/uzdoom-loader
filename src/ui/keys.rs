@@ -188,19 +188,14 @@ impl App {
                 self.launch_error_mode = false;
                 self.launch_error_output.clear();
             }
-            KeyCode::Up | KeyCode::Char('k') => self.scroll_launch_error(-1),
-            KeyCode::Down | KeyCode::Char('j') => self.scroll_launch_error(1),
-            KeyCode::PageUp => self.scroll_launch_error(-page),
-            KeyCode::PageDown => self.scroll_launch_error(page),
-            KeyCode::Home | KeyCode::Char('g') => self.launch_error_scroll = 0,
-            KeyCode::End | KeyCode::Char('G') => self.launch_error_scroll = usize::MAX,
+            KeyCode::Up | KeyCode::Char('k') => self.launch_error_view.scroll_by(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.launch_error_view.scroll_by(1),
+            KeyCode::PageUp => self.launch_error_view.scroll_by(-page),
+            KeyCode::PageDown => self.launch_error_view.scroll_by(page),
+            KeyCode::Home | KeyCode::Char('g') => self.launch_error_view.top(),
+            KeyCode::End | KeyCode::Char('G') => self.launch_error_view.follow = true,
             _ => {}
         }
-    }
-
-    fn scroll_launch_error(&mut self, delta: isize) {
-        let current = self.launch_error_scroll.min(self.launch_error_rows) as isize;
-        self.launch_error_scroll = (current + delta).max(0) as usize;
     }
 
     pub(super) fn handle_launch_config_key(&mut self, key: KeyEvent) {
@@ -318,12 +313,8 @@ impl App {
                 1 => self.clear_missing_in_report(),
                 _ => self.missing_report_mode = false,
             },
-            KeyCode::Up | KeyCode::Char('k') => {
-                self.missing_report_scroll_offset = self.missing_report_scroll_offset.saturating_sub(1);
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                self.scroll_report_down();
-            }
+            KeyCode::Up | KeyCode::Char('k') => self.report_view.scroll_by(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.report_view.scroll_by(1),
             _ => {}
         }
     }
@@ -357,18 +348,15 @@ impl App {
     }
 
     pub(super) fn handle_console_key(&mut self, key: KeyCode) {
-        let page = self.console_page() as isize;
+        let page = self.console_view.page() as isize;
         match key {
-            KeyCode::Up | KeyCode::Char('k') => self.console_scroll(-1),
-            KeyCode::Down | KeyCode::Char('j') => self.console_scroll(1),
-            KeyCode::PageUp => self.console_scroll(-page),
-            KeyCode::PageDown => self.console_scroll(page),
-            KeyCode::Home | KeyCode::Char('g') => {
-                self.console_autoscroll = false;
-                self.console_scroll_offset = 0;
-            }
-            KeyCode::End | KeyCode::Char('G') => self.console_autoscroll = true,
-            KeyCode::Char('a') => self.console_autoscroll = !self.console_autoscroll,
+            KeyCode::Up | KeyCode::Char('k') => self.console_view.scroll_by(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.console_view.scroll_by(1),
+            KeyCode::PageUp => self.console_view.scroll_by(-page),
+            KeyCode::PageDown => self.console_view.scroll_by(page),
+            KeyCode::Home | KeyCode::Char('g') => self.console_view.top(),
+            KeyCode::End | KeyCode::Char('G') => self.console_view.follow = true,
+            KeyCode::Char('a') => self.console_view.follow = !self.console_view.follow,
             _ => self.handle_common_keys(key),
         }
     }
@@ -591,8 +579,8 @@ impl App {
         }
         if self.launch_error_mode {
             match mouse.kind {
-                MouseEventKind::ScrollDown => self.scroll_launch_error(MOUSE_SCROLL_LINES as isize),
-                MouseEventKind::ScrollUp => self.scroll_launch_error(-(MOUSE_SCROLL_LINES as isize)),
+                MouseEventKind::ScrollDown => self.launch_error_view.scroll_by(MOUSE_SCROLL_LINES as isize),
+                MouseEventKind::ScrollUp => self.launch_error_view.scroll_by(-(MOUSE_SCROLL_LINES as isize)),
                 _ => {}
             }
             return;
@@ -619,7 +607,7 @@ impl App {
             let count = Self::get_help_items().len();
             Self::scroll_list_state(&mut self.help_list_state, count, down);
         } else if self.missing_report_mode {
-            self.handle_report_mouse_scroll(down);
+            self.report_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize);
         } else if self.menu_mode {
             let count = self.get_menu_commands().len();
             Self::scroll_list_state(&mut self.menu_list_state, count, down);
@@ -628,7 +616,7 @@ impl App {
             Self::scroll_list_state(&mut self.folder_menu_list_state, count, down);
         } else {
             match self.current_tab {
-                Tab::Console => self.console_scroll(direction * MOUSE_SCROLL_LINES as isize),
+                Tab::Console => self.console_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
                 Tab::ScanPaths => {
                     let last = self.config.folders.len().saturating_sub(1);
                     self.scan_selected = (self.scan_selected as isize + direction).clamp(0, last as isize) as usize;
@@ -775,7 +763,7 @@ impl App {
                 let last = self.config.folders.len().saturating_sub(1);
                 self.scan_selected = (self.scan_selected as isize + delta).clamp(0, last as isize) as usize;
             }
-            ScrollTarget::Console => self.console_scroll(delta),
+            ScrollTarget::Console => self.console_view.scroll_by(delta),
             ScrollTarget::Menu => {
                 let count = self.get_menu_commands().len();
                 Self::scroll_list_state(&mut self.menu_list_state, count, down);
@@ -788,14 +776,8 @@ impl App {
                 let count = Self::get_help_items().len();
                 Self::scroll_list_state(&mut self.help_list_state, count, down);
             }
-            ScrollTarget::Report => {
-                if down {
-                    self.scroll_report_down();
-                } else {
-                    self.scroll_report_up();
-                }
-            }
-            ScrollTarget::LaunchError => self.scroll_launch_error(delta),
+            ScrollTarget::Report => self.report_view.scroll_by(delta),
+            ScrollTarget::LaunchError => self.launch_error_view.scroll_by(delta),
         }
     }
 
@@ -808,11 +790,7 @@ impl App {
                 self.select_item(at(last));
             }
             ScrollTarget::ScanPaths => self.scan_selected = at(self.config.folders.len().saturating_sub(1)),
-            ScrollTarget::Console => {
-                let max = self.console_total_rows.saturating_sub(self.console_page());
-                self.console_scroll_offset = at(max);
-                self.console_autoscroll = self.console_scroll_offset >= max;
-            }
+            ScrollTarget::Console => self.console_view.scroll_to(fraction),
             ScrollTarget::Menu => {
                 let last = self.get_menu_commands().len().saturating_sub(1);
                 self.menu_list_state.select(Some(at(last)));
@@ -825,11 +803,8 @@ impl App {
                 let last = Self::get_help_items().len().saturating_sub(1);
                 self.help_list_state.select(Some(at(last)));
             }
-            ScrollTarget::Report => {
-                let max = self.missing_report_text.lines().count().saturating_sub(REPORT_VISIBLE_ITEMS);
-                self.missing_report_scroll_offset = at(max);
-            }
-            ScrollTarget::LaunchError => self.launch_error_scroll = at(self.launch_error_rows),
+            ScrollTarget::Report => self.report_view.scroll_to(fraction),
+            ScrollTarget::LaunchError => self.launch_error_view.scroll_to(fraction),
         }
     }
 

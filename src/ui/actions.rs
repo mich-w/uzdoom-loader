@@ -76,7 +76,7 @@ impl App {
             MenuAction::StopGame => self.action_stop_game(),
             MenuAction::Profiles => self.action_profiles(),
             MenuAction::ClearConfig => self.clear_confirm = Some(CLEAR_CANCEL),
-            MenuAction::ToggleConsoleAutoscroll => self.console_autoscroll = !self.console_autoscroll,
+            MenuAction::ToggleConsoleAutoscroll => self.console_view.follow = !self.console_view.follow,
             MenuAction::Quit => self.action_quit(),
         }
     }

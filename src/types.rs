@@ -72,9 +72,6 @@ pub const MODIFIER_REVERSED: Modifier = Modifier::REVERSED;
 /// Bold modifier for headers, titles, and folder names
 pub const MODIFIER_BOLD: Modifier = Modifier::BOLD;
 
-/// Number of visible items in the missing report window
-pub const REPORT_VISIBLE_ITEMS: usize = 15;
-
 /// Report window dimensions (as percentages of terminal size)
 pub const REPORT_WIDTH_PERCENT: f64 = 0.8;
 pub const REPORT_HEIGHT_PERCENT: f64 = 0.5;
@@ -138,9 +135,6 @@ pub const WIDGET_PADDING: u16 = 2;
 pub const TITLE_PADDING: &str = "   ";
 
 // ── Scrolling & Navigation Constants ───────────────────────────────────────
-
-/// Number of lines to scroll when using report scroll buttons
-pub const REPORT_SCROLL_INCREMENT: usize = 2;
 
 /// Number of items to jump when using PageUp/PageDown in addons list
 pub const PAGE_JUMP_ITEMS: usize = 10;

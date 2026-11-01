@@ -62,6 +62,7 @@ src/
     actions.rs action_* commands shared by keys and menus, menu/help definitions
     keys.rs    keyboard + mouse dispatch per tab and popup
     render.rs  all drawing
+    scroll_text.rs ScrollText: wrapped, row-scrolled text box (Console, launch error, missing report)
   types.rs   colors, modifiers, layout sizes, timings, footer strings, ADDON_EXTENSIONS
   utils.rs   is_command_available(), list_files() (path suggestions), resolve_game_exec()
   log.rs     log file path + opening
@@ -222,8 +223,10 @@ The Addons tab welcome screen is derived from `config.addons.is_empty()` (`is_we
 stored. Each tab has its own cursor: `selected_item` (Addons tree index, kept in sync with
 `list_state`) and `scan_selected` (Scan Paths). The list widgets own their scroll offset; mouse
 hit-testing uses `ListState::offset()`. Tree operations use `current_item()` / `reselect()`, which put
-the cursor back on the same addon or folder after the tree changes. The Console wraps lines by hand in
-`render_console_tab`, so `console_scroll_offset` / `console_total_rows` count display rows.
+the cursor back on the same addon or folder after the tree changes. The Console, the launch error
+popup and the missing report each scroll through a `ScrollText` (`ui/scroll_text.rs`: `console_view`,
+`launch_error_view`, `report_view`). It wraps the text to the box width when drawn (`wrap_rows`), scrolls
+in display rows, and with `follow` set stays at the bottom (scrolling to the bottom turns it back on).
 `get_menu_commands()` depends on the tab, and the Console gets a short menu.
 
 The tree filter (`App::filter`, edited while `filter_cursor` is `Some`) is applied in
@@ -242,8 +245,7 @@ and `check_scan_complete()` shows that in the report every frame, then applies t
 `Config::apply_missing_search()`. `Esc` cancels it through `scan_cancel`.
 
 A failed game exit opens the Launch Error popup: the last `LAUNCH_ERROR_TAIL_LINES` console lines,
-wrapped with `render::wrap_rows` (shared with the Console) and scrollable. It opens at the bottom
-(`launch_error_scroll = usize::MAX`, clamped when drawing).
+scrollable, opened at the bottom (`ScrollText::following()`).
 
 **Mouse.** Render code records clickable areas in `App::click_regions` (cleared at the start of every
 `draw()`) with `add_click(rect, ClickTarget)`. `add_hint_clicks(line, x, y, max_x)` makes every

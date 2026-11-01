@@ -38,7 +38,7 @@ use crate::types::{
     CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, MAX_PATH_SUGGESTIONS, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
     FOLDER_MENU_HEIGHT_PERCENT, MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS, POPUP_HEIGHT_PERCENT,
-    AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_SCROLL_INCREMENT, REPORT_VISIBLE_ITEMS, REPORT_WIDTH_PERCENT,
+    AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, WIDGET_PADDING, LAUNCH_ERROR_TAIL_LINES,
 };
 
@@ -51,7 +51,10 @@ use crate::run;
 mod actions;
 mod keys;
 mod render;
+mod scroll_text;
 mod state;
+
+use scroll_text::ScrollText;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TreeItem {
@@ -73,11 +76,7 @@ pub struct App {
     add_mode: Option<AddMode>,
     config_file: PathBuf,
     config: Config,
-    console_autoscroll: bool,
     console_output: Vec<String>,
-    console_rect: Option<ratatui::layout::Rect>,
-    console_scroll_offset: usize,
-    console_total_rows: usize,
     current_tab: Tab,
     /// Executable used when neither `--exec` nor Launch Options choose one (auto-detected).
     default_exec: String,
@@ -100,6 +99,9 @@ pub struct App {
     profiles_popup: Option<ProfilesPopup>,
     /// Clear-config confirmation: selected option (see `CLEAR_OPTIONS`) while it is open.
     clear_confirm: Option<usize>,
+    console_view: ScrollText,
+    launch_error_view: ScrollText,
+    report_view: ScrollText,
     /// Clickable areas recorded while drawing the last frame; the last one under the pointer wins.
     click_regions: Vec<(Rect, ClickTarget)>,
     /// Scrollbar being dragged (and its area) between mouse down and up.
@@ -113,9 +115,6 @@ pub struct App {
     launch_error_output: String,
     /// Exit message, shown in the popup title.
     launch_error_title: String,
-    /// Scroll offset in display rows; clamped (and initially at the bottom) when drawing.
-    launch_error_scroll: usize,
-    launch_error_rows: usize,
     scan_progress: Arc<std::sync::Mutex<crate::config::SearchProgress>>,
     scan_total: usize,
     list_rect: Option<ratatui::layout::Rect>,
@@ -126,7 +125,6 @@ pub struct App {
     /// Selected button of the missing report: 0 Rescan, 1 Clear, 2 Ignore (default).
     missing_report_option: usize,
     missing_report_mode: bool,
-    missing_report_scroll_offset: usize,
     missing_report_text: String,
     running: bool,
     scan_cancel: Arc<AtomicBool>,

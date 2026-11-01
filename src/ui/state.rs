@@ -42,7 +42,6 @@ impl App {
             help_list_state: ListState::default(),
             missing_report_mode: false,
             missing_report_option: 2,
-            missing_report_scroll_offset: 0,
             missing_report_text: String::new(),
             launch_options: None,
             profiles_popup: None,
@@ -54,18 +53,15 @@ impl App {
             launch_error_output: String::new(),
             launch_error_mode: false,
             launch_error_title: String::new(),
-            launch_error_scroll: 0,
-            launch_error_rows: 0,
             scan_progress: Arc::default(),
             scan_total: 0,
             scan_cancel: Arc::new(AtomicBool::new(false)),
             scan_handle: None,
             scan_interrupted: false,
             console_output: Vec::new(),
-            console_scroll_offset: 0,
-            console_total_rows: 0,
-            console_rect: None,
-            console_autoscroll: true,
+            console_view: ScrollText::following(),
+            launch_error_view: ScrollText::following(),
+            report_view: ScrollText::default(),
         }
     }
 
@@ -142,9 +138,7 @@ impl App {
         }
         if self.console_output.len() > CONSOLE_OUTPUT_MAX_LINES {
             self.console_output.drain(..CONSOLE_OUTPUT_DRAIN_AMOUNT);
-            self.console_scroll_offset = self
-                .console_scroll_offset
-                .saturating_sub(CONSOLE_OUTPUT_DRAIN_AMOUNT);
+            self.console_view.offset = self.console_view.offset.saturating_sub(CONSOLE_OUTPUT_DRAIN_AMOUNT);
         }
         if let Some((message, failed)) = exit {
             info!("{}", message);
@@ -154,20 +148,16 @@ impl App {
                 let tail_start = self.console_output.len().saturating_sub(LAUNCH_ERROR_TAIL_LINES);
                 self.launch_error_title = message;
                 self.launch_error_output = self.console_output[tail_start..].join("\n");
-                self.launch_error_scroll = usize::MAX;
+                self.launch_error_view = ScrollText::following();
                 self.launch_error_mode = true;
             }
         }
     }
 
-    pub(super) fn set_report_text(&mut self, text: String, autoscroll: bool) {
+    /// Show `text` in the missing report, from the top or (`at_end`) scrolled to the bottom.
+    pub(super) fn set_report_text(&mut self, text: String, at_end: bool) {
         self.missing_report_text = text;
-        if autoscroll {
-            let total_lines = self.missing_report_text.lines().count();
-            self.missing_report_scroll_offset = total_lines.saturating_sub(REPORT_VISIBLE_ITEMS);
-        } else {
-            self.missing_report_scroll_offset = 0;
-        }
+        self.report_view = if at_end { ScrollText::following() } else { ScrollText::default() };
     }
 
     pub(super) fn rescan_missing_in_report(&mut self) {
@@ -205,7 +195,7 @@ impl App {
                 self.scan_total,
                 display_path(&progress.current_dir)
             );
-            self.missing_report_scroll_offset = 0;
+            self.report_view.top();
             return;
         }
         if let Some(Ok(result)) = self.scan_handle.take().map(|h| h.join()) {
@@ -230,29 +220,6 @@ impl App {
             addon_count, scan_path_count
         );
         self.missing_report_mode = false;
-    }
-
-    pub(super) fn scroll_report_down(&mut self) {
-        let max_offset = self
-            .missing_report_text
-            .lines()
-            .count()
-            .saturating_sub(REPORT_VISIBLE_ITEMS);
-        self.missing_report_scroll_offset =
-            (self.missing_report_scroll_offset + REPORT_SCROLL_INCREMENT).min(max_offset);
-    }
-
-    pub(super) fn scroll_report_up(&mut self) {
-        self.missing_report_scroll_offset =
-            self.missing_report_scroll_offset.saturating_sub(REPORT_SCROLL_INCREMENT);
-    }
-
-    pub(super) fn handle_report_mouse_scroll(&mut self, scroll_down: bool) {
-        if scroll_down {
-            self.scroll_report_down();
-        } else {
-            self.scroll_report_up();
-        }
     }
 
     pub(super) fn scroll_list_state(list: &mut ListState, count: usize, scroll_down: bool) {
@@ -511,23 +478,6 @@ impl App {
         );
     }
 
-    pub(super) fn console_page(&self) -> usize {
-        self.console_rect.map(|r| r.height as usize).unwrap_or(1).max(1)
-    }
-
-    /// Scroll the console by display rows; reaching the bottom turns autoscroll back on.
-    pub(super) fn console_scroll(&mut self, delta: isize) {
-        let max = self.console_total_rows.saturating_sub(self.console_page());
-        let current = if self.console_autoscroll {
-            max
-        } else {
-            self.console_scroll_offset.min(max)
-        };
-        let new = (current as isize + delta).clamp(0, max as isize) as usize;
-        self.console_scroll_offset = new;
-        self.console_autoscroll = new >= max;
-    }
-
     pub fn run_uzdoom(&mut self) {
         if self.game.is_some() {
             self.message = "The game is already running. Stop it first (T or menu: Stop Game).".to_string();
@@ -552,8 +502,7 @@ impl App {
         };
 
         self.console_output.clear();
-        self.console_scroll_offset = 0;
-        self.console_autoscroll = true;
+        self.console_view = ScrollText::following();
         self.console_output.push(format!("$ {}", game.launch_command));
         self.message = format!(
             "{}{} launched with {} addons",

@@ -636,14 +636,6 @@ impl App {
             height: text_area.height,
         };
 
-        let total_lines = self.missing_report_text.lines().count();
-        let mut scrollbar_state =
-            ScrollbarState::new(total_lines).position(self.missing_report_scroll_offset);
-
-        let paragraph = Paragraph::new(self.missing_report_text.as_str())
-            .style(Style::reset())
-            .scroll((self.missing_report_scroll_offset as u16, 0))
-            .wrap(ratatui::widgets::Wrap { trim: true });
 
         let options = [
             "[R]escan",
@@ -681,7 +673,9 @@ impl App {
         }
 
         f.render_widget(report_block, report_rect);
-        f.render_widget(paragraph, text_area);
+        let text_only = Rect { width: text_area.width.saturating_sub(1), ..text_area };
+        self.report_view
+            .render(f, self.missing_report_text.lines(), text_only, report_scrollbar_area, Style::reset());
         f.render_widget(
             Paragraph::new(separator_line),
             Rect {
@@ -690,13 +684,6 @@ impl App {
                 width: options_area.width,
                 height: 1,
             },
-        );
-        f.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                .begin_symbol(Some("↑"))
-                .end_symbol(Some("↓")),
-            report_scrollbar_area,
-            &mut scrollbar_state,
         );
         f.render_widget(Paragraph::new(option_line), options_area);
         for (area, target) in clicks {
@@ -724,29 +711,11 @@ impl App {
             width: inner.width.saturating_sub(2),
             ..inner
         };
-        let rows = wrap_rows(self.launch_error_output.lines(), text_area.width as usize);
-        let visible = text_area.height as usize;
-        let max_offset = rows.len().saturating_sub(visible);
-        self.launch_error_rows = max_offset;
-        self.launch_error_scroll = self.launch_error_scroll.min(max_offset);
-        let lines: Vec<Line> = rows
-            .into_iter()
-            .skip(self.launch_error_scroll)
-            .take(visible)
-            .map(Line::raw)
-            .collect();
-        f.render_widget(Paragraph::new(lines).style(Style::reset().fg(COLOR_ERROR_TEXT)), text_area);
-
-        let mut scrollbar_state = ScrollbarState::new(max_offset + 1)
-            .viewport_content_length(visible)
-            .position(self.launch_error_scroll);
         let scrollbar_area = Rect { x: inner.right().saturating_sub(1), width: 1, ..inner };
         self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::LaunchError));
-        f.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalRight).begin_symbol(Some("↑")).end_symbol(Some("↓")),
-            scrollbar_area,
-            &mut scrollbar_state,
-        );
+        let style = Style::reset().fg(COLOR_ERROR_TEXT);
+        self.launch_error_view
+            .render(f, self.launch_error_output.lines(), text_area, scrollbar_area, style);
     }
 
     pub(super) fn render_launch_config_popup(&mut self, f: &mut Frame) {
@@ -1197,7 +1166,7 @@ impl App {
         } else if self.current_tab == Tab::Console {
             Self::styled_title(&crate::types::footer_console(
                 self.game.is_some(),
-                self.console_autoscroll,
+                self.console_view.follow,
             ))
         } else {
             Self::styled_title(&crate::types::footer_addons(
@@ -1214,48 +1183,16 @@ impl App {
     pub(super) fn render_console_tab(&mut self, f: &mut Frame, area: ratatui::layout::Rect) {
         let console_block = Block::default().borders(Borders::ALL).title(" Console ");
         let console_inner = console_block.inner(area);
-        self.console_rect = Some(console_inner);
-
         let scrollbar_area = Rect {
             x: area.right().saturating_sub(1),
             y: area.y.saturating_add(1),
             width: 1,
             height: area.height.saturating_sub(2),
         };
-
-        // Wrap by hand so scrolling works in display rows, not source lines.
-        let rows = wrap_rows(self.console_output.iter().map(String::as_str), console_inner.width as usize);
-        self.console_total_rows = rows.len();
-
-        let visible_rows = console_inner.height as usize;
-        let max_offset = rows.len().saturating_sub(visible_rows);
-        if self.console_autoscroll {
-            self.console_scroll_offset = max_offset;
-        }
-        self.console_scroll_offset = self.console_scroll_offset.min(max_offset);
-        let offset = self.console_scroll_offset;
-
-        let lines: Vec<Line> = rows
-            .into_iter()
-            .skip(offset)
-            .take(visible_rows)
-            .map(Line::raw)
-            .collect();
-
-        let mut scrollbar_state = ScrollbarState::new(max_offset + 1)
-            .viewport_content_length(visible_rows)
-            .position(offset);
-
         self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Console));
         f.render_widget(console_block, area);
-        f.render_widget(Paragraph::new(lines).style(Style::reset()), console_inner);
-        f.render_stateful_widget(
-            Scrollbar::new(ratatui::widgets::ScrollbarOrientation::VerticalRight)
-                .begin_symbol(Some("↑"))
-                .end_symbol(Some("↓")),
-            scrollbar_area,
-            &mut scrollbar_state,
-        );
+        let lines = self.console_output.iter().map(String::as_str);
+        self.console_view.render(f, lines, console_inner, scrollbar_area, Style::reset());
     }
 
     pub(super) fn render_scan_paths_tab(&mut self, f: &mut Frame, area: ratatui::layout::Rect) {
@@ -1352,18 +1289,4 @@ impl App {
             &mut scrollbar_state,
         );
     }
-}
-
-/// Split lines into display rows of at most `width` chars (tabs become 4 spaces; empty lines are kept).
-pub(super) fn wrap_rows<'a>(lines: impl Iterator<Item = &'a str>, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let mut rows = Vec::new();
-    for line in lines {
-        let chars: Vec<char> = line.replace('\t', "    ").chars().collect();
-        if chars.is_empty() {
-            rows.push(String::new());
-        }
-        rows.extend(chars.chunks(width).map(|c| c.iter().collect::<String>()));
-    }
-    rows
 }
