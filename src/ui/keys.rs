@@ -291,7 +291,7 @@ impl App {
     }
 
     pub(super) fn handle_missing_report_key(&mut self, key: KeyCode) {
-        let selected_option = self.missing_report_list_state.selected().unwrap_or(2);
+        const OPTIONS: usize = 3; // [R]escan, [C]lear Missing, [I]gnore & Continue
         match key {
             KeyCode::Esc | KeyCode::Char('i') => {
                 if self.scan_handle.is_some() {
@@ -307,51 +307,19 @@ impl App {
             KeyCode::Char('r') => {
                 self.rescan_missing_in_report();
             }
-            KeyCode::Left | KeyCode::Char('h') => {
-                let current = self.missing_report_list_state.selected().unwrap_or(2);
-                if current > 0 {
-                    self.missing_report_list_state.select(Some(current - 1));
-                } else {
-                    self.missing_report_list_state.select(Some(2));
-                }
+            KeyCode::Left | KeyCode::Char('h') | KeyCode::BackTab => {
+                self.missing_report_option = (self.missing_report_option + OPTIONS - 1) % OPTIONS;
             }
-            KeyCode::Right | KeyCode::Char('l') => {
-                let current = self.missing_report_list_state.selected().unwrap_or(2);
-                if current < 2 {
-                    self.missing_report_list_state.select(Some(current + 1));
-                } else {
-                    self.missing_report_list_state.select(Some(0));
-                }
+            KeyCode::Right | KeyCode::Char('l') | KeyCode::Tab => {
+                self.missing_report_option = (self.missing_report_option + 1) % OPTIONS;
             }
-            KeyCode::Tab => {
-                let current = self.missing_report_list_state.selected().unwrap_or(2);
-                if current < 2 {
-                    self.missing_report_list_state.select(Some(current + 1));
-                } else {
-                    self.missing_report_list_state.select(Some(0));
-                }
-            }
-            KeyCode::BackTab => {
-                let current = self.missing_report_list_state.selected().unwrap_or(2);
-                if current > 0 {
-                    self.missing_report_list_state.select(Some(current - 1));
-                } else {
-                    self.missing_report_list_state.select(Some(2));
-                }
-            }
-            KeyCode::Enter => {
-                if selected_option == 0 {
-                    self.rescan_missing_in_report();
-                } else if selected_option == 1 {
-                    self.clear_missing_in_report();
-                } else {
-                    self.missing_report_mode = false;
-                }
-            }
+            KeyCode::Enter => match self.missing_report_option {
+                0 => self.rescan_missing_in_report(),
+                1 => self.clear_missing_in_report(),
+                _ => self.missing_report_mode = false,
+            },
             KeyCode::Up | KeyCode::Char('k') => {
-                if self.missing_report_scroll_offset > 0 {
-                    self.missing_report_scroll_offset -= 1;
-                }
+                self.missing_report_scroll_offset = self.missing_report_scroll_offset.saturating_sub(1);
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 self.scroll_report_down();

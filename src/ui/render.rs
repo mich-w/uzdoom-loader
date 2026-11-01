@@ -372,7 +372,7 @@ impl App {
             height: list_area.height.saturating_sub(2),
         };
 
-        self.list_scrollbar_state = ScrollbarState::new(items.len()).position(self.selected_item);
+        let mut scrollbar_state = ScrollbarState::new(items.len()).position(self.selected_item);
         self.add_click(list_scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Tree));
 
         let list = List::new(list_items).style(Style::reset());
@@ -384,7 +384,7 @@ impl App {
                 .end_symbol(Some("↓"))
                 .style(Style::reset()),
             list_scrollbar_area,
-            &mut self.list_scrollbar_state,
+            &mut scrollbar_state,
         );
     }
 
@@ -533,7 +533,7 @@ impl App {
                 .min(commands.len().saturating_sub(1)),
         ));
 
-        self.menu_scrollbar_state = ScrollbarState::new(commands.len())
+        let mut scrollbar_state = ScrollbarState::new(commands.len())
             .position(self.menu_list_state.selected().unwrap_or(0));
 
         let visible_items = menu_inner.height as usize;
@@ -567,7 +567,7 @@ impl App {
                 .begin_symbol(Some("↑"))
                 .end_symbol(Some("↓")),
             scrollbar_area,
-            &mut self.menu_scrollbar_state,
+            &mut scrollbar_state,
         );
     }
 
@@ -611,7 +611,7 @@ impl App {
                 .min(help_items.len().saturating_sub(1)),
         ));
 
-        self.help_scrollbar_state = ScrollbarState::new(help_items.len())
+        let mut scrollbar_state = ScrollbarState::new(help_items.len())
             .position(self.help_list_state.selected().unwrap_or(0));
 
         let visible_items = help_inner.height as usize;
@@ -645,7 +645,7 @@ impl App {
                 .begin_symbol(Some("↑"))
                 .end_symbol(Some("↓")),
             help_scrollbar_area,
-            &mut self.help_scrollbar_state,
+            &mut scrollbar_state,
         );
     }
 
@@ -707,7 +707,7 @@ impl App {
         };
 
         let total_lines = self.missing_report_text.lines().count();
-        self.missing_report_scrollbar_state =
+        let mut scrollbar_state =
             ScrollbarState::new(total_lines).position(self.missing_report_scroll_offset);
 
         let paragraph = Paragraph::new(self.missing_report_text.as_str())
@@ -722,7 +722,7 @@ impl App {
             "        ",
             "[I]gnore & Continue",
         ];
-        let selected_option = self.missing_report_list_state.selected().unwrap_or(2);
+        let selected_option = self.missing_report_option;
         let option_spans: Vec<Span> = options
             .iter()
             .enumerate()
@@ -766,7 +766,7 @@ impl App {
                 .begin_symbol(Some("↑"))
                 .end_symbol(Some("↓")),
             report_scrollbar_area,
-            &mut self.missing_report_scrollbar_state,
+            &mut scrollbar_state,
         );
         f.render_widget(Paragraph::new(option_line), options_area);
         for (area, target) in clicks {
@@ -1266,7 +1266,7 @@ impl App {
             ))
         } else if self.current_tab == Tab::Console {
             Self::styled_title(&crate::types::footer_console(
-                self.game_process_running,
+                self.game.is_some(),
                 self.console_autoscroll,
             ))
         } else {
@@ -1312,7 +1312,7 @@ impl App {
             .map(Line::raw)
             .collect();
 
-        self.console_scrollbar_state = ScrollbarState::new(max_offset + 1)
+        let mut scrollbar_state = ScrollbarState::new(max_offset + 1)
             .viewport_content_length(visible_rows)
             .position(offset);
 
@@ -1324,7 +1324,7 @@ impl App {
                 .begin_symbol(Some("↑"))
                 .end_symbol(Some("↓")),
             scrollbar_area,
-            &mut self.console_scrollbar_state,
+            &mut scrollbar_state,
         );
     }
 
@@ -1403,7 +1403,7 @@ impl App {
                 .collect()
         };
 
-        self.list_scrollbar_state =
+        let mut scrollbar_state =
             ScrollbarState::new(folder_keys.len().max(1)).position(self.scan_selected);
         self.add_click(folder_inner, ClickTarget::ScanList);
         self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::ScanPaths));
@@ -1419,7 +1419,7 @@ impl App {
                 .begin_symbol(Some("↑"))
                 .end_symbol(Some("↓")),
             scrollbar_area,
-            &mut self.list_scrollbar_state,
+            &mut scrollbar_state,
         );
 
         if self.folder_menu_mode {
@@ -1462,7 +1462,7 @@ impl App {
                     .min(commands.len().saturating_sub(1)),
             ));
 
-            self.folder_menu_scrollbar_state = ScrollbarState::new(commands.len())
+            let mut scrollbar_state = ScrollbarState::new(commands.len())
                 .position(self.folder_menu_list_state.selected().unwrap_or(0));
 
             let visible_items = menu_inner.height as usize;
@@ -1496,7 +1496,7 @@ impl App {
                     .begin_symbol(Some("↑"))
                     .end_symbol(Some("↓")),
                 scrollbar_area,
-                &mut self.folder_menu_scrollbar_state,
+                &mut scrollbar_state,
             );
         }
     }

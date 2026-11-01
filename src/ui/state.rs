@@ -37,16 +37,12 @@ impl App {
             folder_add_mode: None,
             folder_menu_mode: false,
             folder_menu_list_state: ListState::default(),
-            folder_menu_scrollbar_state: ScrollbarState::default(),
             menu_mode: false,
             menu_list_state: ListState::default(),
-            menu_scrollbar_state: ScrollbarState::default(),
             help_mode: false,
             help_list_state: ListState::default(),
-            help_scrollbar_state: ScrollbarState::default(),
             missing_report_mode: false,
-            missing_report_list_state: ListState::default(),
-            missing_report_scrollbar_state: ScrollbarState::default(),
+            missing_report_option: 2,
             missing_report_scroll_offset: 0,
             missing_report_text: String::new(),
             launch_options: None,
@@ -63,17 +59,14 @@ impl App {
             launch_error_rows: 0,
             scan_progress: Arc::default(),
             scan_total: 0,
-            list_scrollbar_state: ScrollbarState::default(),
             scan_cancel: Arc::new(AtomicBool::new(false)),
             scan_handle: None,
             scan_interrupted: false,
             console_output: Vec::new(),
             console_scroll_offset: 0,
             console_total_rows: 0,
-            console_scrollbar_state: ScrollbarState::default(),
             console_rect: None,
             console_autoscroll: true,
-            game_process_running: false,
         }
     }
 
@@ -157,7 +150,6 @@ impl App {
         if let Some((message, failed)) = exit {
             info!("{}", message);
             self.game = None;
-            self.game_process_running = false;
             self.message = message.clone();
             if failed {
                 let tail_start = self.console_output.len().saturating_sub(LAUNCH_ERROR_TAIL_LINES);
@@ -575,7 +567,6 @@ impl App {
             self.message.push_str(&format!(" (skipped missing: {})", names.join(", ")));
         }
         self.game = Some(game);
-        self.game_process_running = true;
         self.current_tab = Tab::Console;
     }
 }
