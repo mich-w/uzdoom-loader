@@ -1,7 +1,8 @@
 [package]
 name = "uzdoom-loader"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
+description = "Terminal UI addon manager and launcher for UZDoom / GZDoom"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -13,3 +14,8 @@ walkdir = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 shlex = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

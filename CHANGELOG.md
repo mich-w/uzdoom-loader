@@ -1,0 +1,40 @@
+# Changelog
+
+## 0.2.0 (2026-11-01)
+
+### Added
+- Launch Options (`E`): IWAD picker (IWADs detected by header in the standard locations and scan paths),
+  skill, warp, pre args (env vars / wrappers like `prime-run`) and post args.
+- Profiles (`O`): save, load, update, rename and delete named setups (load order, enabled addons, launch
+  options). `--profile NAME` applies one at startup.
+- `--launch`: start the game without the TUI (with `--fake-launch`: print the command).
+- Filter the Addons tree by file name (`/`).
+- Add folders and addon files from inside the TUI, including from an empty config.
+- Stop the running game (`T`); exit status is reported and failed exits open a scrollable error popup.
+- Console: line wrapping, scrolling (arrows, PgUp/PgDn, `g`/`G`), autoscroll toggle.
+- Live progress while searching for missing addons.
+- Autosave (at most once a second) in addition to saving on exit.
+
+### Changed
+- Config moved to `~/.config/uzdoom-loader/config.json`; an old `./uzdoom-loader.json` is copied once.
+- Game output goes to `~/.local/state/uzdoom-loader/game.log` (followed by the Console), so the game keeps
+  running when the loader quits.
+- New addons are keyed by path: same-named files in different folders can coexist. Old configs load as before.
+- Folder scans no longer import IWADs as addons.
+- Edit Args became Launch Options.
+- When stdout is not a terminal, the load order is printed to stdout.
+
+### Fixed
+- A rescan could replace the config with an empty one; an unparseable config was overwritten.
+- The launch command passed the binary name and every addon twice.
+- The missing-file search never found anything.
+- `q`, `j` and `k` couldn't be typed in text fields; Backspace and the cursor misbehaved.
+- Select All toggled addons instead of selecting them.
+- Expanding a folder turned it into a scan path; deleted addons came back on rescan.
+- Moving a collapsed folder (or past one) did nothing.
+- Mouse clicks hit the wrong row after scrolling; the first Enter after a message was swallowed.
+- The terminal was left broken after a crash; log lines garbled the screen.
+
+## 0.1.0 (2026-08-13)
+
+- First version: tree of addons from scan paths, enable/disable, load order, launch UZDoom/GZDoom.

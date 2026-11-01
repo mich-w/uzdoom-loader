@@ -9,11 +9,15 @@
       landing in `~/.local/state/uzdoom-loader/game.log`)
 - [ ] First run from the project folder copies `./uzdoom-loader.json` to `~/.config/uzdoom-loader/config.json`
 
-### Docs
-- [ ] AGENTS.md: non-TTY mode prints the load order to **stdout** (the doc still says stderr)
-- [ ] AGENTS.md: config JSON example is missing `profiles`, `active_profile`, `settings.iwad/skill/warp`
-- [ ] `src/input.rs` module comment still says "Edit Args" (now Launch Options)
-- [ ] User-facing README (install, first run, keys); AGENTS.md is written for agents
+### Tooling
+- [ ] Enable the pre-commit hook in this clone: `git config core.hooksPath .githooks`
+- [ ] Install `cargo-llvm-cov` + `llvm-tools` if coverage reports are wanted (`./coverage.sh`)
+
+### Code
+- [ ] One `popup: Option<Popup>` enum instead of separate popup booleans/options in `App`
+- [ ] Shared `render_list_popup()` for the command menu, help and folder menu
+- [ ] Split `Config::load` (read) from the folder rescan, to speed up startup and testing
+- [ ] Don't persist `missing_addons` / `missing_scan_paths` (recomputed on every load)
 
 ### Known limitations
 - [ ] Launch Options: an IWAD that isn't detected can't be typed in; only detected ones can be picked
@@ -25,13 +29,26 @@
 - [ ] Long folder paths in the tree are cut off at the right edge (no horizontal scroll)
 - [ ] Console: when the 1000-line buffer is trimmed, the scroll position shifts by source lines, not display rows
 
+### Features
+- [ ] Quick relaunch: remember the last launch; "last played" per profile
+- [ ] Export / import a profile as a standalone JSON file
+
 ### Optional
 - [ ] Remove `uzdoom-loader-bck.json` (personal paths) from older git history (needs a history rewrite + force push)
+- [ ] Delete the `backup/before-coauthor-removal` branch once the rewritten history is confirmed
 
 ## Done
 
 ### Docs and project
 - [x] Rename PROJECT.md to AGENTS.md and update it to match the code
+- [x] README (install, first run, keys, CLI, desktop shortcut, files), CHANGELOG, version 0.2.0, `--version`
+- [x] AGENTS.md: stdout for non-TTY, full config example; Launch Options naming in `input.rs`
+- [x] Release profile: LTO, single codegen unit, stripped (2.4 MB)
+- [x] Merge `origin/master` (its console tweak was already superseded locally)
+- [x] No co-author / AI attribution lines in commit messages (history rewritten, rule in AGENTS.md)
+- [x] Rendering tests with ratatui `TestBackend`, including a no-panic sweep from 1x1 to 200x60
+- [x] `scripts/check.sh` (clippy `-D warnings` + tests) and `.githooks/pre-commit`
+- [x] CLI tests against the real binary (`--launch`, non-TTY output)
 - [x] Stop tracking `uzdoom-loader-bck.json`
 - [x] Split `ui.rs` (~4000 lines) into `src/ui/{mod,state,actions,keys,render}.rs`
 - [x] `main.rs` uses the library crate; `atty` replaced with `std::io::IsTerminal`; clippy warning-free
@@ -50,6 +67,7 @@
 - [x] Launch Options (`E`): IWAD picker, skill, warp, pre/post args; Cancel restores everything
 - [x] IWADs detected by header in standard dirs and scan paths; scans no longer import them as addons
 - [x] Fake game process for testing (`--fake-launch`)
+- [x] `--launch` starts the game without the TUI (for desktop shortcuts); `--fake-launch` prints the command
 
 ### Addons and scan paths
 - [x] Missing-file search walks scan paths and `$HOME` recursively, in one pass, with live progress
@@ -60,6 +78,7 @@
 - [x] Removing a scan path removes the addons in its subfolders too
 - [x] Profiles (`O`, `--profile NAME`): save, load, update, rename and delete named setups
 - [x] Filter the Addons tree by file name (`/`)
+- [x] Moving a folder group works when folders are collapsed (`Config::move_run`)
 - [x] Add folders/addons from inside the TUI, including when the config is empty
 
 ### TUI

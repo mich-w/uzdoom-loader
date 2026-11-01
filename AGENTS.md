@@ -275,5 +275,7 @@ returned an error.
 - `uzdoom-loader.json` is git-ignored user data. Don't commit it or rely on its contents in tests.
 - Dependencies: ratatui 0.29, crossterm 0.28, clap 4 (derive), serde/serde_json, walkdir, shlex,
   tracing/tracing-subscriber. Prefer std over new crates (e.g. `std::io::IsTerminal`).
+- User-visible changes get a line in `CHANGELOG.md` (under an "Unreleased" heading until a version bump);
+  keep `README.md` in sync when keys, flags or file locations change.
 - Commit messages: no `Co-Authored-By:` trailers or other AI/tool attribution lines (e.g.
   "Generated with ..."), in commits or PR descriptions.

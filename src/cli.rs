@@ -2,7 +2,7 @@ use clap::Parser;
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "uzdoom-loader", about = "UZdoom/GZDoom addon manager")]
+#[command(name = "uzdoom-loader", version, about = "UZDoom/GZDoom addon manager and launcher")]
 pub struct AppArgs {
     /// Folders to scan for WAD/PK3 files and add to config
     #[arg(long)]
@@ -24,7 +24,7 @@ pub struct AppArgs {
     #[arg(long)]
     pub exec: Option<String>,
 
-    /// Launch a fake game process that simulates pedioric output to console instead of the real game
+    /// Launch a fake game process that prints simulated output to the Console instead of the real game
     #[arg(long)]
     pub fake_launch: bool,
 

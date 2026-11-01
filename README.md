@@ -1,0 +1,89 @@
+# uzdoom-loader
+
+A terminal UI for managing Doom addons (WAD/PK3) and launching **UZDoom** or **GZDoom** with them.
+
+- Keep your mod folders as **scan paths**; every WAD/PK3 inside them shows up in a tree, grouped by folder.
+- Tick the addons you want, set their **load order**, pick an **IWAD**, skill and starting map.
+- Save setups as **profiles** and launch them from the TUI or straight from a desktop shortcut.
+- The game's output is shown in a **Console** tab; errors open a scrollable popup.
+
+Linux only. Needs `uzdoom` or `gzdoom` in `PATH`.
+
+## Install
+
+```bash
+cargo install --path .          # installs ~/.cargo/bin/uzdoom-loader
+# or
+cargo build --release           # binary in target/release/uzdoom-loader
+```
+
+## First run
+
+```bash
+uzdoom-loader --folder ~/games/doom/mods    # register a mod folder (scanned recursively) and open the TUI
+uzdoom-loader                               # later: just open the TUI
+```
+
+You can also add folders or single files from inside the TUI with `P`.
+
+1. Tick addons with `Space`, reorder with `W` / `S` (on a folder header this moves the whole group).
+2. Press `E` for **Launch Options**: pick the IWAD and skill with `←` / `→`, set a warp, add wrapper
+   commands such as `prime-run` or `gamemoderun` in *Pre args*.
+3. Press `R` to launch. Output appears in the Console tab; `T` stops the game.
+4. Press `O` for **Profiles**, then `N` to save this setup under a name.
+
+## Keys
+
+| Where           | Keys                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| Everywhere      | `Tab` switch tab · `R` launch · `T` stop · `E` launch options · `O` profiles · `M` menu · `H` help · `Q` quit |
+| Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove · `P` add path |
+| Scan Paths      | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current             |
+| Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |
+
+`H` shows the full list.
+
+## Command line
+
+```bash
+uzdoom-loader [FILES...] [--folder DIR]...   # import files / folders, then open the TUI
+uzdoom-loader --profile coop                 # open the TUI with a profile applied
+uzdoom-loader --profile coop --launch        # start the game directly, no TUI
+uzdoom-loader --profile coop --launch --fake-launch   # just print the command it would run
+uzdoom-loader --exec gzdoom                  # use gzdoom even if uzdoom is installed
+uzdoom-loader -c other.json                  # use another config file
+uzdoom-loader | cat                          # not a terminal: print the load order and exit
+```
+
+### Desktop shortcut for a profile
+
+`~/.local/share/applications/doom-coop.desktop`:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Doom (coop mods)
+Exec=uzdoom-loader --profile coop --launch
+Icon=applications-games
+Categories=Game;
+```
+
+## Files
+
+| What                 | Where                                                     |
+| -------------------- | --------------------------------------------------------- |
+| Config               | `~/.config/uzdoom-loader/config.json` (`$XDG_CONFIG_HOME`) |
+| Last game's output   | `~/.local/state/uzdoom-loader/game.log` (`$XDG_STATE_HOME`) |
+| Debug log            | `uzdoom-loader.log` next to the binary, with `--logging`  |
+
+An older `./uzdoom-loader.json` in the current directory is copied to the new location on first run.
+A config that can't be parsed is backed up to `config.json.invalid-<time>` before starting empty.
+
+IWADs are looked up in `$DOOMWADDIR`, `$DOOMWADPATH`, `~/.config/uzdoom`, `~/.config/gzdoom`,
+`~/.local/share/games/doom`, `/usr/share/games/doom` and your scan paths.
+
+## Development
+
+See [AGENTS.md](AGENTS.md) for the architecture, data model and conventions, and [CHANGELOG.md](CHANGELOG.md)
+for changes. Run `./scripts/check.sh` (clippy + tests) before committing; `git config core.hooksPath .githooks`
+runs it automatically.
