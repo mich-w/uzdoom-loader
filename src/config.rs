@@ -142,11 +142,12 @@ impl Config {
 
                 loaded
             }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                info!("No config at {} yet, starting with defaults", path.display());
+                Config::default()
+            }
             Err(e) => {
-                warn!(
-                    "Config file not found at {}, using default: {}",
-                    path.display(), e
-                );
+                warn!("Cannot read config {}: {}; using defaults", path.display(), e);
                 Config::default()
             }
         }

@@ -94,27 +94,14 @@ fn main() -> std::io::Result<()> {
         info!("{}", notice);
     }
 
-    let config = if !args.files.is_empty() || !args.folder.is_empty() {
-        let mut config = if config_file.exists() {
-            Config::load(&config_file)
-        } else {
-            Config::default()
-        };
-        if !args.folder.is_empty() {
-            config.add_folders(&args.folder);
-        }
+    let mut config = Config::load(&config_file);
+    if !args.folder.is_empty() || !args.files.is_empty() {
+        config.add_folders(&args.folder);
         if !args.files.is_empty() {
             config.merge(import_from_files(&args.files));
         }
         config.save(&config_file)?;
-        config
-    } else if config_file.exists() {
-        Config::load(&config_file)
-    } else {
-        Config::default()
-    };
-
-    let mut config = config;
+    }
     if config.load_warning.is_none() {
         config.load_warning = config_notice;
     }
