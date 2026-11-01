@@ -450,20 +450,7 @@ impl Config {
             self.tree_expanded.remove(folder_path);
             return;
         }
-        let addons_in_folder: Vec<String> = self
-            .addon_order
-            .iter()
-            .filter(|name| {
-                self.addons.get(*name).is_some_and(|addon| {
-                    Path::new(&addon.path)
-                        .parent()
-                        .is_some_and(|p| p.to_string_lossy() == folder_path)
-                })
-            })
-            .cloned()
-            .collect();
-
-        for name in &addons_in_folder {
+        for name in &self.addons_in_folder(folder_path) {
             self.delete_addon_by_name(name);
         }
         self.tree_expanded.remove(folder_path);
@@ -631,25 +618,17 @@ impl Config {
     }
 
     pub fn toggle_addons_in_folder(&mut self, folder_path: &str) {
-        let addon_names: Vec<String> = self
-            .addon_order
-            .iter()
-            .filter(|name| {
-                self.addons
-                    .get(*name)
-                    .map(|a| {
-                        PathBuf::from(&a.path)
-                            .parent()
-                            .map(|p| p.to_string_lossy().to_string())
-                            .unwrap_or_default()
-                            == folder_path
-                    })
-                    .unwrap_or(false)
-            })
-            .cloned()
-            .collect();
+        let keys = self.addons_in_folder(folder_path);
+        self.toggle_group(&keys);
+    }
 
-        self.toggle_group(&addon_names);
+    /// Keys (in load order) of the addons directly inside `folder` (see `addon_folder`).
+    pub fn addons_in_folder(&self, folder: &str) -> Vec<String> {
+        self.addon_order
+            .iter()
+            .filter(|key| self.addons.contains_key(*key) && self.addon_folder(key) == folder)
+            .cloned()
+            .collect()
     }
 
     pub fn select_all_folders(&mut self) {

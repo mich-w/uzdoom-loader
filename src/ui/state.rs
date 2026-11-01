@@ -372,11 +372,6 @@ impl App {
             return;
         };
         let items = self.get_tree_items();
-        let folder_of = |name: &str| {
-            self.config
-                .get_path_by_name(name)
-                .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_string()))
-        };
         let position = items.iter().position(|i| match (i, &item) {
             (TreeItem::Folder { name: a, .. }, TreeItem::Folder { name: b, .. }) => a == b,
             (TreeItem::File { name: a, .. }, TreeItem::File { name: b, .. }) => a == b,
@@ -384,7 +379,7 @@ impl App {
         });
         let position = position.or_else(|| match &item {
             TreeItem::File { name, .. } => {
-                let folder = folder_of(name)?;
+                let folder = self.config.addon_folder(name);
                 items
                     .iter()
                     .position(|i| matches!(i, TreeItem::Folder { name, .. } if *name == folder))

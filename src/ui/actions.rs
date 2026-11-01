@@ -111,10 +111,7 @@ impl App {
         let item = self.current_item();
         let folder = match &item {
             Some(TreeItem::Folder { name, .. }) => Some(name.clone()),
-            Some(TreeItem::File { name, .. }) => self
-                .config
-                .get_path_by_name(name)
-                .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_string())),
+            Some(TreeItem::File { name, .. }) => Some(self.config.addon_folder(name)),
             None => None,
         };
         if let Some(folder) = folder {
@@ -133,16 +130,8 @@ impl App {
 
     pub(super) fn set_all_folders_expanded(&mut self, expanded: bool) {
         let item = self.current_item();
-        let folders: std::collections::BTreeSet<String> = self
-            .config
-            .addons
-            .values()
-            .filter_map(|addon| {
-                Path::new(&addon.path)
-                    .parent()
-                    .map(|p| p.to_string_lossy().to_string())
-            })
-            .collect();
+        let folders: std::collections::BTreeSet<String> =
+            self.config.addons.keys().map(|key| self.config.addon_folder(key)).collect();
         for folder in &folders {
             self.config.set_folder_expanded(folder, expanded);
         }
