@@ -16,10 +16,14 @@ cargo run -- --folder ~/doom/mods   # import a folder (recursive scan), save con
 cargo run -- a.pk3 b.wad            # import files (enabled), register their parent folders, then TUI
 cargo test                          # all tests (tests/*.rs, run against the lib crate)
 cargo clippy --all-targets          # lint (keep it warning-free)
+./scripts/check.sh                  # clippy with -D warnings + all tests (what the pre-commit hook runs)
 ./coverage.sh                       # cargo-llvm-cov → target/coverage/{lcov.info,html/}
 ```
 
 Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-tools`.
+
+The pre-commit hook in `.githooks/` runs `scripts/check.sh` when a commit touches `*.rs` or Cargo files.
+It is not active by default; enable it per clone with `git config core.hooksPath .githooks`.
 
 ### CLI flags (`src/cli.rs`)
 
@@ -65,6 +69,7 @@ tests/
   input_tests.rs   text editing keys, path expansion
   iwad_tests.rs    IWAD header detection, find_iwads, scans skipping IWADs
   profile_tests.rs save/apply/rename/delete profiles, modified detection, persistence
+  render_tests.rs  App::draw into ratatui's TestBackend: screen content per tab/popup, no panic at any size
   utils_tests.rs   is_command_available, resolve_game_exec
 ```
 
@@ -251,6 +256,8 @@ returned an error.
   sizes come from `types.rs` constants (add a constant rather than a literal).
 - Use `tracing` for logging, never `println!`/`eprintln!` while the TUI is running. The stderr
   subscriber writes through `log::StderrUnlessTui`, which drops output while `log::TUI_ACTIVE` is set.
+- UI changes get a check in `tests/render_tests.rs` (render with `TestBackend`, assert on the text),
+  and new popups go into `test_no_panic_at_any_size`.
 - New behaviour in `config.rs` gets a test in `tests/config_tests.rs`. Tests use the lib crate
   (`uzdoom_loader::...`), so new items must be `pub`.
 - `uzdoom-loader.json` is git-ignored user data. Don't commit it or rely on its contents in tests.
