@@ -94,7 +94,6 @@ pub struct App {
     game: Option<run::GameProcess>,
     help_list_state: ListState,
     help_mode: bool,
-    last_click_item: Option<usize>,
     last_mouse_click: Option<Instant>,
     last_mouse_pos: Option<(u16, u16)>,
     launch_options: Option<LaunchOptionsEdit>,

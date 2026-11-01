@@ -413,3 +413,21 @@ fn test_exec_override_wins_and_is_shown() {
     press(&mut app, KeyCode::Char('e'));
     assert_shows(&render(&mut app, 100, 30), &["this run uses --exec /opt/custom/doom", "gzdoom - "]);
 }
+
+#[test]
+fn test_double_click_tree_toggles_addon_and_folder() {
+    let mut app = app(config());
+    let screen = render(&mut app, 100, 24);
+    let (x, y) = find(&screen, "[ ] maps.wad");
+    click_at(&mut app, x, y);
+    assert!(cursor_row(&render(&mut app, 100, 24)).contains("maps.wad"), "single click selects");
+    assert_shows(&render(&mut app, 100, 24), &["[ ] maps.wad"]);
+    click_at(&mut app, x, y);
+    assert_shows(&render(&mut app, 100, 24), &["[x] maps.wad"]);
+
+    let (fx, fy) = find(&render(&mut app, 100, 24), "▼ /doom/mods");
+    click_at(&mut app, fx, fy);
+    click_at(&mut app, fx, fy);
+    let screen = render(&mut app, 100, 24);
+    assert!(screen.contains("▶ /doom/mods") && !screen.contains("maps.wad"), "double-click collapses:\n{}", screen);
+}

@@ -659,10 +659,7 @@ impl App {
                     self.folder_menu_mode = false;
                 }
             }
-            ClickTarget::TreeList => {
-                let offset = self.list_state.offset();
-                self.handle_mouse(mouse, area, offset);
-            }
+            ClickTarget::TreeList => self.click_tree(mouse, area),
             ClickTarget::ScanList => {
                 let index = row_in(self.folder_list_state.offset());
                 let double = self.is_double_click(mouse);
@@ -836,55 +833,20 @@ impl App {
         }
     }
 
-    pub fn handle_mouse(
-        &mut self,
-        event: MouseEvent,
-        list_rect: ratatui::layout::Rect,
-        scroll_offset: usize,
-    ) {
-        let row = event.row;
-        let col = event.column;
-
-        if row < list_rect.top() || row >= list_rect.bottom() {
+    /// Click on an Addons tree row: select it; a double-click expands/collapses a folder or toggles an
+    /// addon.
+    fn click_tree(&mut self, mouse: MouseEvent, area: Rect) {
+        let index = (mouse.row - area.y) as usize + self.list_state.offset();
+        let double = self.is_double_click(mouse);
+        let Some(item) = self.get_tree_items().get(index).cloned() else {
             return;
-        }
-
-        let items = self.get_tree_items();
-        if items.is_empty() {
-            return;
-        }
-
-        let actual_item = row.saturating_sub(list_rect.top()) as usize + scroll_offset;
-        if actual_item >= items.len() {
-            return;
-        }
-
-        let is_double_click = if let Some(last_click) = self.last_mouse_click {
-            let now = Instant::now();
-            now.duration_since(last_click) < Duration::from_millis(MOUSE_DOUBLE_CLICK_MS)
-                && self.last_mouse_pos == Some((row, col)) && self.last_click_item == Some(actual_item)
-        } else {
-            false
         };
-
-        self.last_mouse_click = Some(Instant::now());
-        self.last_mouse_pos = Some((row, col));
-        self.last_click_item = Some(actual_item);
-
-        if is_double_click {
-            match items.get(actual_item) {
-                Some(TreeItem::Folder { name, .. }) => {
-                    let expanded = self.config.get_folder_expanded(name);
-                    self.config.set_folder_expanded(name, !expanded);
-                }
-                Some(TreeItem::File { name, .. }) => {
-                    self.config.toggle_addon_by_name(name);
-                }
-                _ => {}
+        if double {
+            match &item {
+                TreeItem::Folder { name, expanded, .. } => self.config.set_folder_expanded(name, !expanded),
+                TreeItem::File { name, .. } => self.config.toggle_addon_by_name(name),
             }
         }
-
-        self.selected_item = actual_item;
-        self.list_state.select(Some(actual_item));
+        self.select_item(index);
     }
 }

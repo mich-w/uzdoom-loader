@@ -24,7 +24,6 @@ impl App {
             fake_launch,
             last_mouse_click: None,
             last_mouse_pos: None,
-            last_click_item: None,
             list_rect: None,
             last_saved_json: String::new(),
             last_autosave_check: Instant::now(),
