@@ -122,6 +122,11 @@ impl LaunchCommand {
             .join(" ")
     }
 
+    /// Replace the current process with the game (used by `--launch`). Only returns on failure.
+    pub fn exec(&self) -> std::io::Error {
+        self.to_command().exec()
+    }
+
     fn to_command(&self) -> Command {
         let mut cmd = Command::new(&self.program);
         cmd.args(&self.args);

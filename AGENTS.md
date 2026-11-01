@@ -36,7 +36,13 @@ It is not active by default; enable it per clone with `git config core.hooksPath
 | `--fake-launch`          | Use the fake game process (`run::spawn_fake_process`) for UI testing    |
 | `--logging`              | Log at debug level to `uzdoom-loader.log` next to the executable        |
 | `--profile <NAME>`       | Apply a saved profile at startup                                        |
+| `--launch`               | Start the game without the TUI (`exec`s it); with `--fake-launch`, print the command |
 | `--debug`                | Debug-level logging (e.g. every key event)                              |
+
+`--launch` (`main::launch_without_tui`) runs before the non-TTY check, because desktop launchers have no TTY.
+It saves the config (so an applied `--profile` stays active), skips missing addons with a note on stderr,
+and replaces the process with the game via `LaunchCommand::exec()`. An unknown `--profile` with `--launch`
+exits with code 2.
 
 If stdout is not a TTY, the app prints the load order (`[x]`/`[ ]` + path) to stdout and exits instead
 of starting the TUI.
@@ -69,6 +75,7 @@ tests/
   input_tests.rs   text editing keys, path expansion
   iwad_tests.rs    IWAD header detection, find_iwads, scans skipping IWADs
   profile_tests.rs save/apply/rename/delete profiles, modified detection, persistence
+  cli_tests.rs     the real binary: --launch (exec via a sh wrapper, --fake-launch printing), non-TTY output
   render_tests.rs  App::draw into ratatui's TestBackend: screen content per tab/popup, no panic at any size
   utils_tests.rs   is_command_available, resolve_game_exec
 ```

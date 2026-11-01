@@ -1,0 +1,93 @@
+//! Run the real binary: `--launch` (with and without `--fake-launch`) and non-TTY output.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use uzdoom_loader::config::{AddonInfo, Config};
+
+fn dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("uzdoom-loader-cli-{}-{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// A config with one existing enabled addon, one missing enabled addon and one disabled addon, plus a
+/// profile "solo" that enables only the disabled one.
+fn write_config(dir: &Path, pre_args: &str) -> PathBuf {
+    let mut config = Config::default();
+    for (name, enabled) in [("a.pk3", true), ("gone.pk3", true), ("b.pk3", false)] {
+        let path = dir.join(name).to_string_lossy().to_string();
+        if name != "gone.pk3" {
+            std::fs::write(&path, b"").unwrap();
+        }
+        config.addons.insert(path.clone(), AddonInfo { path: path.clone(), enabled });
+        config.addon_order.push(path);
+    }
+    config.settings.skill = Some(2);
+    // Profiles carry launch options too, so the wrapper must be set before the snapshot.
+    config.settings.pre_args = pre_args.to_string();
+    let mut solo = config.snapshot_profile();
+    solo.enabled = vec![dir.join("b.pk3").to_string_lossy().to_string()];
+    config.profiles.insert("solo".to_string(), solo);
+    let file = dir.join("cfg.json");
+    config.save(&file).unwrap();
+    file
+}
+
+fn loader(config: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_uzdoom-loader"))
+        .arg("-c")
+        .arg(config)
+        .args(["--exec", "uzdoom"])
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn test_launch_with_fake_prints_command_and_skips_missing() {
+    let d = dir("print");
+    let cfg = write_config(&d, "");
+    let out = loader(&cfg, &["--launch", "--fake-launch"]);
+    assert!(out.status.success(), "{:?}", out);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let a = d.join("a.pk3");
+    assert_eq!(stdout.trim(), format!("uzdoom -skill 2 -file {}", a.display()));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Skipping missing addon gone.pk3"));
+}
+
+#[test]
+fn test_launch_execs_the_game_with_profile() {
+    let d = dir("exec");
+    let args_file = d.join("args.txt");
+    // The wrapper stands in for the game: it records the arguments it was started with.
+    let cfg = write_config(&d, &format!("sh -c 'printf \"%s\\n\" \"$@\" > {}' sh", args_file.display()));
+    let out = loader(&cfg, &["--profile", "solo", "--launch"]);
+    assert!(out.status.success(), "{:?}", out);
+    let recorded = std::fs::read_to_string(&args_file).unwrap();
+    let expected = format!("uzdoom\n-skill\n2\n-file\n{}\n", d.join("b.pk3").display());
+    assert_eq!(recorded, expected);
+    let saved = Config::load(&cfg);
+    assert_eq!(saved.active_profile.as_deref(), Some("solo"), "the applied profile is saved");
+}
+
+#[test]
+fn test_launch_unknown_profile_fails() {
+    let d = dir("unknown");
+    let cfg = write_config(&d, "");
+    let out = loader(&cfg, &["--profile", "nope", "--launch"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Profiles: solo"));
+}
+
+#[test]
+fn test_non_tty_prints_load_order_to_stdout() {
+    let d = dir("nontty");
+    let cfg = write_config(&d, "");
+    let out = loader(&cfg, &[]);
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(&format!("[x] {}", d.join("a.pk3").display())), "{}", stdout);
+    assert!(stdout.contains(&format!("[ ] {}", d.join("b.pk3").display())), "{}", stdout);
+}

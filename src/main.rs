@@ -1,4 +1,5 @@
 use std::io::IsTerminal;
+use std::path::Path;
 
 use clap::Parser;
 use tracing::{error, info, warn};
@@ -6,7 +7,7 @@ use tracing::{error, info, warn};
 use uzdoom_loader::cli::AppArgs;
 use uzdoom_loader::config::Config;
 use uzdoom_loader::log::{init_log_file, StderrUnlessTui};
-use uzdoom_loader::run::config_path;
+use uzdoom_loader::run::{config_path, LaunchCommand};
 use uzdoom_loader::scan::import_from_files;
 use uzdoom_loader::ui::run_tui;
 use uzdoom_loader::utils::resolve_game_exec;
@@ -45,6 +46,36 @@ fn init_logging(logging: bool, debug: bool) {
         .without_time()
         .with_writer(|| StderrUnlessTui)
         .init();
+}
+
+fn profile_names(config: &Config) -> String {
+    if config.profiles.is_empty() {
+        "(none)".to_string()
+    } else {
+        config.profiles.keys().cloned().collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// `--launch`: save the config (keeps an applied profile active), then replace this process with the
+/// game. Enabled addons whose files are missing are skipped. With `fake`, print the command instead.
+fn launch_without_tui(config: &Config, config_file: &Path, game_exec: &str, fake: bool) -> std::io::Result<()> {
+    config.save(config_file)?;
+    let (addons, missing): (Vec<_>, Vec<_>) = config
+        .get_ordered_enabled()
+        .into_iter()
+        .partition(|(_, path)| path.exists());
+    for (key, path) in &missing {
+        eprintln!("Skipping missing addon {} ({})", config.addon_label(key), path.display());
+    }
+    let command = LaunchCommand::new(&config.settings, game_exec, &addons);
+    if fake {
+        println!("{}", command.display());
+        return Ok(());
+    }
+    info!("Executing: {}", command.display());
+    let error = command.exec();
+    eprintln!("Failed to start {}: {}", command.program, error);
+    std::process::exit(1);
 }
 
 fn main() -> std::io::Result<()> {
@@ -92,10 +123,18 @@ fn main() -> std::io::Result<()> {
         let notice = match config.apply_profile(name) {
             Some(0) => format!("Profile '{}' loaded.", name),
             Some(gone) => format!("Profile '{}' loaded ({} of its addons no longer exist).", name, gone),
+            None if args.launch => {
+                eprintln!("No profile named '{}'. Profiles: {}", name, profile_names(&config));
+                std::process::exit(2);
+            }
             None => format!("No profile named '{}'.", name),
         };
         info!("{}", notice);
         config.load_warning.get_or_insert(notice);
+    }
+
+    if args.launch {
+        return launch_without_tui(&config, &config_file, game_exec, args.fake_launch);
     }
 
     if config.addons.is_empty() {

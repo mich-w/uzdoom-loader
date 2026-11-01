@@ -32,6 +32,11 @@ pub struct AppArgs {
     #[arg(long)]
     pub profile: Option<String>,
 
+    /// Start the game with the current (or --profile) setup without opening the TUI; with
+    /// --fake-launch, only print the command
+    #[arg(long)]
+    pub launch: bool,
+
     /// Enable debug logging (e.g. key events)
     #[arg(long)]
     pub debug: bool,
