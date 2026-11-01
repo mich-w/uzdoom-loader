@@ -24,6 +24,20 @@ pub fn find_in_path(command: &str) -> Option<std::path::PathBuf> {
         .find(|p| is_executable(p))
 }
 
+/// Entries of a configured `walker`, skipping hidden (`.`-prefixed) and trash directories below its
+/// root, and unreadable entries.
+pub fn walk_visible(walker: walkdir::WalkDir) -> impl Iterator<Item = walkdir::DirEntry> {
+    walker
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() == 0 || {
+                let name = e.file_name().to_str().unwrap_or("");
+                !name.starts_with('.') && !crate::types::SCAN_EXCLUDE_DIRS.contains(&name)
+            }
+        })
+        .filter_map(Result::ok)
+}
+
 /// Check if a command is available (see `find_in_path`).
 pub fn is_command_available(command: &str) -> bool {
     find_in_path(command).is_some()

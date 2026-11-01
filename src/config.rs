@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use crate::types::{ADDON_EXTENSIONS, SCAN_EXCLUDE_DIRS};
+use crate::types::ADDON_EXTENSIONS;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[derive(Default)]
@@ -554,15 +554,7 @@ impl Config {
     /// Absolute paths of all WAD/PK3 files under `folder` (IWADs excluded: they are picked in Launch
     /// Options), skipping hidden and trash directories.
     fn scan_folder_for_addons(folder: &std::path::Path) -> Vec<String> {
-        walkdir::WalkDir::new(folder)
-            .min_depth(1)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_entry(|e| {
-                let name = e.file_name().to_str().unwrap_or("");
-                !name.starts_with('.') && !SCAN_EXCLUDE_DIRS.contains(&name)
-            })
-            .filter_map(|e| e.ok())
+        crate::utils::walk_visible(walkdir::WalkDir::new(folder).sort_by_file_name())
             .filter(|e| {
                 e.file_type().is_file()
                 && ADDON_EXTENSIONS.contains(
@@ -881,16 +873,7 @@ pub fn find_files_by_name_with_progress(
     let mut found = std::collections::HashMap::new();
 
     for root in roots {
-        let walker = walkdir::WalkDir::new(root)
-            .same_file_system(true)
-            .into_iter()
-            .filter_entry(|e| {
-                e.depth() == 0 || {
-                    let name = e.file_name().to_str().unwrap_or("");
-                    !name.starts_with('.') && !SCAN_EXCLUDE_DIRS.contains(&name)
-                }
-            });
-        for entry in walker.filter_map(|e| e.ok()) {
+        for entry in crate::utils::walk_visible(walkdir::WalkDir::new(root).same_file_system(true)) {
             if wanted.is_empty() || cancel.load(Ordering::SeqCst) {
                 return found;
             }

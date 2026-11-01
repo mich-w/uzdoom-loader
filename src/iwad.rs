@@ -3,7 +3,6 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use crate::types::SCAN_EXCLUDE_DIRS;
 
 /// Known IWAD file names (lowercase) and the game they contain.
 const KNOWN_IWADS: &[(&str, &str)] = &[
@@ -114,15 +113,7 @@ pub fn find_iwads(scan_roots: &[PathBuf]) -> Vec<Iwad> {
     let mut iwads = Vec::new();
 
     for (dir, depth) in shallow.chain(deep) {
-        let walker = walkdir::WalkDir::new(&dir)
-            .max_depth(depth)
-            .min_depth(1)
-            .into_iter()
-            .filter_entry(|e| {
-                let name = e.file_name().to_str().unwrap_or("");
-                !name.starts_with('.') && !SCAN_EXCLUDE_DIRS.contains(&name)
-            });
-        for entry in walker.filter_map(|e| e.ok()) {
+        for entry in crate::utils::walk_visible(walkdir::WalkDir::new(&dir).max_depth(depth)) {
             let path = entry.path();
             if entry.file_type().is_file() && is_iwad(path) {
                 let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
