@@ -147,7 +147,7 @@ Things that are easy to get wrong:
   restores them (profile order first, addons added since appended at the end, `show_suggestions`
   kept) and returns how many of its addons no longer exist. `active_profile_modified()` compares what
   would launch (enabled keys in order + launch options) and drives the `*` in the header.
-- **Deleting.** `delete_addon_by_name` / `delete_folder` (tree) record files under a scan path in
+- **Deleting.** `delete_addon` / `delete_folder` (tree) record files under a scan path in
   `excluded_paths`, so the next rescan doesn't re-add them. Deleting a tree folder that *is* a scan path
   calls `remove_scan_path`, which drops every addon under it recursively. Adding a folder explicitly
   (`add_folders`) clears exclusions under it.

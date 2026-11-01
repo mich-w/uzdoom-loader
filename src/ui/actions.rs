@@ -95,7 +95,7 @@ impl App {
                 self.config.toggle_group(&keys);
             }
             Some(TreeItem::Folder { name, .. }) => self.config.toggle_addons_in_folder(&name),
-            Some(TreeItem::File { name, .. }) => self.config.toggle_addon_by_name(&name),
+            Some(TreeItem::File { name, .. }) => self.config.toggle_addon(&name),
             None => {}
         }
     }
@@ -227,7 +227,7 @@ impl App {
                 }
             }
             Some(TreeItem::File { name, .. }) => {
-                self.config.delete_addon_by_name(&name);
+                self.config.delete_addon(&name);
                 format!("Deleted {}", name)
             }
             None => return,

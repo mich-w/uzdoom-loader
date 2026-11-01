@@ -38,25 +38,25 @@ fn sample_config_with_real_files() -> (Config, PathBuf) {
 }
 
 #[test]
-fn test_toggle_addon_by_name() {
+fn test_toggle_addon() {
     let mut config = sample_config();
-    config.toggle_addon_by_name("addon1");
+    config.toggle_addon("addon1");
     assert!(!config.addons["addon1"].enabled);
-    config.toggle_addon_by_name("addon1");
+    config.toggle_addon("addon1");
     assert!(config.addons["addon1"].enabled);
 }
 
 #[test]
 fn test_toggle_nonexistent_addon() {
     let mut config = sample_config();
-    config.toggle_addon_by_name("addon999");
+    config.toggle_addon("addon999");
     assert!(!config.addons.contains_key("addon999"));
 }
 
 #[test]
-fn test_delete_addon_by_name() {
+fn test_delete_addon() {
     let mut config = sample_config();
-    config.delete_addon_by_name("addon2");
+    config.delete_addon("addon2");
     assert!(!config.addons.contains_key("addon2"));
     assert!(!config.addon_order.contains(&"addon2".to_string()));
     assert_eq!(config.addons.len(), 2);
@@ -66,7 +66,7 @@ fn test_delete_addon_by_name() {
 #[test]
 fn test_delete_nonexistent_addon() {
     let mut config = sample_config();
-    config.delete_addon_by_name("addon999");
+    config.delete_addon("addon999");
     assert_eq!(config.addons.len(), 3);
 }
 
@@ -234,16 +234,16 @@ fn test_get_ordered_enabled_all_disabled() {
 }
 
 #[test]
-fn test_get_path_by_name() {
+fn test_addon_path() {
     let config = sample_config();
-    let path = config.get_path_by_name("addon1").unwrap();
+    let path = config.addon_path("addon1").unwrap();
     assert_eq!(path, PathBuf::from("/path/to/addon1.wad"));
 }
 
 #[test]
-fn test_get_path_by_name_not_found() {
+fn test_addon_path_not_found() {
     let config = sample_config();
-    assert!(config.get_path_by_name("addon999").is_none());
+    assert!(config.addon_path("addon999").is_none());
 }
 
 #[test]
@@ -419,7 +419,7 @@ fn test_addon_order_preserved_after_removal() {
     let mut config = sample_config();
     config.addon_order.push("addon4".to_string());
     config.addons.insert("addon4".to_string(), AddonInfo { path: "/path/to/addon4.wad".to_string(), enabled: false });
-    config.delete_addon_by_name("addon2");
+    config.delete_addon("addon2");
     assert_eq!(config.addon_order, vec!["addon1", "addon3", "addon4"]);
 }
 
@@ -606,7 +606,7 @@ fn test_deleted_addon_under_scan_path_is_excluded_from_rescan() {
 
     let drop = root.join("drop.pk3").to_string_lossy().to_string();
     assert!(config.addons.contains_key(&drop), "scanned addons are keyed by path");
-    config.delete_addon_by_name(&drop);
+    config.delete_addon(&drop);
     config.rescan_configured_folders();
     assert!(!config.addons.contains_key(&drop), "deleted addon must not come back");
 
@@ -617,9 +617,9 @@ fn test_deleted_addon_under_scan_path_is_excluded_from_rescan() {
 #[test]
 fn test_delete_addon_outside_scan_path_is_not_excluded() {
     let mut config = scanned_config();
-    config.delete_addon_by_name("c.wad");
+    config.delete_addon("c.wad");
     assert!(config.excluded_paths.is_empty());
-    config.delete_addon_by_name("b.pk3");
+    config.delete_addon("b.pk3");
     assert!(config.excluded_paths.contains("/mods/sub/b.pk3"));
 }
 

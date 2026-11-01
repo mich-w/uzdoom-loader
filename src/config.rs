@@ -427,19 +427,19 @@ impl Config {
         }
     }
 
-    pub fn toggle_addon_by_name(&mut self, name: &str) {
-        if let Some(info) = self.addons.get_mut(name) {
+    pub fn toggle_addon(&mut self, key: &str) {
+        if let Some(info) = self.addons.get_mut(key) {
             info.enabled = !info.enabled;
         }
     }
 
-    pub fn delete_addon_by_name(&mut self, name: &str) {
-        if let Some(addon) = self.addons.remove(name) {
+    pub fn delete_addon(&mut self, key: &str) {
+        if let Some(addon) = self.addons.remove(key) {
             if self.is_under_scan_path(Path::new(&addon.path)) {
                 self.excluded_paths.insert(addon.path);
             }
         }
-        self.addon_order.retain(|n| n != name);
+        self.addon_order.retain(|n| n != key);
     }
 
     /// Delete one tree folder: a scan path is removed entirely (see `remove_scan_path`); otherwise the
@@ -452,7 +452,7 @@ impl Config {
             return;
         }
         for name in &self.addons_in_folder(folder_path) {
-            self.delete_addon_by_name(name);
+            self.delete_addon(name);
         }
         self.tree_expanded.remove(folder_path);
     }
@@ -499,8 +499,8 @@ impl Config {
         }
     }
 
-    pub fn get_path_by_name(&self, name: &str) -> Option<PathBuf> {
-        self.addons.get(name).map(|a| PathBuf::from(&a.path))
+    pub fn addon_path(&self, key: &str) -> Option<PathBuf> {
+        self.addons.get(key).map(|a| PathBuf::from(&a.path))
     }
 
     pub fn rescan_configured_folders(&mut self) -> ScanSummary {

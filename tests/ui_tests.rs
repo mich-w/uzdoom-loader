@@ -301,9 +301,9 @@ fn test_config_toggle_addon_multiple_times() {
     config.addons.insert("test.wad".to_string(), AddonInfo { path: "/test.wad".to_string(), enabled: true });
     config.addon_order.push("test.wad".to_string());
     
-    config.toggle_addon_by_name("test.wad");
-    config.toggle_addon_by_name("test.wad");
-    config.toggle_addon_by_name("test.wad");
+    config.toggle_addon("test.wad");
+    config.toggle_addon("test.wad");
+    config.toggle_addon("test.wad");
     
     assert!(!config.addons["test.wad"].enabled);
 }
@@ -317,8 +317,8 @@ fn test_config_delete_addon_cleans_order() {
         config.addon_order.push(name);
     }
     
-    config.delete_addon_by_name("addon2.wad");
-    config.delete_addon_by_name("addon0.wad");
+    config.delete_addon("addon2.wad");
+    config.delete_addon("addon0.wad");
     
     assert_eq!(config.addon_order.len(), 3);
     assert!(!config.addon_order.contains(&"addon0.wad".to_string()));
@@ -326,9 +326,9 @@ fn test_config_delete_addon_cleans_order() {
 }
 
 #[test]
-fn test_config_get_path_by_name_empty_config() {
+fn test_config_addon_path_empty_config() {
     let config = Config::default();
-    assert!(config.get_path_by_name("nonexistent").is_none());
+    assert!(config.addon_path("nonexistent").is_none());
 }
 
 #[test]

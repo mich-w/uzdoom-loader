@@ -47,7 +47,7 @@ fn test_save_and_apply_profile_restores_order_selection_and_options() {
 fn test_apply_profile_with_new_and_deleted_addons() {
     let mut config = config();
     config.save_profile("p");
-    config.delete_addon_by_name("a");
+    config.delete_addon("a");
     config.addons.insert("d".to_string(), AddonInfo { path: "/m/d.pk3".to_string(), enabled: true });
     config.addon_order.insert(0, "d".to_string());
 

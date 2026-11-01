@@ -508,7 +508,7 @@ impl App {
             KeyCode::Right => self.action_expand_folder(),
             KeyCode::Enter => match &items[self.selected_item] {
                 TreeItem::Folder { name, expanded, .. } => self.config.set_folder_expanded(name, !expanded),
-                TreeItem::File { name, .. } => self.config.toggle_addon_by_name(name),
+                TreeItem::File { name, .. } => self.config.toggle_addon(name),
             },
             KeyCode::Char(' ') => self.action_toggle_selection(),
             KeyCode::Char('+') | KeyCode::Char('=') => self.action_expand_all(),
@@ -844,7 +844,7 @@ impl App {
         if double {
             match &item {
                 TreeItem::Folder { name, expanded, .. } => self.config.set_folder_expanded(name, !expanded),
-                TreeItem::File { name, .. } => self.config.toggle_addon_by_name(name),
+                TreeItem::File { name, .. } => self.config.toggle_addon(name),
             }
         }
         self.select_item(index);
