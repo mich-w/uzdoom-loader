@@ -149,6 +149,9 @@ impl App {
             }
         }
 
+        if self.folder_menu_mode && !is_add_mode {
+            self.render_folder_menu(f);
+        }
         if self.menu_mode && !is_add_mode {
             self.render_command_menu(f);
         }
@@ -494,157 +497,84 @@ impl App {
     }
 
     pub(super) fn render_command_menu(&mut self, f: &mut Frame) {
-        let commands = self.get_menu_commands();
-        let menu_height = ((f.area().height as f64) * POPUP_HEIGHT_PERCENT) as u16;
-        let menu_width: u16 = ACTION_MENU_WIDTH;
-
-        let menu_x = f.area().width.saturating_sub(menu_width) / 2;
-        let menu_y = f.area().height.saturating_sub(menu_height) / 2;
-
-        let menu_rect = ratatui::layout::Rect {
-            x: menu_x,
-            y: menu_y,
-            width: menu_width.min(f.area().width.saturating_sub(menu_x)),
-            height: menu_height.min(f.area().height.saturating_sub(menu_y)),
-        };
-
-        let clear = ClearRect::new(menu_rect);
-        f.render_widget(clear, menu_rect);
-
-        let menu_title = Self::styled_title(" Commands - [M] to close ");
-        self.add_click(f.area(), ClickTarget::Backdrop { closes: true });
-        self.add_click(menu_rect, ClickTarget::Backdrop { closes: false });
-        self.add_hint_clicks(&menu_title, menu_rect.x + 1, menu_rect.y, menu_rect.right().saturating_sub(1));
-        let menu_block = Block::default().borders(Borders::ALL).title(menu_title);
-        let menu_inner = menu_block.inner(menu_rect);
-        self.add_click(menu_inner, ClickTarget::MenuList);
-
-        let scrollbar_area = Rect {
-            x: menu_inner.right(),
-            y: menu_inner.y,
-            width: 1,
-            height: menu_inner.height,
-        };
-
-        self.menu_list_state.select(Some(
-            self.menu_list_state
-                .selected()
-                .unwrap_or(0)
-                .min(commands.len().saturating_sub(1)),
-        ));
-
-        let mut scrollbar_state = ScrollbarState::new(commands.len())
-            .position(self.menu_list_state.selected().unwrap_or(0));
-
-        let visible_items = menu_inner.height as usize;
-        let mut menu_list_items: Vec<ListItem> = commands
+        let rows = self
+            .get_menu_commands()
             .iter()
+            .map(|(cmd, shortcut, _)| format!("{:<25} {}", cmd, shortcut))
+            .collect();
+        let size = (ACTION_MENU_WIDTH, POPUP_HEIGHT_PERCENT);
+        self.render_list_popup(f, ListPopup::Menu, " Commands - [M] to close ", size, rows);
+    }
+
+    pub(super) fn render_help_popup(&mut self, f: &mut Frame) {
+        let rows = Self::get_help_items()
+            .iter()
+            .map(|(cmd, shortcut)| format!("{:<25} {}", cmd, shortcut))
+            .collect();
+        let size = (HELP_MENU_WIDTH, POPUP_HEIGHT_PERCENT);
+        self.render_list_popup(f, ListPopup::Help, " Help - [H] to close ", size, rows);
+    }
+
+    pub(super) fn render_folder_menu(&mut self, f: &mut Frame) {
+        let rows = Self::get_folder_menu_commands()
+            .iter()
+            .map(|(cmd, shortcut, _)| format!("{:<25} {}", cmd, shortcut))
+            .collect();
+        let size = (ACTION_MENU_WIDTH, FOLDER_MENU_HEIGHT_PERCENT);
+        self.render_list_popup(f, ListPopup::FolderMenu, " Folder Commands - [M] to close ", size, rows);
+    }
+
+    /// A centered list popup (`size` = width, fraction of the screen height) with the selection
+    /// highlighted, a scrollbar, and click regions. Clicking outside it closes it.
+    fn render_list_popup(&mut self, f: &mut Frame, which: ListPopup, title: &str, size: (u16, f64), rows: Vec<String>) {
+        let area = f.area();
+        let rect = Self::centered_rect(area, size.0, (area.height as f64 * size.1) as u16);
+        f.render_widget(ClearRect::new(rect), rect);
+
+        let (list_target, scroll_target) = match which {
+            ListPopup::Menu => (ClickTarget::MenuList, ScrollTarget::Menu),
+            ListPopup::Help => (ClickTarget::HelpList, ScrollTarget::Help),
+            ListPopup::FolderMenu => (ClickTarget::FolderMenuList, ScrollTarget::FolderMenu),
+        };
+        let title = Self::styled_title(title);
+        let block = Block::default().borders(Borders::ALL).title(title.clone());
+        let inner = block.inner(rect);
+        let scrollbar_area = Rect { x: inner.right(), width: 1, ..inner };
+        self.add_click(area, ClickTarget::Backdrop { closes: true });
+        self.add_click(rect, ClickTarget::Backdrop { closes: false });
+        self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
+        self.add_click(inner, list_target);
+        self.add_click(scrollbar_area, ClickTarget::Scrollbar(scroll_target));
+
+        let count = rows.len();
+        let state = match which {
+            ListPopup::Menu => &mut self.menu_list_state,
+            ListPopup::Help => &mut self.help_list_state,
+            ListPopup::FolderMenu => &mut self.folder_menu_list_state,
+        };
+        let selected = state.selected().unwrap_or(0).min(count.saturating_sub(1));
+        state.select(Some(selected));
+        let items: Vec<ListItem> = rows
+            .into_iter()
             .enumerate()
-            .map(|(idx, (cmd, shortcut, _))| {
-                let text = format!("{:<25} {}", cmd, shortcut);
-                if idx == self.menu_list_state.selected().unwrap_or(0) {
-                    ListItem::new(Line::from(text))
-                        .style(Style::reset().add_modifier(MODIFIER_REVERSED))
+            .map(|(i, text)| {
+                let item = ListItem::new(Line::from(text));
+                if i == selected {
+                    item.style(Style::reset().add_modifier(MODIFIER_REVERSED))
                 } else {
-                    ListItem::new(Line::from(text))
+                    item
                 }
             })
             .collect();
 
-        while menu_list_items.len() < visible_items {
-            menu_list_items.push(ListItem::new(Line::from("")));
-        }
-
-        f.render_widget(menu_block, menu_rect);
-        f.render_stateful_widget(
-            List::new(menu_list_items),
-            menu_inner,
-            &mut self.menu_list_state,
-        );
-        self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Menu));
+        f.render_widget(block, rect);
+        f.render_stateful_widget(List::new(items), inner, state);
+        let mut scrollbar_state = ScrollbarState::new(count).position(selected);
         f.render_stateful_widget(
             Scrollbar::new(ScrollbarOrientation::VerticalRight)
                 .begin_symbol(Some("↑"))
                 .end_symbol(Some("↓")),
             scrollbar_area,
-            &mut scrollbar_state,
-        );
-    }
-
-    pub(super) fn render_help_popup(&mut self, f: &mut Frame) {
-        let help_items = Self::get_help_items();
-        let help_height = ((f.area().height as f64) * POPUP_HEIGHT_PERCENT) as u16;
-        let help_width: u16 = HELP_MENU_WIDTH;
-
-        let help_x = f.area().width.saturating_sub(help_width) / 2;
-        let help_y = f.area().height.saturating_sub(help_height) / 2;
-
-        let help_rect = ratatui::layout::Rect {
-            x: help_x,
-            y: help_y,
-            width: help_width.min(f.area().width.saturating_sub(help_x)),
-            height: help_height.min(f.area().height.saturating_sub(help_y)),
-        };
-
-        let clear = ClearRect::new(help_rect);
-        f.render_widget(clear, help_rect);
-
-        let help_title = Self::styled_title(" Help - [H] to close ");
-        self.add_click(f.area(), ClickTarget::Backdrop { closes: true });
-        self.add_click(help_rect, ClickTarget::Backdrop { closes: false });
-        self.add_hint_clicks(&help_title, help_rect.x + 1, help_rect.y, help_rect.right().saturating_sub(1));
-        let help_block = Block::default().borders(Borders::ALL).title(help_title);
-        let help_inner = help_block.inner(help_rect);
-        self.add_click(help_inner, ClickTarget::HelpList);
-
-        let help_scrollbar_area = Rect {
-            x: help_inner.right(),
-            y: help_inner.y,
-            width: 1,
-            height: help_inner.height,
-        };
-
-        self.help_list_state.select(Some(
-            self.help_list_state
-                .selected()
-                .unwrap_or(0)
-                .min(help_items.len().saturating_sub(1)),
-        ));
-
-        let mut scrollbar_state = ScrollbarState::new(help_items.len())
-            .position(self.help_list_state.selected().unwrap_or(0));
-
-        let visible_items = help_inner.height as usize;
-        let mut help_list_items: Vec<ListItem> = help_items
-            .iter()
-            .enumerate()
-            .map(|(idx, (cmd, shortcut))| {
-                let text = format!("{:<25} {}", cmd, shortcut);
-                if idx == self.help_list_state.selected().unwrap_or(0) {
-                    ListItem::new(Line::from(text))
-                        .style(Style::reset().add_modifier(MODIFIER_REVERSED))
-                } else {
-                    ListItem::new(Line::from(text))
-                }
-            })
-            .collect();
-
-        while help_list_items.len() < visible_items {
-            help_list_items.push(ListItem::new(Line::from("")));
-        }
-
-        f.render_widget(help_block, help_rect);
-        f.render_stateful_widget(
-            List::new(help_list_items),
-            help_inner,
-            &mut self.help_list_state,
-        );
-        self.add_click(help_scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Help));
-        f.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                .begin_symbol(Some("↑"))
-                .end_symbol(Some("↓")),
-            help_scrollbar_area,
             &mut scrollbar_state,
         );
     }
@@ -1421,84 +1351,6 @@ impl App {
             scrollbar_area,
             &mut scrollbar_state,
         );
-
-        if self.folder_menu_mode {
-            let commands = Self::get_folder_menu_commands();
-            let menu_height = ((f.area().height as f64) * 0.4) as u16;
-            let menu_width: u16 = ACTION_MENU_WIDTH;
-
-            let menu_x = f.area().width.saturating_sub(menu_width) / 2;
-            let menu_y = f.area().height.saturating_sub(menu_height) / 2;
-
-            let menu_rect = ratatui::layout::Rect {
-                x: menu_x,
-                y: menu_y,
-                width: menu_width.min(f.area().width.saturating_sub(menu_x)),
-                height: menu_height.min(f.area().height.saturating_sub(menu_y)),
-            };
-
-            let clear = ClearRect::new(menu_rect);
-            f.render_widget(clear, menu_rect);
-
-            let menu_title = Self::styled_title(" Folder Commands - [M] to close ");
-            self.add_click(f.area(), ClickTarget::Backdrop { closes: true });
-            self.add_click(menu_rect, ClickTarget::Backdrop { closes: false });
-            self.add_hint_clicks(&menu_title, menu_rect.x + 1, menu_rect.y, menu_rect.right().saturating_sub(1));
-            let menu_block = Block::default().borders(Borders::ALL).title(menu_title);
-            let menu_inner = menu_block.inner(menu_rect);
-            self.add_click(menu_inner, ClickTarget::FolderMenuList);
-
-            let scrollbar_area = Rect {
-                x: menu_inner.right(),
-                y: menu_inner.y,
-                width: 1,
-                height: menu_inner.height,
-            };
-
-            self.folder_menu_list_state.select(Some(
-                self.folder_menu_list_state
-                    .selected()
-                    .unwrap_or(0)
-                    .min(commands.len().saturating_sub(1)),
-            ));
-
-            let mut scrollbar_state = ScrollbarState::new(commands.len())
-                .position(self.folder_menu_list_state.selected().unwrap_or(0));
-
-            let visible_items = menu_inner.height as usize;
-            let mut menu_list_items: Vec<ListItem> = commands
-                .iter()
-                .enumerate()
-                .map(|(idx, (cmd, shortcut, _))| {
-                    let text = format!("{:<25} {}", cmd, shortcut);
-                    if idx == self.folder_menu_list_state.selected().unwrap_or(0) {
-                        ListItem::new(Line::from(text))
-                            .style(Style::reset().add_modifier(MODIFIER_REVERSED))
-                    } else {
-                        ListItem::new(Line::from(text))
-                    }
-                })
-                .collect();
-
-            while menu_list_items.len() < visible_items {
-                menu_list_items.push(ListItem::new(Line::from("")));
-            }
-
-            f.render_widget(menu_block, menu_rect);
-            f.render_stateful_widget(
-                List::new(menu_list_items),
-                menu_inner,
-                &mut self.folder_menu_list_state,
-            );
-            self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::FolderMenu));
-            f.render_stateful_widget(
-                Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                    .begin_symbol(Some("↑"))
-                    .end_symbol(Some("↓")),
-                scrollbar_area,
-                &mut scrollbar_state,
-            );
-        }
     }
 }
 

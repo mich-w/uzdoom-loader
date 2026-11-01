@@ -82,6 +82,9 @@ pub const REPORT_HEIGHT_PERCENT: f64 = 0.5;
 /// Menu and help popup height (as fraction of terminal height)
 pub const POPUP_HEIGHT_PERCENT: f64 = 0.6;
 
+/// Folder commands popup height (as fraction of terminal height)
+pub const FOLDER_MENU_HEIGHT_PERCENT: f64 = 0.4;
+
 /// Menu dimensions
 pub const ACTION_MENU_WIDTH: u16 = 70;
 pub const HELP_MENU_WIDTH: u16 = 60;
