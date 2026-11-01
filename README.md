@@ -43,6 +43,10 @@ You can also add folders or single files from inside the TUI with `P`.
 
 `H` shows the full list.
 
+**Starting over:** `M` → *Clear Config…* removes all addons and scan paths (launch options and profiles
+are kept), or resets everything. The current config is backed up to `config.json.before-clear-<time>`
+first. To drop just one oversized folder, select it in the Scan Paths tab and press `Del`.
+
 ## Command line
 
 ```bash

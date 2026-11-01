@@ -682,3 +682,36 @@ fn test_search_reports_progress() {
     let progress = progress.lock().unwrap();
     assert!(progress.dirs_scanned >= 2, "{:?}", *progress);
 }
+
+#[test]
+fn test_clear_addons_keeps_launch_options_and_profiles() {
+    let mut config = scanned_config();
+    config.excluded_paths.insert("/mods/x.pk3".to_string());
+    config.set_folder_expanded("/mods/sub", false);
+    config.settings.skill = Some(3);
+    config.save_profile("p");
+    config.clear_addons();
+    assert!(config.addons.is_empty() && config.addon_order.is_empty() && config.folders.is_empty());
+    assert!(config.tree_expanded.is_empty() && config.excluded_paths.is_empty());
+    assert_eq!(config.settings.skill, Some(3));
+    assert!(config.profiles.contains_key("p"));
+}
+
+#[test]
+fn test_reset_keeps_only_the_suggestions_setting() {
+    let mut config = scanned_config();
+    config.settings.skill = Some(3);
+    config.settings.show_suggestions = false;
+    config.save_profile("p");
+    config.reset();
+    assert!(config.addons.is_empty() && config.profiles.is_empty() && config.active_profile.is_none());
+    assert_eq!(config.settings.skill, None);
+    assert!(!config.settings.show_suggestions);
+}
+
+#[test]
+fn test_backup_path_is_next_to_the_config() {
+    let backup = Config::backup_path(std::path::Path::new("/cfg/config.json"), "before-clear");
+    assert_eq!(backup.parent(), Some(std::path::Path::new("/cfg")));
+    assert!(backup.file_name().unwrap().to_string_lossy().starts_with("config.json.before-clear-"));
+}

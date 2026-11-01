@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- *Clear Config…* in the menus (Addons and Scan Paths): clear all addons and scan paths (keeping launch
+  options and profiles) or reset everything, after saving a `config.json.before-clear-<time>` backup.
+
 ## 0.2.0 (2026-11-01)
 
 ### Added

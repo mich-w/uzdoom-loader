@@ -99,6 +99,8 @@ pub struct App {
     last_mouse_pos: Option<(u16, u16)>,
     launch_options: Option<LaunchOptionsEdit>,
     profiles_popup: Option<ProfilesPopup>,
+    /// Clear-config confirmation: selected option (see `CLEAR_OPTIONS`) while it is open.
+    clear_confirm: Option<usize>,
     /// Addons tree filter (case-insensitive substring of the file name); empty = no filter.
     filter: String,
     /// Cursor in `filter` while it is being edited (`/`); `None` when not editing.
@@ -180,6 +182,10 @@ pub struct NameInput {
     /// Profile being renamed; `None` when creating a new one.
     pub renaming: Option<String>,
 }
+
+/// Choices in the clear-config confirmation, in display order. Cancel is the default.
+pub const CLEAR_OPTIONS: [&str; 3] = ["Clear addons & scan paths", "Reset everything", "Cancel"];
+pub const CLEAR_CANCEL: usize = 2;
 
 /// Skill names as shown by Doom, indexed by skill - 1.
 pub const SKILL_NAMES: [&str; 5] = [
@@ -343,6 +349,7 @@ pub enum FolderMenuAction {
     SelectAllFolders,
     DeselectAllFolders,
     RescanFolders,
+    ClearConfig,
     SwitchToAddons,
     Quit,
 }
@@ -391,6 +398,7 @@ pub enum MenuAction {
     LaunchConfig,
     StopGame,
     Profiles,
+    ClearConfig,
     ToggleConsoleAutoscroll,
     Quit,
 }

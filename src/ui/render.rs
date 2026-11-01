@@ -115,6 +115,9 @@ impl App {
         if self.launch_error_mode && !is_add_mode {
             self.render_error_popup(f);
         }
+        if self.clear_confirm.is_some() && !is_add_mode {
+            self.render_clear_confirm(f);
+        }
         if self.profiles_popup.is_some() && !is_add_mode {
             self.render_profiles_popup(f);
         }
@@ -816,6 +819,43 @@ impl App {
             spans.push(Span::raw("     "));
         }
         f.render_widget(Paragraph::new(Line::from(spans)), rows[6]);
+    }
+
+    pub(super) fn render_clear_confirm(&mut self, f: &mut Frame) {
+        let Some(selected) = self.clear_confirm else {
+            return;
+        };
+        let rect = Self::centered_rect(f.area(), 80, 11);
+        f.render_widget(ClearRect::new(rect), rect);
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .title(Self::styled_title(" Clear Config - [←→]Choose [Enter]Confirm [Esc]Cancel "))
+            .style(Style::reset().fg(COLOR_ERROR_BORDER));
+        let inner = block.inner(rect);
+        f.render_widget(block, rect);
+
+        let text = format!(
+            " {} addons and {} scan paths are configured.\n\n \
+             Clear addons & scan paths: launch options and profiles are kept.\n \
+             Reset everything: also removes launch options and profiles.\n\n \
+             A backup of the current config is saved next to it first.",
+            self.config.addons.len(),
+            self.config.folders.len()
+        );
+        let rows = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(inner);
+        f.render_widget(Paragraph::new(text).style(Style::reset()), rows[0]);
+
+        let mut spans = Vec::new();
+        for (i, option) in CLEAR_OPTIONS.iter().enumerate() {
+            let label = format!(" [{}] ", option);
+            if i == selected {
+                spans.push(Span::styled(label, Style::reset().add_modifier(MODIFIER_REVERSED)));
+            } else {
+                spans.push(Span::raw(label));
+            }
+            spans.push(Span::raw("   "));
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), rows[1]);
     }
 
     pub(super) fn render_profiles_popup(&mut self, f: &mut Frame) {

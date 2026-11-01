@@ -150,15 +150,39 @@ impl Config {
 
     /// Copy an unparseable config aside so the empty default saved on exit doesn't destroy it.
     fn backup_invalid(path: &Path) -> io::Result<PathBuf> {
+        let backup = Self::backup_path(path, "invalid");
+        fs::copy(path, &backup)?;
+        Ok(backup)
+    }
+
+    /// `<config>.<tag>-<unix time>` next to `path`.
+    pub fn backup_path(path: &Path, tag: &str) -> PathBuf {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
         let mut name = path.file_name().unwrap_or_default().to_os_string();
-        name.push(format!(".invalid-{}", stamp));
-        let backup = path.with_file_name(name);
-        fs::copy(path, &backup)?;
-        Ok(backup)
+        name.push(format!(".{}-{}", tag, stamp));
+        path.with_file_name(name)
+    }
+
+    /// Forget all addons and scan paths (and the tree state, exclusions and missing lists that go with
+    /// them). Launch options and profiles are kept; profiles match again once the same folders are added.
+    pub fn clear_addons(&mut self) {
+        self.addons.clear();
+        self.addon_order.clear();
+        self.folders.clear();
+        self.tree_expanded.clear();
+        self.excluded_paths.clear();
+        self.missing_addons.clear();
+        self.missing_scan_paths.clear();
+    }
+
+    /// Back to a fresh config: also drops launch options and profiles (path suggestions setting is kept).
+    pub fn reset(&mut self) {
+        let show_suggestions = self.settings.show_suggestions;
+        *self = Config::default();
+        self.settings.show_suggestions = show_suggestions;
     }
 
     pub fn to_json(&self) -> serde_json::Result<String> {

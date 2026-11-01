@@ -143,6 +143,25 @@ fn test_add_mode_error_title() {
     assert_shows(&render(&mut app, 100, 24), &["Add Addon/Folder", "path not found"]);
 }
 
+fn open_clear_confirm(app: &mut App) {
+    let index = app.get_menu_commands().iter().position(|(n, _, _)| *n == "Clear Config…").unwrap();
+    press(app, KeyCode::Char('m'));
+    for _ in 0..index {
+        press(app, KeyCode::Down);
+    }
+    press(app, KeyCode::Enter);
+}
+
+#[test]
+fn test_clear_confirm_popup() {
+    let mut app = app(config());
+    open_clear_confirm(&mut app);
+    assert_shows(
+        &render(&mut app, 100, 24),
+        &["Clear Config", "3 addons and 0 scan paths", "[Clear addons & scan paths]", "[Reset everything]", "[Cancel]"],
+    );
+}
+
 /// Every screen and popup must draw without panicking at any terminal size, including tiny ones.
 #[test]
 fn test_no_panic_at_any_size() {
@@ -153,6 +172,7 @@ fn test_no_panic_at_any_size() {
         ("help", |a| press(a, KeyCode::Char('h'))),
         ("launch options", |a| press(a, KeyCode::Char('e'))),
         ("profiles", |a| press(a, KeyCode::Char('o'))),
+        ("clear confirm", |a| open_clear_confirm(a)),
         ("profile name", |a| {
             press(a, KeyCode::Char('o'));
             press(a, KeyCode::Char('n'));

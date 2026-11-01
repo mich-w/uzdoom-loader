@@ -550,3 +550,51 @@ fn test_move_collapsed_folder_past_collapsed_folder() {
     press(&mut app, KeyCode::Char('+'));
     assert_eq!(file_labels(&app).first().map(String::as_str), Some("addon00.pk3"));
 }
+
+/// Open the command menu and run the entry called `name`.
+fn run_menu_entry(app: &mut App, name: &str) {
+    use crossterm::event::KeyCode;
+    let index = app
+        .get_menu_commands()
+        .iter()
+        .position(|(n, _, _)| *n == name)
+        .unwrap_or_else(|| panic!("no menu entry {:?}", name));
+    press(app, KeyCode::Char('m'));
+    for _ in 0..index {
+        press(app, KeyCode::Down);
+    }
+    press(app, KeyCode::Enter);
+}
+
+#[test]
+fn test_clear_config_from_menu_with_backup() {
+    use crossterm::event::KeyCode;
+    let dir = std::env::temp_dir().join(format!("uzdoom-ui-clear-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut config = sample_config();
+    config.settings.warp = "7".to_string();
+    let mut app = App::new(config, dir.join("config.json"), "uzdoom", true);
+
+    run_menu_entry(&mut app, "Clear Config…");
+    assert!(app.is_popup_active());
+    press(&mut app, KeyCode::Enter); // Cancel is preselected
+    assert!(!app.is_popup_active());
+    assert_eq!(file_labels(&app).len(), 3, "cancel keeps everything");
+
+    run_menu_entry(&mut app, "Clear Config…");
+    press(&mut app, KeyCode::Left);
+    press(&mut app, KeyCode::Left); // -> "Clear addons & scan paths"
+    press(&mut app, KeyCode::Enter);
+    assert!(app.get_tree_items().is_empty());
+
+    let saved = Config::load(&dir.join("config.json"));
+    assert!(saved.addons.is_empty());
+    assert_eq!(saved.settings.warp, "7", "launch options are kept");
+    let backup = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .find(|e| e.file_name().to_string_lossy().starts_with("config.json.before-clear-"))
+        .expect("a backup is written");
+    assert_eq!(Config::load(&backup.path()).addons.len(), 3, "the backup has the old addons");
+}

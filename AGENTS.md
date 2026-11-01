@@ -155,6 +155,11 @@ Things that are easy to get wrong:
   are added disabled) and recomputes the missing lists. If parsing fails, the file is copied to
   `<name>.invalid-<unix time>` and an empty default is returned with `load_warning` set (shown in
   the message bar).
+- **Clearing.** `Config::clear_addons()` empties addons, order, scan paths, tree state, exclusions and
+  the missing lists but keeps `settings` and `profiles`; `reset()` returns to defaults (keeps only
+  `show_suggestions`). The UI (`App::clear_config`, menu-only via `MenuAction::ClearConfig` /
+  `FolderMenuAction::ClearConfig`, confirmation in `clear_confirm` with Cancel preselected) first saves
+  the current config to `Config::backup_path(file, "before-clear")`.
 - **Saving.** `Config::save()` is atomic (writes `<file>.tmp`, then renames). The TUI autosaves at most
   once per `AUTOSAVE_INTERVAL_MS` when the serialized config changed (`App::autosave`), and saves again
   on exit.

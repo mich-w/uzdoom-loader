@@ -61,6 +61,21 @@ impl App {
             self.handle_launch_config_key(event);
             return;
         }
+        if let Some(selected) = self.clear_confirm {
+            let count = CLEAR_OPTIONS.len();
+            match key {
+                KeyCode::Esc => self.clear_confirm = None,
+                KeyCode::Enter => self.clear_config(selected),
+                KeyCode::Left | KeyCode::Up | KeyCode::BackTab => {
+                    self.clear_confirm = Some((selected + count - 1) % count);
+                }
+                KeyCode::Right | KeyCode::Down | KeyCode::Tab => {
+                    self.clear_confirm = Some((selected + 1) % count);
+                }
+                _ => {}
+            }
+            return;
+        }
         if self.profiles_popup.is_some() {
             self.handle_profiles_key(event);
             return;
@@ -569,6 +584,9 @@ impl App {
 
     /// Wheel scrolls whatever is on top; a click selects in the Addons and Scan Paths lists.
     pub fn handle_mouse_event(&mut self, mouse: MouseEvent) {
+        if self.clear_confirm.is_some() {
+            return;
+        }
         if self.launch_error_mode {
             match mouse.kind {
                 MouseEventKind::ScrollDown => self.scroll_launch_error(MOUSE_SCROLL_LINES as isize),

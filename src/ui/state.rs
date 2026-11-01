@@ -49,6 +49,7 @@ impl App {
             missing_report_text: String::new(),
             launch_options: None,
             profiles_popup: None,
+            clear_confirm: None,
             filter: String::new(),
             filter_cursor: None,
             launch_error_output: String::new(),
@@ -278,6 +279,7 @@ impl App {
     pub fn is_popup_active(&self) -> bool {
         self.launch_options.is_some()
             || self.profiles_popup.is_some()
+            || self.clear_confirm.is_some()
             || self.menu_mode
             || self.help_mode
             || self.folder_menu_mode

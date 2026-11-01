@@ -78,6 +78,7 @@
 - [x] Profiles (`O`, `--profile NAME`): save, load, update, rename and delete named setups
 - [x] Filter the Addons tree by file name (`/`)
 - [x] Moving a folder group works when folders are collapsed (`Config::move_run`)
+- [x] Clear Config (menu): clear addons & scan paths or reset everything, with a backup first
 - [x] Add folders/addons from inside the TUI, including when the config is empty
 
 ### TUI

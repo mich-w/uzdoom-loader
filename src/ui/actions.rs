@@ -14,6 +14,7 @@ impl App {
                 FolderMenuAction::DeselectAllFolders,
             ),
             ("Rescan Folders", "R     ", FolderMenuAction::RescanFolders),
+            ("Clear Config…", "      ", FolderMenuAction::ClearConfig),
             (
                 "Switch to Addons",
                 "Tab   ",
@@ -27,6 +28,7 @@ impl App {
         self.folder_menu_mode = false;
         match action {
             FolderMenuAction::AddFolder => self.enter_folder_add_mode(),
+            FolderMenuAction::ClearConfig => self.clear_confirm = Some(CLEAR_CANCEL),
             FolderMenuAction::RemoveFolder => self.remove_scan_paths(),
             FolderMenuAction::SelectAllFolders => {
                 self.config.select_all_folders();
@@ -73,6 +75,7 @@ impl App {
             MenuAction::LaunchConfig => self.action_launch_config(),
             MenuAction::StopGame => self.action_stop_game(),
             MenuAction::Profiles => self.action_profiles(),
+            MenuAction::ClearConfig => self.clear_confirm = Some(CLEAR_CANCEL),
             MenuAction::ToggleConsoleAutoscroll => self.console_autoscroll = !self.console_autoscroll,
             MenuAction::Quit => self.action_quit(),
         }
@@ -298,6 +301,40 @@ impl App {
         }
     }
 
+    /// Run the chosen clear-config option after saving a backup of the current config.
+    pub(super) fn clear_config(&mut self, option: usize) {
+        self.clear_confirm = None;
+        if option == CLEAR_CANCEL {
+            return;
+        }
+        let backup = Config::backup_path(&self.config_file, "before-clear");
+        if let Err(e) = self.config.save(&backup) {
+            self.message = format!("Not cleared: could not write the backup {}: {}", backup.display(), e);
+            return;
+        }
+        let (addons, folders) = (self.config.addons.len(), self.config.folders.len());
+        if option == 0 {
+            self.config.clear_addons();
+        } else {
+            self.config.reset();
+        }
+        self.filter.clear();
+        self.filter_cursor = None;
+        self.select_item(0);
+        self.scan_selected = 0;
+        let saved = self.config.save(&self.config_file);
+        let what = if option == 0 { "Cleared:" } else { "Reset the config:" };
+        self.message = format!(
+            "{} {} addons and {} scan paths removed. Backup: {}{}",
+            what,
+            addons,
+            folders,
+            display_path(&backup.to_string_lossy()),
+            saved.err().map(|e| format!(" (saving failed: {})", e)).unwrap_or_default()
+        );
+        info!("{}", self.message);
+    }
+
     pub(super) fn action_profiles(&mut self) {
         let mut popup = ProfilesPopup::default();
         let active = self
@@ -378,6 +415,7 @@ impl App {
                 ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
                 ("Toggle Path Suggestions", "    ", MenuAction::ToggleSuggestions),
                 ("Check Missing Files", "    ", MenuAction::RescanMissing),
+                ("Clear Config…", "    ", MenuAction::ClearConfig),
                 ("Launch Options", "E   ", MenuAction::LaunchConfig),
                 ("Profiles", "O   ", MenuAction::Profiles),
             ]
