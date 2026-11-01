@@ -25,10 +25,10 @@ impl App {
     }
 
     pub fn execute_folder_menu_action(&mut self, action: FolderMenuAction) {
-        self.folder_menu_mode = false;
+        self.popup = None;
         match action {
             FolderMenuAction::AddFolder => self.enter_folder_add_mode(),
-            FolderMenuAction::ClearConfig => self.clear_confirm = Some(CLEAR_CANCEL),
+            FolderMenuAction::ClearConfig => self.popup = Some(Popup::ClearConfirm(CLEAR_CANCEL)),
             FolderMenuAction::RemoveFolder => self.remove_scan_paths(),
             FolderMenuAction::SelectAllFolders => {
                 self.config.select_all_folders();
@@ -46,12 +46,11 @@ impl App {
     }
 
     pub fn toggle_menu(&mut self) {
-        self.menu_mode = !self.menu_mode;
-        if self.menu_mode {
-            let _commands = self.get_menu_commands();
-            self.menu_list_state.select(Some(0));
+        if matches!(self.popup, Some(Popup::Menu)) {
+            self.popup = None;
         } else {
-            self.menu_list_state.select(None);
+            self.popup = Some(Popup::Menu);
+            self.menu_list_state.select(Some(0));
         }
     }
 
@@ -75,7 +74,7 @@ impl App {
             MenuAction::LaunchConfig => self.action_launch_config(),
             MenuAction::StopGame => self.action_stop_game(),
             MenuAction::Profiles => self.action_profiles(),
-            MenuAction::ClearConfig => self.clear_confirm = Some(CLEAR_CANCEL),
+            MenuAction::ClearConfig => self.popup = Some(Popup::ClearConfirm(CLEAR_CANCEL)),
             MenuAction::ToggleConsoleAutoscroll => self.console_view.follow = !self.console_view.follow,
             MenuAction::Quit => self.action_quit(),
         }
@@ -276,7 +275,7 @@ impl App {
         }
         report.push_str("Use R to search for them, C to remove them from the config, or I to ignore.\n");
         self.set_report_text(report, false);
-        self.missing_report_mode = true;
+        self.popup = Some(Popup::MissingReport);
     }
 
     pub(super) fn action_rescan_missing(&mut self) {
@@ -292,7 +291,7 @@ impl App {
 
     /// Run the chosen clear-config option after saving a backup of the current config.
     pub(super) fn clear_config(&mut self, option: usize) {
-        self.clear_confirm = None;
+        self.popup = None;
         if option == CLEAR_CANCEL {
             return;
         }
@@ -332,7 +331,7 @@ impl App {
             .as_ref()
             .and_then(|name| self.config.profiles.keys().position(|n| n == name));
         popup.list_state.select(Some(active.unwrap_or(0)));
-        self.profiles_popup = Some(popup);
+        self.popup = Some(Popup::Profiles(popup));
     }
 
     pub(super) fn load_profile(&mut self, name: &str) {
@@ -365,7 +364,7 @@ impl App {
         if !configured.is_empty() && !executables.iter().any(|(e, _)| e == configured) {
             executables.push((configured.to_string(), crate::utils::find_in_path(configured)));
         }
-        self.launch_options = Some(LaunchOptionsEdit {
+        self.popup = Some(Popup::LaunchOptions(LaunchOptionsEdit {
             backup: settings.clone(),
             focus: LaunchOptionsEdit::EXEC,
             executables,
@@ -375,7 +374,7 @@ impl App {
             pre_cursor: settings.pre_args.chars().count(),
             post_cursor: settings.post_args.chars().count(),
             iwads,
-        });
+        }));
     }
 
     pub(super) fn action_quit(&mut self) {

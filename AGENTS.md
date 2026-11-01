@@ -159,7 +159,7 @@ Things that are easy to get wrong:
 - **Clearing.** `Config::clear_addons()` empties addons, order, scan paths, tree state, exclusions and
   the missing lists but keeps `settings` and `profiles`; `reset()` returns to defaults (keeps only
   `show_suggestions`). The UI (`App::clear_config`, menu-only via `MenuAction::ClearConfig` /
-  `FolderMenuAction::ClearConfig`, confirmation in `clear_confirm` with Cancel preselected) first saves
+  `FolderMenuAction::ClearConfig`, confirmation in `Popup::ClearConfirm` with Cancel preselected) first saves
   the current config to `Config::backup_path(file, "before-clear")`.
 - **Saving.** `Config::save()` is atomic (writes `<file>.tmp`, then renames). The TUI autosaves at most
   once per `AUTOSAVE_INTERVAL_MS` when the serialized config changed (`App::autosave`), and saves again
@@ -204,19 +204,21 @@ the last console lines.
 Each child module is an `impl App` block that starts with `use super::*;`. Methods called from another
 module are `pub(super)`. `App` fields are private to `ui` and visible to all of its children.
 
-`run_tui()` polls every `TUI_POLL_INTERVAL_MS` (16 ms) and redraws every iteration. `App` holds
-everything as flat fields. Modes are booleans or `Option`s, and `handle_key()` checks them in this order:
-folder add mode → add mode → folder menu → command menu → launch error → Launch Options → help →
-missing report → tab switching → per-tab handlers. Some keys are handled earlier in `run_tui()`
-itself: Enter/Esc clear the message bar, and Esc closes or cancels the missing report. `Ctrl+C` quits from
-anywhere.
+`run_tui()` polls every `TUI_POLL_INTERVAL_MS` (16 ms) and redraws every iteration. Whatever is on top of
+the tabs is `App::popup: Option<Popup>` (menu, folder menu, help, missing report, launch error, Clear
+Config confirmation, Profiles, Launch Options, or the Add path input), so at most one is open. `handle_key()`,
+`draw()` and the mouse wheel each `match` on it first, and fall through to tab switching and the
+per-tab handlers when it is `None`. `is_popup_active()` means any popup except the path input
+(`is_add_mode()`). A failed game exit opens `Popup::LaunchError` only when no popup holding input is
+open; otherwise the exit message stays in the message bar. The event loop dismisses the message bar
+with Enter/Esc first. `Ctrl+C` quits from anywhere.
 
 All text fields (path inputs and Launch Options) go through `input::edit_text()`. In those modes, only
 `Esc`, `Tab`, `↑↓`, `Enter` (and ←→ on Launch Options selectors) are commands; every other key is text. Both path
-inputs use `AddMode` (`folders_only` tells them apart). Suggestions are refreshed on every edit, and
+inputs are `Popup::AddPath(AddMode)` (`folders_only` tells them apart). Suggestions are refreshed on every edit, and
 nothing is highlighted until ↑/↓ is pressed, so Enter confirms the typed path by default. An invalid path
-keeps the input open and shows `AddMode::error` in its title. Launch Options (`App::launch_options:
-Option<LaunchOptionsEdit>`) edits `config.settings` in place, keeps a snapshot in `backup`, and restores
+keeps the input open and shows `AddMode::error` in its title. Launch Options (`Popup::LaunchOptions(LaunchOptionsEdit)`)
+edits `config.settings` in place, keeps a snapshot in `backup`, and restores
 it on Esc/Cancel. Its IWAD list comes from `iwad::find_iwads()` when the popup opens.
 
 The Addons tab welcome screen is derived from `config.addons.is_empty()` (`is_welcome()`), not

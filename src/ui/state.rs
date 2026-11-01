@@ -28,30 +28,21 @@ impl App {
             last_saved_json: String::new(),
             last_autosave_check: Instant::now(),
             scan_selected: 0,
-            add_mode: None,
             sug_list_state: ListState::default(),
             current_tab: Tab::Addons,
             folder_list_state: ListState::default(),
             folder_list_rect: None,
-            folder_add_mode: None,
-            folder_menu_mode: false,
             folder_menu_list_state: ListState::default(),
-            menu_mode: false,
             menu_list_state: ListState::default(),
-            help_mode: false,
             help_list_state: ListState::default(),
-            missing_report_mode: false,
             missing_report_option: 2,
             missing_report_text: String::new(),
-            launch_options: None,
-            profiles_popup: None,
-            clear_confirm: None,
+            popup: None,
             click_regions: Vec::new(),
             scrollbar_drag: None,
             filter: String::new(),
             filter_cursor: None,
             launch_error_output: String::new(),
-            launch_error_mode: false,
             launch_error_title: String::new(),
             scan_progress: Arc::default(),
             scan_total: 0,
@@ -149,7 +140,11 @@ impl App {
                 self.launch_error_title = message;
                 self.launch_error_output = self.console_output[tail_start..].join("\n");
                 self.launch_error_view = ScrollText::following();
-                self.launch_error_mode = true;
+                // Don't replace a popup that holds unsaved input; the message bar and Console still
+                // show what happened.
+                if matches!(self.popup, None | Some(Popup::Menu | Popup::Help)) {
+                    self.popup = Some(Popup::LaunchError);
+                }
             }
         }
     }
@@ -219,7 +214,7 @@ impl App {
             "Removed {} missing addons and {} missing scan paths from the config.",
             addon_count, scan_path_count
         );
-        self.missing_report_mode = false;
+        self.popup = None;
     }
 
     pub(super) fn scroll_list_state(list: &mut ListState, count: usize, scroll_down: bool) {
@@ -235,11 +230,11 @@ impl App {
     }
 
     pub fn enter_add_mode(&mut self) {
-        self.add_mode = Some(AddMode::new(self.config.settings.show_suggestions, false));
+        self.popup = Some(Popup::AddPath(AddMode::new(self.config.settings.show_suggestions, false)));
     }
 
     pub fn enter_folder_add_mode(&mut self) {
-        self.folder_add_mode = Some(AddMode::new(self.config.settings.show_suggestions, true));
+        self.popup = Some(Popup::AddPath(AddMode::new(self.config.settings.show_suggestions, true)));
     }
 
     /// Split path input into (directory to list, file name prefix to match).
@@ -260,22 +255,18 @@ impl App {
     }
 
     pub fn is_add_mode(&self) -> bool {
-        self.add_mode.is_some()
+        matches!(self.popup, Some(Popup::AddPath(_)))
     }
 
     pub fn is_popup_active(&self) -> bool {
-        self.launch_options.is_some()
-            || self.profiles_popup.is_some()
-            || self.clear_confirm.is_some()
-            || self.menu_mode
-            || self.help_mode
-            || self.folder_menu_mode
-            || self.missing_report_mode
-            || self.launch_error_mode
+        self.popup.as_ref().is_some_and(|p| !matches!(p, Popup::AddPath(_)))
     }
 
     pub(super) fn active_path_input(&mut self) -> Option<&mut AddMode> {
-        self.folder_add_mode.as_mut().or(self.add_mode.as_mut())
+        match self.popup.as_mut() {
+            Some(Popup::AddPath(mode)) => Some(mode),
+            _ => None,
+        }
     }
 
     /// Add the typed path: a folder (scanned recursively) or a single WAD/PK3 file. Keeps the input
@@ -311,8 +302,7 @@ impl App {
 
         info!("{}", self.message);
         self.config.check_addon_paths();
-        self.add_mode = None;
-        self.folder_add_mode = None;
+        self.popup = None;
     }
 
     pub(super) fn current_item(&self) -> Option<TreeItem> {
@@ -426,7 +416,10 @@ impl App {
 
     /// Close Launch Options, either saving the edited settings or restoring the ones it was opened with.
     pub(super) fn close_launch_config(&mut self, save: bool) {
-        let Some(edit) = self.launch_options.take() else {
+        if !matches!(self.popup, Some(Popup::LaunchOptions(_))) {
+            return;
+        }
+        let Some(Popup::LaunchOptions(edit)) = self.popup.take() else {
             return;
         };
         if save {

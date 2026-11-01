@@ -8,10 +8,7 @@ impl App {
             return;
         };
         match key.code {
-            KeyCode::Esc => {
-                self.add_mode = None;
-                self.folder_add_mode = None;
-            }
+            KeyCode::Esc => self.popup = None,
             KeyCode::Tab => {
                 mode.show_suggestions = !mode.show_suggestions;
                 mode.refresh_suggestions();
@@ -41,52 +38,17 @@ impl App {
             self.action_quit();
             return;
         }
-        if self.add_mode.is_some() || self.folder_add_mode.is_some() {
-            self.handle_path_input_key(event);
-            return;
-        }
-        if self.folder_menu_mode {
-            self.handle_folder_menu_key(key);
-            return;
-        }
-        if self.menu_mode {
-            self.handle_menu_key(key);
-            return;
-        }
-        if self.launch_error_mode {
-            self.handle_launch_error_key(key);
-            return;
-        }
-        if self.launch_options.is_some() {
-            self.handle_launch_config_key(event);
-            return;
-        }
-        if let Some(selected) = self.clear_confirm {
-            let count = CLEAR_OPTIONS.len();
-            match key {
-                KeyCode::Esc => self.clear_confirm = None,
-                KeyCode::Enter => self.clear_config(selected),
-                KeyCode::Left | KeyCode::Up | KeyCode::BackTab => {
-                    self.clear_confirm = Some((selected + count - 1) % count);
-                }
-                KeyCode::Right | KeyCode::Down | KeyCode::Tab => {
-                    self.clear_confirm = Some((selected + 1) % count);
-                }
-                _ => {}
-            }
-            return;
-        }
-        if self.profiles_popup.is_some() {
-            self.handle_profiles_key(event);
-            return;
-        }
-        if self.help_mode {
-            self.handle_help_key(key);
-            return;
-        }
-        if self.missing_report_mode {
-            self.handle_missing_report_key(key);
-            return;
+        match &self.popup {
+            Some(Popup::AddPath(_)) => return self.handle_path_input_key(event),
+            Some(Popup::FolderMenu) => return self.handle_folder_menu_key(key),
+            Some(Popup::Menu) => return self.handle_menu_key(key),
+            Some(Popup::LaunchError) => return self.handle_launch_error_key(key),
+            Some(Popup::LaunchOptions(_)) => return self.handle_launch_config_key(event),
+            Some(Popup::ClearConfirm(selected)) => return self.handle_clear_confirm_key(key, *selected),
+            Some(Popup::Profiles(_)) => return self.handle_profiles_key(event),
+            Some(Popup::Help) => return self.handle_help_key(key),
+            Some(Popup::MissingReport) => return self.handle_missing_report_key(key),
+            None => {}
         }
         if self.filter_cursor.is_some() && self.current_tab == Tab::Addons {
             self.handle_filter_key(event);
@@ -119,9 +81,7 @@ impl App {
     pub(super) fn handle_folder_menu_key(&mut self, key: KeyCode) {
         let count = Self::get_folder_menu_commands().len();
         match key {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
-                self.folder_menu_mode = false;
-            }
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => self.popup = None,
             KeyCode::Up | KeyCode::Char('k') => {
                 if let Some(current) = self.folder_menu_list_state.selected() {
                     if current > 0 {
@@ -185,7 +145,7 @@ impl App {
         let page = 10;
         match key {
             KeyCode::Esc | KeyCode::Enter => {
-                self.launch_error_mode = false;
+                self.popup = None;
                 self.launch_error_output.clear();
             }
             KeyCode::Up | KeyCode::Char('k') => self.launch_error_view.scroll_by(-1),
@@ -200,7 +160,7 @@ impl App {
 
     pub(super) fn handle_launch_config_key(&mut self, key: KeyEvent) {
         type L = LaunchOptionsEdit;
-        let Some(edit) = self.launch_options.as_mut() else {
+        let Some(Popup::LaunchOptions(edit)) = self.popup.as_mut() else {
             return;
         };
         let settings = &mut self.config.settings;
@@ -264,9 +224,7 @@ impl App {
     pub(super) fn handle_help_key(&mut self, key: KeyCode) {
         let count = Self::get_help_items().len();
         match key {
-            KeyCode::Esc | KeyCode::Char('h') => {
-                self.help_mode = false;
-            }
+            KeyCode::Esc | KeyCode::Char('h') => self.popup = None,
             KeyCode::Up | KeyCode::Char('k') => {
                 if let Some(current) = self.help_list_state.selected() {
                     if current > 0 {
@@ -293,7 +251,7 @@ impl App {
                     self.scan_cancel.store(true, Ordering::SeqCst);
                     self.scan_interrupted = true;
                 } else {
-                    self.missing_report_mode = false;
+                    self.popup = None;
                 }
             }
             KeyCode::Char('c') => {
@@ -311,7 +269,7 @@ impl App {
             KeyCode::Enter => match self.missing_report_option {
                 0 => self.rescan_missing_in_report(),
                 1 => self.clear_missing_in_report(),
-                _ => self.missing_report_mode = false,
+                _ => self.popup = None,
             },
             KeyCode::Up | KeyCode::Char('k') => self.report_view.scroll_by(-1),
             KeyCode::Down | KeyCode::Char('j') => self.report_view.scroll_by(1),
@@ -324,7 +282,7 @@ impl App {
         let last = folder_count.saturating_sub(1);
         match key {
             KeyCode::Char('m') => {
-                self.folder_menu_mode = true;
+                self.popup = Some(Popup::FolderMenu);
                 self.folder_menu_list_state.select(Some(0));
             }
             KeyCode::Char('a') => self.config.select_all_folders(),
@@ -372,9 +330,7 @@ impl App {
             KeyCode::Char('m') => {
                 self.toggle_menu();
             }
-            KeyCode::Char('h') => {
-                self.help_mode = !self.help_mode;
-            }
+            KeyCode::Char('h') => self.popup = Some(Popup::Help),
             KeyCode::Char('t') | KeyCode::Char('T') => self.action_stop_game(),
             KeyCode::Char('e') => self.action_launch_config(),
             KeyCode::Char('o') | KeyCode::Char('O') => self.action_profiles(),
@@ -382,9 +338,24 @@ impl App {
         }
     }
 
+    fn handle_clear_confirm_key(&mut self, key: KeyCode, selected: usize) {
+        let count = CLEAR_OPTIONS.len();
+        match key {
+            KeyCode::Esc => self.popup = None,
+            KeyCode::Enter => self.clear_config(selected),
+            KeyCode::Left | KeyCode::Up | KeyCode::BackTab => {
+                self.popup = Some(Popup::ClearConfirm((selected + count - 1) % count));
+            }
+            KeyCode::Right | KeyCode::Down | KeyCode::Tab => {
+                self.popup = Some(Popup::ClearConfirm((selected + 1) % count));
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn handle_profiles_key(&mut self, key: KeyEvent) {
         let names: Vec<String> = self.config.profiles.keys().cloned().collect();
-        let Some(popup) = self.profiles_popup.as_mut() else {
+        let Some(Popup::Profiles(popup)) = self.popup.as_mut() else {
             return;
         };
 
@@ -434,7 +405,7 @@ impl App {
             popup.confirm_delete = false;
         }
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('o') => self.profiles_popup = None,
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('o') => self.popup = None,
             KeyCode::Up | KeyCode::Char('k') => popup.list_state.select(Some(selected.saturating_sub(1))),
             KeyCode::Down | KeyCode::Char('j') => {
                 popup.list_state.select(Some((selected + 1).min(names.len().saturating_sub(1))));
@@ -474,7 +445,7 @@ impl App {
             }
             KeyCode::Enter => {
                 if let Some(name) = current {
-                    self.profiles_popup = None;
+                    self.popup = None;
                     self.load_profile(&name);
                 }
             }
@@ -574,10 +545,10 @@ impl App {
             }
             _ => {}
         }
-        if self.clear_confirm.is_some() {
+        if matches!(self.popup, Some(Popup::ClearConfirm(_))) {
             return;
         }
-        if self.launch_error_mode {
+        if matches!(self.popup, Some(Popup::LaunchError)) {
             match mouse.kind {
                 MouseEventKind::ScrollDown => self.launch_error_view.scroll_by(MOUSE_SCROLL_LINES as isize),
                 MouseEventKind::ScrollUp => self.launch_error_view.scroll_by(-(MOUSE_SCROLL_LINES as isize)),
@@ -585,10 +556,7 @@ impl App {
             }
             return;
         }
-        if self.launch_options.is_some()
-            || self.add_mode.is_some()
-            || self.folder_add_mode.is_some()
-        {
+        if matches!(self.popup, Some(Popup::LaunchOptions(_) | Popup::AddPath(_))) {
             return;
         }
         let direction: isize = match mouse.kind {
@@ -598,24 +566,19 @@ impl App {
         };
         let down = direction > 0;
 
-        if let Some(popup) = self.profiles_popup.as_mut() {
-            let count = self.config.profiles.len();
-            if count > 0 {
-                Self::scroll_list_state(&mut popup.list_state, count, down);
+        let profile_count = self.config.profiles.len();
+        match self.popup.as_mut() {
+            Some(Popup::Profiles(popup)) => {
+                if profile_count > 0 {
+                    Self::scroll_list_state(&mut popup.list_state, profile_count, down);
+                }
             }
-        } else if self.help_mode {
-            let count = Self::get_help_items().len();
-            Self::scroll_list_state(&mut self.help_list_state, count, down);
-        } else if self.missing_report_mode {
-            self.report_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize);
-        } else if self.menu_mode {
-            let count = self.get_menu_commands().len();
-            Self::scroll_list_state(&mut self.menu_list_state, count, down);
-        } else if self.folder_menu_mode {
-            let count = Self::get_folder_menu_commands().len();
-            Self::scroll_list_state(&mut self.folder_menu_list_state, count, down);
-        } else {
-            match self.current_tab {
+            Some(Popup::Help) => self.scroll_by(ScrollTarget::Help, direction),
+            Some(Popup::Menu) => self.scroll_by(ScrollTarget::Menu, direction),
+            Some(Popup::FolderMenu) => self.scroll_by(ScrollTarget::FolderMenu, direction),
+            Some(Popup::MissingReport) => self.report_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
+            Some(_) => {}
+            None => match self.current_tab {
                 Tab::Console => self.console_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
                 Tab::ScanPaths => {
                     let last = self.config.folders.len().saturating_sub(1);
@@ -626,7 +589,7 @@ impl App {
                     let index = (self.selected_item as isize + direction).clamp(0, last as isize);
                     self.select_item(index as usize);
                 }
-            }
+            },
         }
     }
 
@@ -642,9 +605,7 @@ impl App {
             ClickTarget::DismissMessage => self.message.clear(),
             ClickTarget::Backdrop { closes } => {
                 if closes {
-                    self.menu_mode = false;
-                    self.help_mode = false;
-                    self.folder_menu_mode = false;
+                    self.popup = None;
                 }
             }
             ClickTarget::TreeList => self.click_tree(mouse, area),
@@ -681,7 +642,7 @@ impl App {
             ClickTarget::ProfileList => {
                 let double = self.is_double_click(mouse);
                 let count = self.config.profiles.len();
-                if let Some(popup) = self.profiles_popup.as_mut() {
+                if let Some(Popup::Profiles(popup)) = self.popup.as_mut() {
                     let index = row_in(popup.list_state.offset());
                     if index < count {
                         popup.list_state.select(Some(index));
@@ -701,18 +662,18 @@ impl App {
                 }
             }
             ClickTarget::LaunchField(field) => {
-                if let Some(edit) = self.launch_options.as_mut() {
+                if let Some(Popup::LaunchOptions(edit)) = self.popup.as_mut() {
                     edit.focus = field;
                 }
             }
             ClickTarget::LaunchArrow(field, code) => {
-                if let Some(edit) = self.launch_options.as_mut() {
+                if let Some(Popup::LaunchOptions(edit)) = self.popup.as_mut() {
                     edit.focus = field;
                 }
                 self.handle_launch_config_key(KeyEvent::new(code, KeyModifiers::NONE));
             }
             ClickTarget::LaunchButton(button) => {
-                if let Some(edit) = self.launch_options.as_mut() {
+                if let Some(Popup::LaunchOptions(edit)) = self.popup.as_mut() {
                     edit.focus = LaunchOptionsEdit::BUTTONS;
                     edit.button = button;
                 }

@@ -73,7 +73,6 @@ pub enum TreeItem {
 }
 
 pub struct App {
-    add_mode: Option<AddMode>,
     config_file: PathBuf,
     config: Config,
     console_output: Vec<String>,
@@ -85,20 +84,15 @@ pub struct App {
     /// Last executable checked for the header, and whether it exists.
     exec_status: (String, bool),
     fake_launch: bool,
-    folder_add_mode: Option<FolderAddMode>,
     folder_list_rect: Option<ratatui::layout::Rect>,
     folder_list_state: ListState,
     folder_menu_list_state: ListState,
-    folder_menu_mode: bool,
     game: Option<run::GameProcess>,
     help_list_state: ListState,
-    help_mode: bool,
     last_mouse_click: Option<Instant>,
     last_mouse_pos: Option<(u16, u16)>,
-    launch_options: Option<LaunchOptionsEdit>,
-    profiles_popup: Option<ProfilesPopup>,
-    /// Clear-config confirmation: selected option (see `CLEAR_OPTIONS`) while it is open.
-    clear_confirm: Option<usize>,
+    /// The popup (or path input) on top of the tabs; at most one at a time.
+    popup: Option<Popup>,
     console_view: ScrollText,
     launch_error_view: ScrollText,
     report_view: ScrollText,
@@ -110,7 +104,6 @@ pub struct App {
     filter: String,
     /// Cursor in `filter` while it is being edited (`/`); `None` when not editing.
     filter_cursor: Option<usize>,
-    launch_error_mode: bool,
     /// Last console lines shown in the Launch Error popup.
     launch_error_output: String,
     /// Exit message, shown in the popup title.
@@ -120,11 +113,9 @@ pub struct App {
     list_rect: Option<ratatui::layout::Rect>,
     list_state: ListState,
     menu_list_state: ListState,
-    menu_mode: bool,
     message: String,
     /// Selected button of the missing report: 0 Rescan, 1 Clear, 2 Ignore (default).
     missing_report_option: usize,
-    missing_report_mode: bool,
     missing_report_text: String,
     running: bool,
     scan_cancel: Arc<AtomicBool>,
@@ -135,6 +126,22 @@ pub struct App {
     scan_selected: usize,
     selected_item: usize,
     sug_list_state: ListState,
+}
+
+/// What is shown on top of the tabs. Keys go to it, it is drawn last, and clicks never reach behind it.
+#[derive(Debug)]
+pub enum Popup {
+    Menu,
+    FolderMenu,
+    Help,
+    MissingReport,
+    LaunchError,
+    /// Clear Config confirmation with the selected option (see `CLEAR_OPTIONS`).
+    ClearConfirm(usize),
+    Profiles(ProfilesPopup),
+    LaunchOptions(LaunchOptionsEdit),
+    /// Add Addon/Folder (Addons tab) or Add Folder (Scan Paths, `folders_only`).
+    AddPath(AddMode),
 }
 
 /// Launch Options popup state. Edits apply to `config.settings` directly; `backup` restores them on
@@ -281,8 +288,6 @@ pub struct AddMode {
     /// Last validation error, shown in the input title.
     pub error: Option<String>,
 }
-
-pub type FolderAddMode = AddMode;
 
 impl AddMode {
     pub fn new(show_suggestions: bool, folders_only: bool) -> Self {
@@ -564,7 +569,7 @@ fn event_loop(
             Event::Key(key) if key.kind == KeyEventKind::Press => {
                 tracing::debug!("Key event: {:?} modifiers: {:?}", key.code, key.modifiers);
                 // Esc first dismisses the message bar; Enter clears it and still does its normal job.
-                let typing = app.add_mode.is_some() || app.folder_add_mode.is_some() || app.filter_cursor.is_some();
+                let typing = app.is_add_mode() || app.filter_cursor.is_some();
                 if !app.message.is_empty() && !app.is_popup_active() && !typing {
                     match key.code {
                         KeyCode::Esc => {

@@ -106,7 +106,7 @@ impl App {
         self.sync_selection(items);
         self.click_regions.clear();
 
-        let is_add_mode = self.is_add_mode() || self.folder_add_mode.is_some();
+        let is_add_mode = self.is_add_mode();
         let chunks = self.calculate_layout(f, is_add_mode);
 
         self.render_header(f, &chunks, is_add_mode);
@@ -120,14 +120,10 @@ impl App {
             self.render_footer(f, &chunks);
         }
 
-        let should_render_addons =
-            !is_add_mode && self.folder_add_mode.is_none() && self.current_tab == Tab::Addons;
+        if !is_add_mode {
+            let content_chunk = chunks[3];
 
-        if !is_add_mode && self.folder_add_mode.is_none() {
-            let content_chunk_index = if is_add_mode { 2 } else { 3 };
-            let content_chunk = chunks[content_chunk_index];
-
-            if self.current_tab == Tab::Addons && should_render_addons {
+            if self.current_tab == Tab::Addons {
                 let list_items = {
                     let welcome = self.is_welcome();
                     let selected_item = self.selected_item;
@@ -149,32 +145,17 @@ impl App {
             }
         }
 
-        if self.folder_menu_mode && !is_add_mode {
-            self.render_folder_menu(f);
-        }
-        if self.menu_mode && !is_add_mode {
-            self.render_command_menu(f);
-        }
-        if self.help_mode && !is_add_mode {
-            self.render_help_popup(f);
-        }
-        if self.missing_report_mode && !is_add_mode {
-            self.render_missing_report_popup(f);
-        }
-        if self.launch_error_mode && !is_add_mode {
-            self.render_error_popup(f);
-        }
-        if self.clear_confirm.is_some() && !is_add_mode {
-            self.render_clear_confirm(f);
-        }
-        if self.profiles_popup.is_some() && !is_add_mode {
-            self.render_profiles_popup(f);
-        }
-        if self.launch_options.is_some() && !is_add_mode {
-            self.render_launch_config_popup(f);
-        }
-        if is_add_mode {
-            self.render_add_mode(f, &chunks);
+        match &self.popup {
+            Some(Popup::Menu) => self.render_command_menu(f),
+            Some(Popup::FolderMenu) => self.render_folder_menu(f),
+            Some(Popup::Help) => self.render_help_popup(f),
+            Some(Popup::MissingReport) => self.render_missing_report_popup(f),
+            Some(Popup::LaunchError) => self.render_error_popup(f),
+            Some(Popup::ClearConfirm(_)) => self.render_clear_confirm(f),
+            Some(Popup::Profiles(_)) => self.render_profiles_popup(f),
+            Some(Popup::LaunchOptions(_)) => self.render_launch_config_popup(f),
+            Some(Popup::AddPath(_)) => self.render_add_mode(f, &chunks),
+            None => {}
         }
     }
 
@@ -245,32 +226,15 @@ impl App {
             ));
         }
 
-        if self.folder_add_mode.is_some() {
-            spans.push(Span::styled(
-                " [ADD FOLDER] ",
-                Style::reset()
-                    .fg(COLOR_ADD_MODE_TEXT)
-                    .add_modifier(MODIFIER_BOLD),
-            ));
-        } else if self.is_add_mode() {
-            let sug_state = if self.config.settings.show_suggestions {
-                "ON"
-            } else {
-                "OFF"
-            };
-            spans.push(Span::styled(
-                format!(" [ADD MODE] [Sug:{}] ", sug_state),
-                Style::reset()
-                    .fg(COLOR_ADD_MODE_TEXT)
-                    .add_modifier(MODIFIER_BOLD),
-            ));
-        } else if self.menu_mode {
-            spans.push(Span::styled(
-                " [MENU] ",
-                Style::reset()
-                    .fg(COLOR_ADD_MODE_TEXT)
-                    .add_modifier(MODIFIER_BOLD),
-            ));
+        let sug_state = if self.config.settings.show_suggestions { "ON" } else { "OFF" };
+        let mode = match &self.popup {
+            Some(Popup::AddPath(mode)) if mode.folders_only => Some(" [ADD FOLDER] ".to_string()),
+            Some(Popup::AddPath(_)) => Some(format!(" [ADD MODE] [Sug:{}] ", sug_state)),
+            Some(Popup::Menu) => Some(" [MENU] ".to_string()),
+            _ => None,
+        };
+        if let Some(mode) = mode {
+            spans.push(Span::styled(mode, Style::reset().fg(COLOR_ADD_MODE_TEXT).add_modifier(MODIFIER_BOLD)));
         }
 
         let title_line = Line::from(vec![
@@ -720,7 +684,7 @@ impl App {
 
     pub(super) fn render_launch_config_popup(&mut self, f: &mut Frame) {
         type L = LaunchOptionsEdit;
-        if self.launch_options.is_none() {
+        if !matches!(self.popup, Some(Popup::LaunchOptions(_))) {
             return;
         }
         let popup_rect = Self::centered_rect(f.area(), 90, 24);
@@ -747,7 +711,7 @@ impl App {
         for field in L::EXEC..=L::POST {
             self.add_click(rows[field], ClickTarget::LaunchField(field));
         }
-        let Some(edit) = self.launch_options.as_ref() else {
+        let Some(Popup::LaunchOptions(edit)) = self.popup.as_ref() else {
             return;
         };
         let settings = &self.config.settings;
@@ -860,7 +824,7 @@ impl App {
     }
 
     pub(super) fn render_clear_confirm(&mut self, f: &mut Frame) {
-        let Some(selected) = self.clear_confirm else {
+        let Some(Popup::ClearConfirm(selected)) = self.popup else {
             return;
         };
         let rect = Self::centered_rect(f.area(), 80, 11);
@@ -923,7 +887,7 @@ impl App {
             .collect();
         let active = self.config.active_profile.clone();
         let modified = self.config.active_profile_modified();
-        let Some(popup) = self.profiles_popup.as_mut() else {
+        let Some(Popup::Profiles(popup)) = self.popup.as_mut() else {
             return;
         };
 
@@ -1114,11 +1078,11 @@ impl App {
 
     pub(super) fn render_add_mode(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
         let add_chunk = chunks[2];
-        if self.folder_add_mode.is_none() && self.add_mode.is_none() {
+        if !self.is_add_mode() {
             return;
         }
         self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
-        let Some(mode) = self.folder_add_mode.as_ref().or(self.add_mode.as_ref()) else {
+        let Some(Popup::AddPath(mode)) = self.popup.as_ref() else {
             return;
         };
 
