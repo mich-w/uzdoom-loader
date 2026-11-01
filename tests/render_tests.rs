@@ -431,3 +431,21 @@ fn test_double_click_tree_toggles_addon_and_folder() {
     let screen = render(&mut app, 100, 24);
     assert!(screen.contains("▶ /doom/mods") && !screen.contains("maps.wad"), "double-click collapses:\n{}", screen);
 }
+
+#[test]
+fn test_esc_closes_missing_report() {
+    let mut config = config();
+    config.check_addon_paths(); // the /doom/mods files don't exist, so all three are missing
+    let mut app = app(config);
+    press(&mut app, KeyCode::Char('m'));
+    let index = app.get_menu_commands().iter().position(|(n, _, _)| *n == "Check Missing Files").unwrap();
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('m'));
+    for _ in 0..index {
+        press(&mut app, KeyCode::Down);
+    }
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, 100, 30), &["Missing Addons Report", "brutal.pk3"]);
+    press(&mut app, KeyCode::Esc);
+    assert!(!render(&mut app, 100, 30).contains("Missing Addons Report"));
+}

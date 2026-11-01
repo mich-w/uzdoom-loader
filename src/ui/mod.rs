@@ -570,16 +570,6 @@ fn event_loop(
                     }
                 }
 
-                if key.code == KeyCode::Esc && app.missing_report_mode {
-                    if app.scan_handle.is_some() {
-                        app.scan_cancel.store(true, Ordering::SeqCst);
-                        app.scan_interrupted = true;
-                    } else {
-                        app.missing_report_mode = false;
-                    }
-                    continue;
-                }
-
                 app.handle_key(key.code, key.modifiers);
             }
             Event::Mouse(mouse) => app.handle_mouse_event(mouse),
