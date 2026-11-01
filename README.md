@@ -85,5 +85,4 @@ IWADs are looked up in `$DOOMWADDIR`, `$DOOMWADPATH`, `~/.config/uzdoom`, `~/.co
 ## Development
 
 See [AGENTS.md](AGENTS.md) for the architecture, data model and conventions, and [CHANGELOG.md](CHANGELOG.md)
-for changes. Run `./scripts/check.sh` (clippy + tests) before committing; `git config core.hooksPath .githooks`
-runs it automatically.
+for changes. Run `./scripts/check.sh` (clippy + tests) before committing.

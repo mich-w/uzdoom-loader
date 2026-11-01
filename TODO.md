@@ -10,7 +10,6 @@
 - [ ] First run from the project folder copies `./uzdoom-loader.json` to `~/.config/uzdoom-loader/config.json`
 
 ### Tooling
-- [ ] Enable the pre-commit hook in this clone: `git config core.hooksPath .githooks`
 - [ ] Install `cargo-llvm-cov` + `llvm-tools` if coverage reports are wanted (`./coverage.sh`)
 
 ### Code
@@ -47,7 +46,7 @@
 - [x] Merge `origin/master` (its console tweak was already superseded locally)
 - [x] No co-author / AI attribution lines in commit messages (history rewritten, rule in AGENTS.md)
 - [x] Rendering tests with ratatui `TestBackend`, including a no-panic sweep from 1x1 to 200x60
-- [x] `scripts/check.sh` (clippy `-D warnings` + tests) and `.githooks/pre-commit`
+- [x] `scripts/check.sh` (clippy `-D warnings` + tests)
 - [x] CLI tests against the real binary (`--launch`, non-TTY output)
 - [x] Stop tracking `uzdoom-loader-bck.json`
 - [x] Split `ui.rs` (~4000 lines) into `src/ui/{mod,state,actions,keys,render}.rs`

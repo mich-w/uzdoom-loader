@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-# Runs scripts/check.sh when the commit touches Rust or Cargo files.
-# Enable once per clone with:  git config core.hooksPath .githooks
-# Skip for one commit with:    git commit --no-verify
-set -euo pipefail
-
-if git diff --cached --name-only | grep -qE '\.rs$|^Cargo\.(toml|lock)$'; then
-    exec "$(git rev-parse --show-toplevel)/scripts/check.sh"
-fi

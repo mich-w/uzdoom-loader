@@ -16,14 +16,11 @@ cargo run -- --folder ~/doom/mods   # import a folder (recursive scan), save con
 cargo run -- a.pk3 b.wad            # import files (enabled), register their parent folders, then TUI
 cargo test                          # all tests (tests/*.rs, run against the lib crate)
 cargo clippy --all-targets          # lint (keep it warning-free)
-./scripts/check.sh                  # clippy with -D warnings + all tests (what the pre-commit hook runs)
+./scripts/check.sh                  # clippy with -D warnings + all tests; run before committing
 ./coverage.sh                       # cargo-llvm-cov → target/coverage/{lcov.info,html/}
 ```
 
 Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-tools`.
-
-The pre-commit hook in `.githooks/` runs `scripts/check.sh` when a commit touches `*.rs` or Cargo files.
-It is not active by default; enable it per clone with `git config core.hooksPath .githooks`.
 
 ### CLI flags (`src/cli.rs`)
 

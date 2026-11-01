@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lint (warnings are errors) and run all tests. Used by .githooks/pre-commit; also fine to run by hand.
+# Lint (warnings are errors) and run all tests. Run before committing.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
