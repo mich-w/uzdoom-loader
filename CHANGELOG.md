@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Mouse support everywhere: tabs, menu items, list rows, buttons (Launch Options, Clear Config, missing
+  report), Launch Options fields and ◀ ▶ arrows, path suggestions, the message bar, every `[X]` key hint
+  in footers and popup titles, and scrollbars (click the track to jump, drag, or click the arrows).
+  Double-click loads a profile or toggles a scan path; clicking outside the menu or help closes it.
 - *Clear Config…* in the menus (Addons and Scan Paths): clear all addons and scan paths (keeping launch
   options and profiles) or reset everything, after saving a `config.json.before-clear-<time>` backup.
 

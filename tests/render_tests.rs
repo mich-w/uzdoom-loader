@@ -1,6 +1,6 @@
 //! Render the real `App::draw` into ratatui's `TestBackend` and check what ends up on screen.
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{backend::TestBackend, Terminal};
 use uzdoom_loader::config::{AddonInfo, Config};
 use uzdoom_loader::ui::App;
@@ -41,7 +41,8 @@ fn render(app: &mut App, width: u16, height: u16) -> String {
         .unwrap();
     let buffer = terminal.backend().buffer().clone();
     (0..height)
-        .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect::<String>())
+        // One char per cell, so a char index in a row is the cell's x coordinate.
+        .map(|y| (0..width).map(|x| buffer[(x, y)].symbol().chars().next().unwrap_or(' ')).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -204,4 +205,185 @@ fn test_no_panic_at_any_size() {
             assert!(result.is_ok(), "{} panicked at {}x{}", name, width, height);
         }
     }
+}
+
+// ---- Mouse --------------------------------------------------------------------------------------
+
+fn mouse(app: &mut App, kind: MouseEventKind, x: u16, y: u16) {
+    app.handle_mouse_event(MouseEvent { kind, column: x, row: y, modifiers: KeyModifiers::NONE });
+}
+
+fn click_at(app: &mut App, x: u16, y: u16) {
+    mouse(app, MouseEventKind::Down(MouseButton::Left), x, y);
+    mouse(app, MouseEventKind::Up(MouseButton::Left), x, y);
+}
+
+/// Cell position of the first occurrence of `needle` on `screen`.
+fn find(screen: &str, needle: &str) -> (u16, u16) {
+    for (y, line) in screen.lines().enumerate() {
+        let chars: Vec<char> = line.chars().collect();
+        let pattern: Vec<char> = needle.chars().collect();
+        if let Some(x) = chars.windows(pattern.len()).position(|w| w == pattern.as_slice()) {
+            return (x as u16, y as u16);
+        }
+    }
+    panic!("{:?} not on screen:\n{}", needle, screen);
+}
+
+/// Draw a frame (which records the click regions), then click on `needle`.
+fn click_text(app: &mut App, width: u16, height: u16, needle: &str) {
+    let screen = render(app, width, height);
+    let (x, y) = find(&screen, needle);
+    click_at(app, x, y);
+}
+
+fn big_app() -> App {
+    let mut config = Config::default();
+    for i in 0..40 {
+        let path = format!("/doom/mods/addon{:02}.pk3", i);
+        config.addons.insert(path.clone(), AddonInfo { path: path.clone(), enabled: false });
+        config.addon_order.push(path);
+    }
+    app(config)
+}
+
+/// The tree row that has the cursor ("▸").
+fn cursor_row(screen: &str) -> String {
+    screen.lines().find(|l| l.contains('▸')).unwrap_or_default().to_string()
+}
+
+#[test]
+fn test_click_tab() {
+    let mut app = app(config());
+    click_text(&mut app, 100, 24, "Scan Paths ");
+    assert_shows(&render(&mut app, 100, 24), &["Scan Paths (0 folders)"]);
+    click_text(&mut app, 100, 24, "Console");
+    assert_shows(&render(&mut app, 100, 24), &["Console ○"]);
+}
+
+#[test]
+fn test_click_footer_hint_and_backdrop_closes_help() {
+    let mut app = app(config());
+    click_text(&mut app, 120, 30, "[H]elp");
+    assert_shows(&render(&mut app, 120, 30), &["Help - [H] to close"]);
+    click_at(&mut app, 0, 0); // outside the popup
+    assert!(!render(&mut app, 120, 30).contains("Help - [H] to close"));
+}
+
+#[test]
+fn test_click_menu_item_and_launch_options_buttons() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('m'));
+    click_text(&mut app, 100, 40, "Launch Options");
+    assert_shows(&render(&mut app, 100, 30), &["Launch Options - "]);
+
+    click_at(&mut app, 0, 0); // backdrop of Launch Options does not close it
+    assert_shows(&render(&mut app, 100, 30), &["Launch Options - "]);
+
+    click_text(&mut app, 100, 30, "(engine default)"); // the Skill field; focuses it and shows ◀ ▶
+    click_text(&mut app, 100, 30, "▶");
+    assert_shows(&render(&mut app, 100, 30), &["1 - I'm too young to die"]);
+    click_text(&mut app, 100, 30, "[OK] Save");
+    let screen = render(&mut app, 100, 30);
+    assert!(!screen.contains("Launch Options - "));
+    assert_shows(&screen, &["Launch options saved."]);
+
+    press(&mut app, KeyCode::Char('e'));
+    assert_shows(&render(&mut app, 100, 30), &["1 - I'm too young to die"]);
+    click_text(&mut app, 100, 30, "[Cancel]");
+    assert!(!render(&mut app, 100, 30).contains("Launch Options - "));
+}
+
+#[test]
+fn test_click_clear_confirm_cancel() {
+    let mut app = app(config());
+    open_clear_confirm(&mut app);
+    click_text(&mut app, 100, 24, "[Cancel]");
+    let screen = render(&mut app, 100, 24);
+    assert!(!screen.contains("Clear Config - "));
+    assert_shows(&screen, &["brutal.pk3"]);
+}
+
+#[test]
+fn test_scrollbar_click_and_drag() {
+    let mut app = big_app();
+    let screen = render(&mut app, 100, 20);
+    // The tree's scrollbar is the last column of the tree box; its ↓ arrow is the bottom cell.
+    let (_, down_y) = screen
+        .lines()
+        .enumerate()
+        .map(|(y, l)| (y, l.chars().nth(99)))
+        .filter(|(_, c)| *c == Some('↓'))
+        .map(|(y, _)| (99u16, y as u16))
+        .next()
+        .expect("tree scrollbar");
+    click_at(&mut app, 99, down_y - 1); // bottom of the track
+    assert!(cursor_row(&render(&mut app, 100, 20)).contains("addon39.pk3"));
+
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 99, down_y - 1);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 99, 0); // drag to the top
+    mouse(&mut app, MouseEventKind::Up(MouseButton::Left), 99, 0);
+    let row = cursor_row(&render(&mut app, 100, 20));
+    assert!(!row.contains("addon"), "dragging to the top selects the folder header: {}", row);
+
+    click_at(&mut app, 99, down_y); // ↓ arrow steps one item
+    assert!(cursor_row(&render(&mut app, 100, 20)).contains("addon00.pk3"));
+}
+
+#[test]
+fn test_click_message_dismisses_it() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, "pk3");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('w')); // refused while filtering -> message
+    click_text(&mut app, 100, 24, "Clear the filter");
+    assert!(!render(&mut app, 100, 24).contains("Clear the filter"));
+}
+
+#[test]
+fn test_double_click_profile_loads_it() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('o'));
+    press(&mut app, KeyCode::Char('n'));
+    type_text(&mut app, "coop");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('d')); // deselect all -> profile modified
+    press(&mut app, KeyCode::Char('o'));
+    let screen = render(&mut app, 100, 24);
+    let (x, y) = find(&screen, "coop ");
+    click_at(&mut app, x, y);
+    click_at(&mut app, x, y);
+    let screen = render(&mut app, 100, 24);
+    assert_shows(&screen, &["Loaded profile 'coop'", "[x] brutal.pk3"]);
+}
+
+#[test]
+fn test_click_suggestion_fills_input() {
+    let dir = std::env::temp_dir().join(format!("uzdoom-render-sug-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("picked.pk3"), b"").unwrap();
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('p'));
+    type_text(&mut app, &format!("{}/", dir.display()));
+    click_text(&mut app, 200, 24, "picked.pk3");
+    assert_shows(&render(&mut app, 200, 24), &[&format!("{}/picked.pk3", dir.display())]);
+}
+
+#[test]
+fn test_click_scan_path_double_click_toggles_checkbox() {
+    let mut config = config();
+    config.folders.insert(
+        "/doom/mods".to_string(),
+        uzdoom_loader::config::FolderInfo { expanded: true, selected: false },
+    );
+    let mut app = app(config);
+    press(&mut app, KeyCode::Tab);
+    let screen = render(&mut app, 120, 24);
+    let (x, y) = find(&screen, "/doom/mods");
+    click_at(&mut app, x, y);
+    click_at(&mut app, x, y);
+    assert_shows(&render(&mut app, 120, 24), &["[x] /doom/mods"]);
 }

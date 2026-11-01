@@ -3,6 +3,44 @@
 use super::*;
 
 impl App {
+    pub(super) fn add_click(&mut self, area: Rect, target: ClickTarget) {
+        if area.width > 0 && area.height > 0 {
+            self.click_regions.push((area, target));
+        }
+    }
+
+    /// Make each `[X]Label` hint of `line` (drawn at `x`, `y`, clipped at `max_x`) clickable as key X.
+    /// `line` must be what `styled_title` produced, where every hint key is its own `[..]` span.
+    pub(super) fn add_hint_clicks(&mut self, line: &Line, x: u16, y: u16, max_x: u16) {
+        let mut cursor = x;
+        let mut current: Option<(u16, KeyCode)> = None;
+        let mut regions = Vec::new();
+        for span in &line.spans {
+            let text = span.content.as_ref();
+            let width = span.width() as u16;
+            let is_key = text.starts_with('[') && text.ends_with(']') && text.len() > 2;
+            let is_separator = text == " " || text == "|";
+            if is_key || is_separator {
+                if let Some((start, key)) = current.take() {
+                    regions.push((start, cursor, key));
+                }
+            }
+            if is_key {
+                current = hint_key(&text[1..text.len() - 1]).map(|key| (cursor, key));
+            }
+            cursor = cursor.saturating_add(width);
+        }
+        if let Some((start, key)) = current {
+            regions.push((start, cursor, key));
+        }
+        for (start, end, key) in regions {
+            let end = end.min(max_x);
+            if start < end {
+                self.add_click(Rect { x: start, y, width: end - start, height: 1 }, ClickTarget::Key(key));
+            }
+        }
+    }
+
     pub(super) fn render_suggestions_list(
         suggestions: &[AddSuggestion],
         selected: Option<usize>,
@@ -42,7 +80,7 @@ impl App {
         selected: Option<usize>,
         title: &str,
         list_state: &mut ListState,
-    ) {
+    ) -> Option<Rect> {
         let sug_height = add_chunk.height.saturating_sub(WIDGET_PADDING);
         if sug_height > 0 {
             let sug_rect = ratatui::layout::Rect {
@@ -56,13 +94,17 @@ impl App {
 
             list_state.select(selected);
             let sug_block = Block::default().borders(Borders::ALL).title(title);
+            let inner = sug_block.inner(sug_rect);
             let sug_list = List::new(sug_items).block(sug_block);
             f.render_stateful_widget(sug_list, sug_rect, list_state);
+            return Some(inner);
         }
+        None
     }
 
     pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
         self.sync_selection(items);
+        self.click_regions.clear();
 
         let is_add_mode = self.is_add_mode() || self.folder_add_mode.is_some();
         let chunks = self.calculate_layout(f, is_add_mode);
@@ -73,6 +115,10 @@ impl App {
             self.render_message(f, &chunks);
         }
         self.render_tab_bar(f, &chunks, is_add_mode);
+        // Before the content and popups, so popup click regions sit on top of the footer's.
+        if !is_add_mode {
+            self.render_footer(f, &chunks);
+        }
 
         let should_render_addons =
             !is_add_mode && self.folder_add_mode.is_none() && self.current_tab == Tab::Addons;
@@ -126,9 +172,6 @@ impl App {
         }
         if is_add_mode {
             self.render_add_mode(f, &chunks);
-        }
-        if !is_add_mode {
-            self.render_footer(f, &chunks);
         }
     }
 
@@ -252,8 +295,9 @@ impl App {
         f.render_widget(header, chunks[0]);
     }
 
-    pub(super) fn render_message(&self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
+    pub(super) fn render_message(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
         if !self.message.is_empty() {
+            self.add_click(chunks[1], ClickTarget::DismissMessage);
             let msg = Paragraph::new(self.message.as_str())
                 .block(Block::default().borders(Borders::ALL).title(" Message "))
                 .style(Style::reset().fg(COLOR_MESSAGE_TEXT));
@@ -261,12 +305,17 @@ impl App {
         }
     }
 
-    pub(super) fn render_tab_bar(&self, f: &mut Frame, chunks: &[ratatui::layout::Rect], is_add_mode: bool) {
-        let tab_titles = vec![
-            Tab::Addons.title().to_string(),
-            Tab::ScanPaths.title().to_string(),
-            Tab::Console.title().to_string(),
-        ];
+    pub(super) fn render_tab_bar(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect], is_add_mode: bool) {
+        let tabs = [Tab::Addons, Tab::ScanPaths, Tab::Console];
+        let tab_titles: Vec<String> = tabs.iter().map(|t| t.title().to_string()).collect();
+        let area = chunks[if is_add_mode { 1 } else { 2 }];
+        // No extra padding, so each title starts right after the previous divider.
+        let mut x = area.x + 1;
+        for (tab, title) in tabs.iter().zip(&tab_titles) {
+            let width = title.chars().count() as u16;
+            self.add_click(Rect { x, y: area.y + 1, width, height: 1 }.intersection(area), ClickTarget::Tab(*tab));
+            x = x.saturating_add(width + 1);
+        }
         let tab_bar = Tabs::new(tab_titles)
             .select(match self.current_tab {
                 Tab::Addons => 0,
@@ -276,8 +325,9 @@ impl App {
             .style(Style::reset())
             .highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED))
             .divider("|")
+            .padding("", "")
             .block(Block::default().borders(Borders::ALL).title(""));
-        f.render_widget(tab_bar, chunks[if is_add_mode { 1 } else { 2 }]);
+        f.render_widget(tab_bar, area);
     }
 
     pub(super) fn render_addons_content(
@@ -299,10 +349,13 @@ impl App {
             let hint = if self.filter_cursor.is_some() { "[Enter]Keep [Esc]Clear " } else { "[/]Edit [Esc]Clear " };
             title.extend(Self::styled_title(hint).spans);
         }
+        let title = Line::from(title);
+        self.add_hint_clicks(&title, content_chunk.x + 1, content_chunk.y, content_chunk.right().saturating_sub(1));
         let tree_block = Block::default()
             .borders(Borders::ALL)
-            .title(Line::from(title));
+            .title(title);
         self.list_rect = Some(tree_block.inner(content_chunk));
+        self.add_click(tree_block.inner(content_chunk), ClickTarget::TreeList);
 
         let list_area = content_chunk;
         let list_scrollbar_area = Rect {
@@ -319,6 +372,7 @@ impl App {
         };
 
         self.list_scrollbar_state = ScrollbarState::new(items.len()).position(self.selected_item);
+        self.add_click(list_scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Tree));
 
         let list = List::new(list_items).style(Style::reset());
         f.render_widget(tree_block, list_area);
@@ -456,10 +510,13 @@ impl App {
         let clear = ClearRect::new(menu_rect);
         f.render_widget(clear, menu_rect);
 
-        let menu_block = Block::default()
-            .borders(Borders::ALL)
-            .title(" Commands - [M] to close ");
+        let menu_title = Self::styled_title(" Commands - [M] to close ");
+        self.add_click(f.area(), ClickTarget::Backdrop { closes: true });
+        self.add_click(menu_rect, ClickTarget::Backdrop { closes: false });
+        self.add_hint_clicks(&menu_title, menu_rect.x + 1, menu_rect.y, menu_rect.right().saturating_sub(1));
+        let menu_block = Block::default().borders(Borders::ALL).title(menu_title);
         let menu_inner = menu_block.inner(menu_rect);
+        self.add_click(menu_inner, ClickTarget::MenuList);
 
         let scrollbar_area = Rect {
             x: menu_inner.right(),
@@ -503,6 +560,7 @@ impl App {
             menu_inner,
             &mut self.menu_list_state,
         );
+        self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Menu));
         f.render_stateful_widget(
             Scrollbar::new(ScrollbarOrientation::VerticalRight)
                 .begin_symbol(Some("↑"))
@@ -530,10 +588,13 @@ impl App {
         let clear = ClearRect::new(help_rect);
         f.render_widget(clear, help_rect);
 
-        let help_block = Block::default()
-            .borders(Borders::ALL)
-            .title(" Help - [H] to close ");
+        let help_title = Self::styled_title(" Help - [H] to close ");
+        self.add_click(f.area(), ClickTarget::Backdrop { closes: true });
+        self.add_click(help_rect, ClickTarget::Backdrop { closes: false });
+        self.add_hint_clicks(&help_title, help_rect.x + 1, help_rect.y, help_rect.right().saturating_sub(1));
+        let help_block = Block::default().borders(Borders::ALL).title(help_title);
         let help_inner = help_block.inner(help_rect);
+        self.add_click(help_inner, ClickTarget::HelpList);
 
         let help_scrollbar_area = Rect {
             x: help_inner.right(),
@@ -577,6 +638,7 @@ impl App {
             help_inner,
             &mut self.help_list_state,
         );
+        self.add_click(help_scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Help));
         f.render_stateful_widget(
             Scrollbar::new(ScrollbarOrientation::VerticalRight)
                 .begin_symbol(Some("↑"))
@@ -602,6 +664,7 @@ impl App {
 
         let clear = ClearRect::new(report_rect);
         f.render_widget(clear, report_rect);
+        self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
 
         let report_block = Block::default()
             .borders(Borders::ALL)
@@ -674,6 +737,17 @@ impl App {
             })
             .collect();
         let option_line = Line::from(option_spans);
+        let mut clicks = vec![(report_scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Report))];
+        let mut x = options_area.x;
+        for (i, span) in option_line.spans.iter().enumerate() {
+            let width = span.width() as u16;
+            if i % 2 == 0 {
+                let key = ['r', 'c', 'i'][i / 2];
+                let area = Rect { x, y: options_area.y, width, height: 1 }.intersection(options_area);
+                clicks.push((area, ClickTarget::Key(KeyCode::Char(key))));
+            }
+            x = x.saturating_add(width);
+        }
 
         f.render_widget(report_block, report_rect);
         f.render_widget(paragraph, text_area);
@@ -694,6 +768,9 @@ impl App {
             &mut self.missing_report_scrollbar_state,
         );
         f.render_widget(Paragraph::new(option_line), options_area);
+        for (area, target) in clicks {
+            self.add_click(area, target);
+        }
     }
 
     pub(super) fn render_error_popup(&mut self, f: &mut Frame) {
@@ -701,7 +778,9 @@ impl App {
         let popup_rect = Self::centered_rect(area, area.width * 4 / 5, area.height * 7 / 10);
         f.render_widget(ClearRect::new(popup_rect), popup_rect);
 
-        let title = format!(" {} - [↑↓/PgUp/PgDn]Scroll [Enter/Esc]Close ", self.launch_error_title);
+        self.add_click(area, ClickTarget::Backdrop { closes: false });
+        let title = Self::styled_title(&format!(" {} - [↑↓/PgUp/PgDn]Scroll [Esc]Close ", self.launch_error_title));
+        self.add_hint_clicks(&title, popup_rect.x + 1, popup_rect.y, popup_rect.right().saturating_sub(1));
         let popup_block = Block::default()
             .borders(Borders::ALL)
             .title(title)
@@ -730,24 +809,26 @@ impl App {
         let mut scrollbar_state = ScrollbarState::new(max_offset + 1)
             .viewport_content_length(visible)
             .position(self.launch_error_scroll);
+        let scrollbar_area = Rect { x: inner.right().saturating_sub(1), width: 1, ..inner };
+        self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::LaunchError));
         f.render_stateful_widget(
             Scrollbar::new(ScrollbarOrientation::VerticalRight).begin_symbol(Some("↑")).end_symbol(Some("↓")),
-            Rect { x: inner.right().saturating_sub(1), width: 1, ..inner },
+            scrollbar_area,
             &mut scrollbar_state,
         );
     }
 
     pub(super) fn render_launch_config_popup(&mut self, f: &mut Frame) {
         type L = LaunchOptionsEdit;
-        let Some(edit) = self.launch_options.as_ref() else {
+        if self.launch_options.is_none() {
             return;
-        };
-        let settings = &self.config.settings;
+        }
         let popup_rect = Self::centered_rect(f.area(), 90, 21);
         f.render_widget(ClearRect::new(popup_rect), popup_rect);
-        let popup_block = Block::default()
-            .borders(Borders::ALL)
-            .title(Self::styled_title(" Launch Options - [Tab]Next [←→]Change [Enter]Save [Esc]Cancel "));
+        let title = Self::styled_title(" Launch Options - [Tab]Next [←→]Change [Enter]Save [Esc]Cancel ");
+        self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
+        self.add_hint_clicks(&title, popup_rect.x + 1, popup_rect.y, popup_rect.right().saturating_sub(1));
+        let popup_block = Block::default().borders(Borders::ALL).title(title);
         let inner = popup_block.inner(popup_rect);
         f.render_widget(popup_block, popup_rect);
 
@@ -762,6 +843,13 @@ impl App {
             Constraint::Min(0),
         ])
         .split(inner);
+        for field in L::IWAD..=L::POST {
+            self.add_click(rows[field], ClickTarget::LaunchField(field));
+        }
+        let Some(edit) = self.launch_options.as_ref() else {
+            return;
+        };
+        let settings = &self.config.settings;
 
         let iwad_value = if settings.iwad.trim().is_empty() {
             "(engine default: picks the first IWAD it finds)".to_string()
@@ -773,7 +861,7 @@ impl App {
             f,
             rows[0],
             &format!(" IWAD ({} found) ", edit.iwads.len()),
-            &iwad_value,
+            &iwad_value.clone(),
             edit.focus == L::IWAD,
         );
 
@@ -781,7 +869,7 @@ impl App {
             Some(n) => format!("{} - {}", n, SKILL_NAMES.get(n as usize - 1).unwrap_or(&"")),
             None => "(engine default)".to_string(),
         };
-        Self::render_selector(f, rows[1], " Skill ", &skill_value, edit.focus == L::SKILL);
+        Self::render_selector(f, rows[1], " Skill ", &skill_value.clone(), edit.focus == L::SKILL);
 
         Self::render_text_field(
             f,
@@ -810,7 +898,12 @@ impl App {
 
         let buttons_focused = edit.focus == L::BUTTONS;
         let mut spans = Vec::new();
+        let mut buttons = Vec::new();
+        let mut x = rows[6].x;
         for (i, label) in ["  [OK] Save ", "  [Cancel] "].iter().enumerate() {
+            let width = label.chars().count() as u16;
+            buttons.push((Rect { x, y: rows[6].y, width, height: 1 }.intersection(rows[6]), i));
+            x = x.saturating_add(width + 5);
             if buttons_focused && i == edit.button {
                 spans.push(Span::styled(*label, Style::reset().add_modifier(MODIFIER_REVERSED)));
             } else {
@@ -819,6 +912,23 @@ impl App {
             spans.push(Span::raw("     "));
         }
         f.render_widget(Paragraph::new(Line::from(spans)), rows[6]);
+
+        // ◀ and ▶ of the focused selector (drawn as "◀ value ▶" inside the field's borders).
+        let selector_values = [(L::IWAD, iwad_value), (L::SKILL, skill_value)];
+        let focus = edit.focus;
+        for (field, value) in selector_values {
+            if focus == field {
+                let row = rows[field];
+                let left = Rect { x: row.x + 1, y: row.y + 1, width: 1, height: 1 }.intersection(row);
+                let right_x = row.x + 1 + 2 + value.chars().count() as u16 + 1;
+                let right = Rect { x: right_x, y: row.y + 1, width: 1, height: 1 }.intersection(row);
+                self.add_click(left, ClickTarget::LaunchArrow(field, KeyCode::Left));
+                self.add_click(right, ClickTarget::LaunchArrow(field, KeyCode::Right));
+            }
+        }
+        for (area, i) in buttons {
+            self.add_click(area, ClickTarget::LaunchButton(i));
+        }
     }
 
     pub(super) fn render_clear_confirm(&mut self, f: &mut Frame) {
@@ -827,9 +937,12 @@ impl App {
         };
         let rect = Self::centered_rect(f.area(), 80, 11);
         f.render_widget(ClearRect::new(rect), rect);
+        self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
+        let title = Self::styled_title(" Clear Config - [←→]Choose [Enter]Confirm [Esc]Cancel ");
+        self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
         let block = Block::default()
             .borders(Borders::ALL)
-            .title(Self::styled_title(" Clear Config - [←→]Choose [Enter]Confirm [Esc]Cancel "))
+            .title(title)
             .style(Style::reset().fg(COLOR_ERROR_BORDER));
         let inner = block.inner(rect);
         f.render_widget(block, rect);
@@ -846,8 +959,13 @@ impl App {
         f.render_widget(Paragraph::new(text).style(Style::reset()), rows[0]);
 
         let mut spans = Vec::new();
+        let mut x = rows[1].x;
         for (i, option) in CLEAR_OPTIONS.iter().enumerate() {
             let label = format!(" [{}] ", option);
+            let width = label.chars().count() as u16;
+            let area = Rect { x, y: rows[1].y, width, height: 1 }.intersection(rows[1]);
+            self.add_click(area, ClickTarget::ClearOption(i));
+            x = x.saturating_add(width + 3);
             if i == selected {
                 spans.push(Span::styled(label, Style::reset().add_modifier(MODIFIER_REVERSED)));
             } else {
@@ -884,6 +1002,7 @@ impl App {
         let height = (profiles.len().max(2) as u16).saturating_add(7);
         let rect = Self::centered_rect(f.area(), 84, height);
         f.render_widget(ClearRect::new(rect), rect);
+        let mut clicks = vec![(f.area(), ClickTarget::Backdrop { closes: false })];
         let block = Block::default().borders(Borders::ALL).title(" Profiles ");
         let inner = block.inner(rect);
         f.render_widget(block, rect);
@@ -916,6 +1035,7 @@ impl App {
                 .collect();
             let list = List::new(items).highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED));
             f.render_stateful_widget(list, rows[0], &mut popup.list_state);
+            clicks.push((rows[0], ClickTarget::ProfileList));
         }
 
         if let Some(input) = &popup.name_input {
@@ -935,7 +1055,12 @@ impl App {
         } else {
             " [Enter]Load [N]ew from current [U]pdate [R]ename [Del]Delete [Esc]Close "
         };
-        f.render_widget(Paragraph::new(Self::styled_title(hint)), rows[3]);
+        let hint = Self::styled_title(hint);
+        f.render_widget(Paragraph::new(hint.clone()), rows[3]);
+        for (area, target) in clicks {
+            self.add_click(area, target);
+        }
+        self.add_hint_clicks(&hint, rows[3].x, rows[3].y, rows[3].right());
     }
 
     /// A centered popup of at most `width` x `height`, clipped to `area`.
@@ -1061,6 +1186,10 @@ impl App {
 
     pub(super) fn render_add_mode(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
         let add_chunk = chunks[2];
+        if self.folder_add_mode.is_none() && self.add_mode.is_none() {
+            return;
+        }
+        self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
         let Some(mode) = self.folder_add_mode.as_ref().or(self.add_mode.as_ref()) else {
             return;
         };
@@ -1076,12 +1205,14 @@ impl App {
                 Style::reset().fg(COLOR_ERROR_BORDER).add_modifier(MODIFIER_BOLD),
             ));
         }
+        let title_clicks = title.clone();
         let input_para = Paragraph::new(Line::from(spans))
             .block(Block::default().borders(Borders::ALL).title(title));
         f.render_widget(input_para, add_chunk);
 
+        let mut suggestions_area = None;
         if mode.show_suggestions && !mode.suggestions.is_empty() {
-            Self::render_suggestions(
+            suggestions_area = Self::render_suggestions(
                 f,
                 add_chunk,
                 &mode.suggestions,
@@ -1090,9 +1221,13 @@ impl App {
                 &mut self.sug_list_state,
             );
         }
+        self.add_hint_clicks(&title_clicks, add_chunk.x + 1, add_chunk.y, add_chunk.right().saturating_sub(1));
+        if let Some(area) = suggestions_area {
+            self.add_click(area, ClickTarget::SuggestionList);
+        }
     }
 
-    pub(super) fn render_footer(&self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
+    pub(super) fn render_footer(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
         let footer_line = if self.is_welcome() && self.current_tab == Tab::Addons {
             Self::styled_title(crate::types::FOOTER_WELCOME)
         } else if self.current_tab == Tab::ScanPaths {
@@ -1111,8 +1246,10 @@ impl App {
                 self.config.total_count(),
             ))
         };
+        let area = chunks[4];
+        self.add_hint_clicks(&footer_line, area.x + 1, area.y + 1, area.right().saturating_sub(1));
         let footer = Paragraph::new(footer_line).block(Block::default().borders(Borders::ALL));
-        f.render_widget(footer, chunks[4]);
+        f.render_widget(footer, area);
     }
 
     pub(super) fn render_console_tab(&mut self, f: &mut Frame, area: ratatui::layout::Rect) {
@@ -1150,6 +1287,7 @@ impl App {
             .viewport_content_length(visible_rows)
             .position(offset);
 
+        self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Console));
         f.render_widget(console_block, area);
         f.render_widget(Paragraph::new(lines).style(Style::reset()), console_inner);
         f.render_stateful_widget(
@@ -1238,6 +1376,8 @@ impl App {
 
         self.list_scrollbar_state =
             ScrollbarState::new(folder_keys.len().max(1)).position(self.scan_selected);
+        self.add_click(folder_inner, ClickTarget::ScanList);
+        self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::ScanPaths));
 
         f.render_widget(folder_block, area);
         f.render_stateful_widget(
@@ -1271,10 +1411,13 @@ impl App {
             let clear = ClearRect::new(menu_rect);
             f.render_widget(clear, menu_rect);
 
-            let menu_block = Block::default()
-                .borders(Borders::ALL)
-                .title(" Folder Commands - [M] to close ");
+            let menu_title = Self::styled_title(" Folder Commands - [M] to close ");
+            self.add_click(f.area(), ClickTarget::Backdrop { closes: true });
+            self.add_click(menu_rect, ClickTarget::Backdrop { closes: false });
+            self.add_hint_clicks(&menu_title, menu_rect.x + 1, menu_rect.y, menu_rect.right().saturating_sub(1));
+            let menu_block = Block::default().borders(Borders::ALL).title(menu_title);
             let menu_inner = menu_block.inner(menu_rect);
+            self.add_click(menu_inner, ClickTarget::FolderMenuList);
 
             let scrollbar_area = Rect {
                 x: menu_inner.right(),
@@ -1318,6 +1461,7 @@ impl App {
                 menu_inner,
                 &mut self.folder_menu_list_state,
             );
+            self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::FolderMenu));
             f.render_stateful_widget(
                 Scrollbar::new(ScrollbarOrientation::VerticalRight)
                     .begin_symbol(Some("↑"))

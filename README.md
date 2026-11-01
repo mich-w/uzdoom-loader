@@ -43,6 +43,10 @@ You can also add folders or single files from inside the TUI with `P`.
 
 `H` shows the full list.
 
+**Mouse:** click tabs, rows, menu items, buttons and any `[X]` key hint in the footer or a popup title.
+Scrollbars can be clicked or dragged. Double-click toggles an addon, a scan path checkbox, or loads a
+profile. Clicking outside the menu or help closes it.
+
 **Starting over:** `M` → *Clear Config…* removes all addons and scan paths (launch options and profiles
 are kept), or resets everything. The current config is backed up to `config.json.before-clear-<time>`
 first. To drop just one oversized folder, select it in the Scan Paths tab and press `Del`.

@@ -50,6 +50,8 @@ impl App {
             launch_options: None,
             profiles_popup: None,
             clear_confirm: None,
+            click_regions: Vec::new(),
+            scrollbar_drag: None,
             filter: String::new(),
             filter_cursor: None,
             launch_error_output: String::new(),

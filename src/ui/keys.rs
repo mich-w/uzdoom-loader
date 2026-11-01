@@ -584,6 +584,27 @@ impl App {
 
     /// Wheel scrolls whatever is on top; a click selects in the Addons and Scan Paths lists.
     pub fn handle_mouse_event(&mut self, mouse: MouseEvent) {
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                let point = ratatui::layout::Position { x: mouse.column, y: mouse.row };
+                let hit = self.click_regions.iter().rev().find(|(area, _)| area.contains(point)).copied();
+                if let Some((area, target)) = hit {
+                    self.click(target, area, mouse);
+                }
+                return;
+            }
+            MouseEventKind::Drag(MouseButton::Left) => {
+                if let Some((target, area)) = self.scrollbar_drag {
+                    self.scroll_to(target, Self::scrollbar_fraction(area, mouse.row));
+                }
+                return;
+            }
+            MouseEventKind::Up(_) => {
+                self.scrollbar_drag = None;
+                return;
+            }
+            _ => {}
+        }
         if self.clear_confirm.is_some() {
             return;
         }
@@ -604,66 +625,233 @@ impl App {
         let direction: isize = match mouse.kind {
             MouseEventKind::ScrollDown => 1,
             MouseEventKind::ScrollUp => -1,
-            MouseEventKind::Down(_) => 0,
             _ => return,
         };
         let down = direction > 0;
 
-        if direction != 0 {
-            if let Some(popup) = self.profiles_popup.as_mut() {
-                let count = self.config.profiles.len();
-                if count > 0 {
-                    Self::scroll_list_state(&mut popup.list_state, count, down);
+        if let Some(popup) = self.profiles_popup.as_mut() {
+            let count = self.config.profiles.len();
+            if count > 0 {
+                Self::scroll_list_state(&mut popup.list_state, count, down);
+            }
+        } else if self.help_mode {
+            let count = Self::get_help_items().len();
+            Self::scroll_list_state(&mut self.help_list_state, count, down);
+        } else if self.missing_report_mode {
+            self.handle_report_mouse_scroll(down);
+        } else if self.menu_mode {
+            let count = self.get_menu_commands().len();
+            Self::scroll_list_state(&mut self.menu_list_state, count, down);
+        } else if self.folder_menu_mode {
+            let count = Self::get_folder_menu_commands().len();
+            Self::scroll_list_state(&mut self.folder_menu_list_state, count, down);
+        } else {
+            match self.current_tab {
+                Tab::Console => self.console_scroll(direction * MOUSE_SCROLL_LINES as isize),
+                Tab::ScanPaths => {
+                    let last = self.config.folders.len().saturating_sub(1);
+                    self.scan_selected = (self.scan_selected as isize + direction).clamp(0, last as isize) as usize;
                 }
-            } else if self.help_mode {
-                let count = Self::get_help_items().len();
-                Self::scroll_list_state(&mut self.help_list_state, count, down);
-            } else if self.missing_report_mode {
-                self.handle_report_mouse_scroll(down);
-            } else if self.menu_mode {
-                let count = self.get_menu_commands().len();
-                Self::scroll_list_state(&mut self.menu_list_state, count, down);
-            } else if self.folder_menu_mode {
-                let count = Self::get_folder_menu_commands().len();
-                Self::scroll_list_state(&mut self.folder_menu_list_state, count, down);
-            } else {
-                match self.current_tab {
-                    Tab::Console => self.console_scroll(direction * MOUSE_SCROLL_LINES as isize),
-                    Tab::ScanPaths => {
-                        let last = self.config.folders.len().saturating_sub(1);
-                        self.scan_selected = (self.scan_selected as isize + direction).clamp(0, last as isize) as usize;
-                    }
-                    Tab::Addons => {
-                        let last = self.get_tree_items().len().saturating_sub(1);
-                        let index = (self.selected_item as isize + direction).clamp(0, last as isize);
-                        self.select_item(index as usize);
-                    }
+                Tab::Addons => {
+                    let last = self.get_tree_items().len().saturating_sub(1);
+                    let index = (self.selected_item as isize + direction).clamp(0, last as isize);
+                    self.select_item(index as usize);
                 }
             }
-            return;
         }
+    }
 
-        if self.is_popup_active() {
-            return;
-        }
-        match self.current_tab {
-            Tab::Addons => {
-                if let Some(rect) = self.list_rect {
-                    let offset = self.list_state.offset();
-                    self.handle_mouse(mouse, rect, offset);
+    /// Act on a left click on `target` (drawn in `area`).
+    pub(super) fn click(&mut self, target: ClickTarget, area: Rect, mouse: MouseEvent) {
+        let row_in = |offset: usize| (mouse.row - area.y) as usize + offset;
+        match target {
+            ClickTarget::Key(code) => self.handle_key(code, KeyModifiers::NONE),
+            ClickTarget::Tab(tab) => {
+                self.filter_cursor = None;
+                self.current_tab = tab;
+            }
+            ClickTarget::DismissMessage => self.message.clear(),
+            ClickTarget::Backdrop { closes } => {
+                if closes {
+                    self.menu_mode = false;
+                    self.help_mode = false;
+                    self.folder_menu_mode = false;
                 }
             }
-            Tab::ScanPaths => {
-                if let Some(rect) = self.folder_list_rect {
-                    if mouse.row >= rect.top() && mouse.row < rect.bottom() {
-                        let index = (mouse.row - rect.top()) as usize + self.folder_list_state.offset();
-                        if index < self.config.folders.len() {
-                            self.scan_selected = index;
+            ClickTarget::TreeList => {
+                let offset = self.list_state.offset();
+                self.handle_mouse(mouse, area, offset);
+            }
+            ClickTarget::ScanList => {
+                let index = row_in(self.folder_list_state.offset());
+                let double = self.is_double_click(mouse);
+                if let Some(path) = self.config.folders.keys().nth(index).cloned() {
+                    self.scan_selected = index;
+                    if double {
+                        self.config.toggle_folder_selection(&path);
+                    }
+                }
+            }
+            ClickTarget::MenuList => {
+                let index = row_in(self.menu_list_state.offset());
+                if let Some((_, _, action)) = self.get_menu_commands().get(index).copied() {
+                    self.menu_list_state.select(Some(index));
+                    self.execute_menu_action(action);
+                }
+            }
+            ClickTarget::FolderMenuList => {
+                let index = row_in(self.folder_menu_list_state.offset());
+                if let Some((_, _, action)) = Self::get_folder_menu_commands().get(index).copied() {
+                    self.folder_menu_list_state.select(Some(index));
+                    self.execute_folder_menu_action(action);
+                }
+            }
+            ClickTarget::HelpList => {
+                let index = row_in(self.help_list_state.offset());
+                if index < Self::get_help_items().len() {
+                    self.help_list_state.select(Some(index));
+                }
+            }
+            ClickTarget::ProfileList => {
+                let double = self.is_double_click(mouse);
+                let count = self.config.profiles.len();
+                if let Some(popup) = self.profiles_popup.as_mut() {
+                    let index = row_in(popup.list_state.offset());
+                    if index < count {
+                        popup.list_state.select(Some(index));
+                        if double {
+                            self.handle_key(KeyCode::Enter, KeyModifiers::NONE);
                         }
                     }
                 }
             }
-            Tab::Console => {}
+            ClickTarget::SuggestionList => {
+                let index = row_in(self.sug_list_state.offset());
+                if let Some(mode) = self.active_path_input() {
+                    if index < mode.suggestions.len() {
+                        mode.selected_suggestion = Some(index);
+                        mode.fill_selected();
+                    }
+                }
+            }
+            ClickTarget::LaunchField(field) => {
+                if let Some(edit) = self.launch_options.as_mut() {
+                    edit.focus = field;
+                }
+            }
+            ClickTarget::LaunchArrow(field, code) => {
+                if let Some(edit) = self.launch_options.as_mut() {
+                    edit.focus = field;
+                }
+                self.handle_launch_config_key(KeyEvent::new(code, KeyModifiers::NONE));
+            }
+            ClickTarget::LaunchButton(button) => {
+                if let Some(edit) = self.launch_options.as_mut() {
+                    edit.focus = LaunchOptionsEdit::BUTTONS;
+                    edit.button = button;
+                }
+                self.close_launch_config(button == 0);
+            }
+            ClickTarget::ClearOption(option) => self.clear_config(option),
+            ClickTarget::Scrollbar(target) => {
+                self.scrollbar_drag = Some((target, area));
+                // The end cells are the ↑ / ↓ arrows: step by one; the track jumps.
+                if area.height >= 3 && mouse.row == area.y {
+                    self.scroll_by(target, -1);
+                } else if area.height >= 3 && mouse.row == area.bottom() - 1 {
+                    self.scroll_by(target, 1);
+                } else {
+                    self.scroll_to(target, Self::scrollbar_fraction(area, mouse.row));
+                }
+            }
+        }
+    }
+
+    /// Two clicks on the same cell within `MOUSE_DOUBLE_CLICK_MS`.
+    fn is_double_click(&mut self, mouse: MouseEvent) -> bool {
+        let position = (mouse.row, mouse.column);
+        let double = self.last_mouse_click.is_some_and(|t| t.elapsed() < Duration::from_millis(MOUSE_DOUBLE_CLICK_MS))
+            && self.last_mouse_pos == Some(position);
+        self.last_mouse_click = if double { None } else { Some(Instant::now()) };
+        self.last_mouse_pos = Some(position);
+        double
+    }
+
+    /// Position of `row` along a scrollbar's track (between the arrow cells), 0.0 = top, 1.0 = bottom.
+    pub(super) fn scrollbar_fraction(area: Rect, row: u16) -> f64 {
+        let (start, len) = if area.height >= 3 { (area.y + 1, area.height - 2) } else { (area.y, area.height) };
+        if len <= 1 {
+            return 0.0;
+        }
+        (row.saturating_sub(start) as f64 / (len - 1) as f64).clamp(0.0, 1.0)
+    }
+
+    fn scroll_by(&mut self, target: ScrollTarget, delta: isize) {
+        let down = delta > 0;
+        match target {
+            ScrollTarget::Tree => {
+                let last = self.get_tree_items().len().saturating_sub(1);
+                self.select_item((self.selected_item as isize + delta).clamp(0, last as isize) as usize);
+            }
+            ScrollTarget::ScanPaths => {
+                let last = self.config.folders.len().saturating_sub(1);
+                self.scan_selected = (self.scan_selected as isize + delta).clamp(0, last as isize) as usize;
+            }
+            ScrollTarget::Console => self.console_scroll(delta),
+            ScrollTarget::Menu => {
+                let count = self.get_menu_commands().len();
+                Self::scroll_list_state(&mut self.menu_list_state, count, down);
+            }
+            ScrollTarget::FolderMenu => {
+                let count = Self::get_folder_menu_commands().len();
+                Self::scroll_list_state(&mut self.folder_menu_list_state, count, down);
+            }
+            ScrollTarget::Help => {
+                let count = Self::get_help_items().len();
+                Self::scroll_list_state(&mut self.help_list_state, count, down);
+            }
+            ScrollTarget::Report => {
+                if down {
+                    self.scroll_report_down();
+                } else {
+                    self.scroll_report_up();
+                }
+            }
+            ScrollTarget::LaunchError => self.scroll_launch_error(delta),
+        }
+    }
+
+    /// Jump to `fraction` (0.0..=1.0) of the scrollable range.
+    pub(super) fn scroll_to(&mut self, target: ScrollTarget, fraction: f64) {
+        let at = |max: usize| (fraction * max as f64).round() as usize;
+        match target {
+            ScrollTarget::Tree => {
+                let last = self.get_tree_items().len().saturating_sub(1);
+                self.select_item(at(last));
+            }
+            ScrollTarget::ScanPaths => self.scan_selected = at(self.config.folders.len().saturating_sub(1)),
+            ScrollTarget::Console => {
+                let max = self.console_total_rows.saturating_sub(self.console_page());
+                self.console_scroll_offset = at(max);
+                self.console_autoscroll = self.console_scroll_offset >= max;
+            }
+            ScrollTarget::Menu => {
+                let last = self.get_menu_commands().len().saturating_sub(1);
+                self.menu_list_state.select(Some(at(last)));
+            }
+            ScrollTarget::FolderMenu => {
+                let last = Self::get_folder_menu_commands().len().saturating_sub(1);
+                self.folder_menu_list_state.select(Some(at(last)));
+            }
+            ScrollTarget::Help => {
+                let last = Self::get_help_items().len().saturating_sub(1);
+                self.help_list_state.select(Some(at(last)));
+            }
+            ScrollTarget::Report => {
+                let max = self.missing_report_text.lines().count().saturating_sub(REPORT_VISIBLE_ITEMS);
+                self.missing_report_scroll_offset = at(max);
+            }
+            ScrollTarget::LaunchError => self.launch_error_scroll = at(self.launch_error_rows),
         }
     }
 

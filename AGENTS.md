@@ -238,6 +238,19 @@ A failed game exit opens the Launch Error popup: the last `LAUNCH_ERROR_TAIL_LIN
 wrapped with `render::wrap_rows` (shared with the Console) and scrollable. It opens at the bottom
 (`launch_error_scroll = usize::MAX`, clamped when drawing).
 
+**Mouse.** Render code records clickable areas in `App::click_regions` (cleared at the start of every
+`draw()`) with `add_click(rect, ClickTarget)`. `add_hint_clicks(line, x, y, max_x)` makes every
+`[X]Label` hint of a `styled_title` line clickable as key X (`hint_key()` maps labels; `[G]` stays
+uppercase, other letters are lowercased, and multi-key hints like `[←→]` are skipped). A left click runs
+the last region under the pointer (`keys.rs::click`), so later-drawn popups win. Every popup first
+registers a full-screen `ClickTarget::Backdrop` so clicks never reach what is behind it: `closes: true`
+for the command menu, folder menu and help, `false` for everything else. The footer is drawn before
+content and popups for that reason. Scrollbars register `ClickTarget::Scrollbar(ScrollTarget)`: the end
+cells step (`scroll_by`), the track jumps (`scroll_to` with `scrollbar_fraction`), and `scrollbar_drag`
+follows `Drag` events until `Up`. The wheel still scrolls whatever is on top (`handle_mouse_event`).
+Double-click (`is_double_click`, same cell within `MOUSE_DOUBLE_CLICK_MS`) loads a profile or toggles a
+scan path checkbox; the tree keeps its own logic in `handle_mouse`.
+
 `run_tui()` wraps the loop in a `TerminalGuard` (raw mode, alternate screen, mouse capture, plus a
 panic hook that restores the terminal). It always saves the config afterwards, even if the loop
 returned an error.
@@ -262,7 +275,7 @@ returned an error.
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (Esc cancels a running scan) · `←→` · `Enter`   |
-| Mouse                         | wheel scrolls lists/menus/console · click selects · double-click toggles                          |
+| Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · double-click toggles / loads a profile · click outside menu/help closes it |
 
 ## Conventions
 
@@ -271,7 +284,8 @@ returned an error.
 - Use `tracing` for logging, never `println!`/`eprintln!` while the TUI is running. The stderr
   subscriber writes through `log::StderrUnlessTui`, which drops output while `log::TUI_ACTIVE` is set.
 - UI changes get a check in `tests/render_tests.rs` (render with `TestBackend`, assert on the text),
-  and new popups go into `test_no_panic_at_any_size`.
+  and new popups go into `test_no_panic_at_any_size`. New clickable elements register a region while
+  drawing (`add_click` / `add_hint_clicks`); test them with `click_text` in `render_tests.rs`.
 - New behaviour in `config.rs` gets a test in `tests/config_tests.rs`. Tests use the lib crate
   (`uzdoom_loader::...`), so new items must be `pub`.
 - `uzdoom-loader.json` is git-ignored user data. Don't commit it or rely on its contents in tests.

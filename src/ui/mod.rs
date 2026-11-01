@@ -3,7 +3,7 @@
 use crossterm::{
     event::{
         self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind,
-        KeyModifiers, MouseEvent, MouseEventKind,
+        KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
     },
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
@@ -101,6 +101,10 @@ pub struct App {
     profiles_popup: Option<ProfilesPopup>,
     /// Clear-config confirmation: selected option (see `CLEAR_OPTIONS`) while it is open.
     clear_confirm: Option<usize>,
+    /// Clickable areas recorded while drawing the last frame; the last one under the pointer wins.
+    click_regions: Vec<(Rect, ClickTarget)>,
+    /// Scrollbar being dragged (and its area) between mouse down and up.
+    scrollbar_drag: Option<(ScrollTarget, Rect)>,
     /// Addons tree filter (case-insensitive substring of the file name); empty = no filter.
     filter: String,
     /// Cursor in `filter` while it is being edited (`/`); `None` when not editing.
@@ -181,6 +185,64 @@ pub struct NameInput {
     pub cursor: usize,
     /// Profile being renamed; `None` when creating a new one.
     pub renaming: Option<String>,
+}
+
+/// What a left click on a region does (see `App::click_regions`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClickTarget {
+    /// Same as pressing the key (used for `[X]Label` hints in footers and popup titles).
+    Key(KeyCode),
+    Tab(Tab),
+    DismissMessage,
+    /// Whole screen under a popup, so clicks never reach what is behind it. Menus and help close on a
+    /// click outside them; other popups ignore it so nothing is discarded by accident.
+    Backdrop { closes: bool },
+    TreeList,
+    ScanList,
+    MenuList,
+    FolderMenuList,
+    HelpList,
+    ProfileList,
+    SuggestionList,
+    LaunchField(usize),
+    /// ◀ / ▶ of a Launch Options selector: focus field, then press Left/Right.
+    LaunchArrow(usize, KeyCode),
+    LaunchButton(usize),
+    ClearOption(usize),
+    Scrollbar(ScrollTarget),
+}
+
+/// Scrollable things that have a scrollbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollTarget {
+    Tree,
+    ScanPaths,
+    Console,
+    Menu,
+    FolderMenu,
+    Help,
+    Report,
+    LaunchError,
+}
+
+/// Key for a `[label]` hint, or `None` for hints that aren't a single key (e.g. `[←→]`, `[PgUp/PgDn]`).
+pub fn hint_key(label: &str) -> Option<KeyCode> {
+    match label {
+        "Space" => Some(KeyCode::Char(' ')),
+        "Tab" => Some(KeyCode::Tab),
+        "Del" => Some(KeyCode::Delete),
+        "Enter" => Some(KeyCode::Enter),
+        "Esc" => Some(KeyCode::Esc),
+        // `G` (end of console) differs from `g` (top); every other letter hint means the lowercase key.
+        "G" => Some(KeyCode::Char('G')),
+        _ => {
+            let mut chars = label.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => Some(KeyCode::Char(c.to_ascii_lowercase())),
+                _ => None,
+            }
+        }
+    }
 }
 
 /// Choices in the clear-config confirmation, in display order. Cancel is the default.
