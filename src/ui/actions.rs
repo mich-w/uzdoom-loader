@@ -83,20 +83,25 @@ impl App {
     pub(super) fn action_toggle_selection(&mut self) {
         match self.current_item() {
             Some(TreeItem::Folder { .. }) if self.is_filtering() => {
-                // Only the matching addons listed under this folder header.
-                let keys: Vec<String> = self.get_tree_items()[self.selected_item + 1..]
-                    .iter()
-                    .map_while(|i| match i {
-                        TreeItem::File { name, .. } => Some(name.clone()),
-                        TreeItem::Folder { .. } => None,
-                    })
-                    .collect();
+                let keys = self.listed_under_cursor_header();
                 self.config.toggle_group(&keys);
             }
             Some(TreeItem::Folder { name, .. }) => self.config.toggle_addons_in_folder(&name),
             Some(TreeItem::File { name, .. }) => self.config.toggle_addon(&name),
             None => {}
         }
+    }
+
+    /// Addons listed right under the folder header at the cursor (with a filter: only the matching ones).
+    fn listed_under_cursor_header(&self) -> Vec<String> {
+        self.get_tree_items()
+            .iter()
+            .skip(self.selected_item + 1)
+            .map_while(|i| match i {
+                TreeItem::File { name, .. } => Some(name.clone()),
+                TreeItem::Folder { .. } => None,
+            })
+            .collect()
     }
 
     pub(super) fn action_expand_folder(&mut self) {
@@ -216,6 +221,15 @@ impl App {
 
     pub(super) fn action_delete(&mut self) {
         self.message = match self.current_item() {
+            Some(TreeItem::Folder { name, .. }) if self.is_filtering() => {
+                // Only the matching addons listed under this header, never the ones the filter hides.
+                let keys = self.listed_under_cursor_header();
+                for key in &keys {
+                    self.config.delete_addon(key);
+                }
+                self.sync_selection(&self.get_tree_items());
+                format!("Deleted {} matching addon(s) from {}", keys.len(), name)
+            }
             Some(TreeItem::Folder { name, .. }) => {
                 let was_scan_path = self.config.folders.contains_key(&name);
                 self.config.delete_folder(&name);

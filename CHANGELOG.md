@@ -28,6 +28,8 @@
   silently replaced by a same-named file found somewhere under your home directory.
 - A symlinked addon file is added as the link (in the link's folder), not as its target.
 - A filter that matches nothing can be edited (`/`) and cleared (`Esc` or clicking `[Esc]Clear`) again.
+- `Del` on a folder header while filtering deletes only the matching addons listed under it, not every
+  addon in the folder (or the whole scan path).
 
 ### Changed
 - `--exec` accepts any executable name or path and only applies to that run; it overrides the

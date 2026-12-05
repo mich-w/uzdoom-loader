@@ -480,3 +480,19 @@ fn test_click_clear_hint_with_filter_without_matches() {
     click_text(&mut app, 100, 24, "[Esc]Clear");
     assert!(!render(&mut app, 100, 24).contains("filter:"));
 }
+
+#[test]
+fn test_delete_folder_while_filtering_keeps_hidden_addons() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, "pk3");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Home); // the /doom/mods header
+    press(&mut app, KeyCode::Delete);
+    let screen = render(&mut app, 100, 24);
+    assert_shows(&screen, &["Deleted 2 matching addon(s) from /doom/mods"]);
+    press(&mut app, KeyCode::Esc); // clear the filter
+    let screen = render(&mut app, 100, 24);
+    assert_shows(&screen, &["maps.wad", "1 addon(s)"]);
+    assert!(!screen.contains("brutal.pk3") && !screen.contains("hud.pk3"), "{}", screen);
+}
