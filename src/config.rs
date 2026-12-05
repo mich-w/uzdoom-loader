@@ -136,7 +136,13 @@ impl Config {
         };
         loaded.normalize_order();
         loaded.normalize_scan_paths();
-        loaded.rescan_configured_folders();
+        let summary = loaded.rescan_configured_folders();
+        if !summary.disabled.is_empty() {
+            loaded.load_warning = Some(format!(
+                "Found at a new path and disabled until you check them: {}",
+                summary.disabled.join(", ")
+            ));
+        }
         loaded.check_addon_paths();
         loaded
     }
@@ -549,8 +555,11 @@ impl Config {
         summary
     }
 
-    /// Add the addons found under `folder` (disabled, keyed by path). A missing addon with the same
-    /// file name is pointed at a newly found file instead ("relocated"), keeping its state and order.
+    /// Add the addons found under `folder` (disabled, keyed by path). A missing addon that was under the
+    /// same scan path, with the same file name, is pointed at a newly found file instead ("relocated"),
+    /// keeping its key and load order. A file name alone doesn't prove it is the same addon (many mods
+    /// ship a `maps.wad`), so a relocated addon that was enabled is disabled and named in the summary
+    /// for the user to check.
     fn import_scanned(&mut self, folder: &Path, summary: &mut ScanSummary) {
         for path in Self::scan_folder_for_addons(folder) {
             if self.excluded_paths.contains(&path) || self.key_for_path(&path).is_some() {
@@ -564,14 +573,20 @@ impl Config {
                 .addons
                 .iter_mut()
                 .find(|(_, a)| {
-                    !Path::new(&a.path).exists()
-                        && Path::new(&a.path).file_name().is_some_and(|n| n.to_string_lossy() == file_name)
+                    let old = Path::new(&a.path);
+                    old.starts_with(folder)
+                        && !old.exists()
+                        && old.file_name().is_some_and(|n| n.to_string_lossy() == file_name)
                 });
             match moved {
                 Some((key, existing)) => {
                     info!("Addon {} moved: {} -> {}", key, existing.path, path);
                     existing.path = path;
                     summary.relocated += 1;
+                    if existing.enabled {
+                        existing.enabled = false;
+                        summary.disabled.push(file_name);
+                    }
                 }
                 None => {
                     info!("Adding new addon from folder: {}", path);
@@ -852,6 +867,8 @@ pub struct ScanSummary {
     pub added: usize,
     /// Known addons whose file was missing and was found at a new path.
     pub relocated: usize,
+    /// File names of relocated addons that were enabled and got disabled until the user checks them.
+    pub disabled: Vec<String>,
 }
 
 impl ScanSummary {
@@ -860,6 +877,9 @@ impl ScanSummary {
         let mut parts = vec![format!("{} new", self.added)];
         if self.relocated > 0 {
             parts.push(format!("{} relocated", self.relocated));
+        }
+        if !self.disabled.is_empty() {
+            parts.push(format!("disabled until you check them: {}", self.disabled.join(", ")));
         }
         parts.join(", ")
     }

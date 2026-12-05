@@ -130,8 +130,10 @@ Things that are easy to get wrong:
   it when inserting an addon. Find addons by file with
   `key_for_path()`, show `addon_label()` (the file name), and read `AddonInfo::path`. Same-named files in
   different folders coexist. All scans go through `Config::import_scanned()` (returns a `ScanSummary`):
-  a known path is skipped, and a missing addon with the same file name gets the new path
-  ("relocated", keeping its key, state and order). `merge()` also matches by path.
+  a known path is skipped, and a missing addon with the same file name that was under the same scan
+  path gets the new path ("relocated", keeping its key and order). A file name doesn't prove it is the
+  same addon, so a relocated addon that was enabled is disabled and listed in `ScanSummary::disabled`
+  (shown in the rescan message, and by `load()` through `load_warning`). `merge()` also matches by path.
 - **Tree folders are derived, not stored.** `App::get_tree_items()` walks `addon_order` and emits a
   `TreeItem::Folder` whenever the parent dir of the addon path changes, so one directory can appear
   more than once if its addons are not contiguous in the order. Each header is one run from

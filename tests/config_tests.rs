@@ -663,11 +663,12 @@ fn test_rescan_relocates_moved_addon_and_keeps_same_named_files() {
     assert_eq!(summary.added, 2, "same-named files in different folders are both added: {:?}", summary);
     assert_eq!(summary.relocated, 1);
     assert_eq!(config.addons["moved.wad"].path, root.join("two/moved.wad").to_string_lossy());
-    assert!(config.addons["moved.wad"].enabled, "relocating keeps the enabled flag");
+    assert!(!config.addons["moved.wad"].enabled, "a relocated addon is disabled until checked");
+    assert_eq!(summary.disabled, vec!["moved.wad".to_string()]);
     let same: Vec<String> = config.addons.keys().filter(|k| k.ends_with("same.pk3")).cloned().collect();
     assert_eq!(same.len(), 2);
     assert!(same.iter().all(|k| config.addon_label(k) == "same.pk3"));
-    assert_eq!(summary.describe(), "2 new, 1 relocated");
+    assert_eq!(summary.describe(), "2 new, 1 relocated, disabled until you check them: moved.wad");
 
     let again = config.rescan_configured_folders();
     assert_eq!((again.added, again.relocated), (0, 0));
@@ -811,6 +812,7 @@ fn test_rescan_new_file_at_relocated_addons_old_path() {
     assert_eq!(config.rescan_configured_folders().relocated, 1);
     let moved = root.join("sub/a.pk3").to_string_lossy().to_string();
     assert_eq!(config.addons[&key].path, moved);
+    config.toggle_addon(&key); // relocating disabled it until checked
 
     fs::write(root.join("a.pk3"), b"y").unwrap();
     let summary = config.rescan_configured_folders();
@@ -907,4 +909,44 @@ fn test_add_files_rejects_unusable_paths_without_changes() {
     assert!(errors[2].contains("only .wad and .pk3"), "{:?}", errors);
     assert!(errors[3].contains("IWAD"), "{:?}", errors);
     assert!(config.addons.is_empty() && config.folders.is_empty());
+}
+
+#[test]
+fn test_relocation_only_within_the_same_scan_path() {
+    let root = scratch_dir("reloc-scope");
+    fs::create_dir_all(root.join("x")).unwrap();
+    fs::create_dir_all(root.join("y")).unwrap();
+    fs::write(root.join("x/maps.wad"), b"PWADx").unwrap();
+    let mut config = Config::default();
+    config.add_folders(&[root.join("x")]);
+    let key = root.join("x/maps.wad").to_string_lossy().to_string();
+    config.toggle_addon(&key);
+
+    // The original disappears; an unrelated maps.wad shows up in another scan path.
+    fs::remove_file(root.join("x/maps.wad")).unwrap();
+    fs::write(root.join("y/maps.wad"), b"PWADy").unwrap();
+    let summary = config.add_folders(&[root.join("y")]);
+    assert_eq!((summary.added, summary.relocated), (1, 0), "{:?}", summary);
+    assert_eq!(config.addons[&key].path, root.join("x/maps.wad").to_string_lossy(), "missing addon untouched");
+    assert!(config.get_ordered_enabled().iter().all(|(_, p)| *p != root.join("y/maps.wad")), "unrelated file not launched");
+}
+
+#[test]
+fn test_load_reports_relocated_addons_it_disabled() {
+    let root = scratch_dir("reloc-load");
+    fs::create_dir_all(root.join("mods/new")).unwrap();
+    fs::write(root.join("mods/new/a.pk3"), b"").unwrap();
+    let mut config = Config::default();
+    config.folders.insert(root.join("mods").to_string_lossy().to_string(), FolderInfo { expanded: true, selected: false });
+    let old = root.join("mods/old/a.pk3").to_string_lossy().to_string();
+    config.addons.insert(old.clone(), AddonInfo { path: old.clone(), enabled: true });
+    config.addon_order.push(old.clone());
+    let file = root.join("cfg.json");
+    config.save(&file).unwrap();
+
+    let loaded = Config::load(&file);
+    assert_eq!(loaded.addons[&old].path, root.join("mods/new/a.pk3").to_string_lossy());
+    assert!(!loaded.addons[&old].enabled);
+    let warning = loaded.load_warning.expect("the user is told");
+    assert!(warning.contains("a.pk3"), "{}", warning);
 }

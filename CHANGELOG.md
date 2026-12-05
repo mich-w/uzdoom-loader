@@ -35,6 +35,9 @@
   group.
 
 ### Changed
+- A missing addon is only matched to a newly found file of the same name under the same scan path, and
+  is then disabled until you check it (the message bar names it). Before, any same-named file in any
+  scan path (e.g. another mod's `maps.wad`) silently took over its place and enabled state.
 - `--exec` accepts any executable name or path and only applies to that run; it overrides the
   executable chosen in Launch Options instead of being the only way to pick one.
 
