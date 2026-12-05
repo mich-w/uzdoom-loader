@@ -21,6 +21,12 @@
 - Stopping the game (`T`) now stops its whole process group: a wrapper that forks the game (launcher
   script, `systemd-inhibit`, `firejail`, ...) no longer leaves it running. SIGTERM first, SIGKILL after
   3 seconds.
+- Adding a single file (command line or `P`) no longer brings back addons you deleted from its folder,
+  and no longer adds its folder as an extra scan path when a scan path already covers it.
+- Command-line `FILES` are checked first: a directory, a missing file, a non-WAD/PK3 file or an IWAD is
+  reported and the loader exits (code 2) without changing the config. A missing file is no longer
+  silently replaced by a same-named file found somewhere under your home directory.
+- A symlinked addon file is added as the link (in the link's folder), not as its target.
 
 ### Changed
 - `--exec` accepts any executable name or path and only applies to that run; it overrides the

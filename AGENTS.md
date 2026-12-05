@@ -13,7 +13,7 @@ cargo build                         # debug build
 cargo run --                        # start the TUI with ~/.config/uzdoom-loader/config.json
 cargo run -- --fake-launch          # TUI, but "launch" runs a fake process that prints fake output
 cargo run -- --folder ~/doom/mods   # import a folder (recursive scan), save config, then start the TUI
-cargo run -- a.pk3 b.wad            # import files (enabled), register their parent folders, then TUI
+cargo run -- a.pk3 b.wad            # add files (enabled), register their folders unless already scanned, then TUI
 cargo test                          # all tests (tests/*.rs, run against the lib crate)
 cargo clippy --all-targets          # lint (keep it warning-free)
 ./scripts/check.sh                  # clippy with -D warnings + all tests; run before committing
@@ -26,7 +26,7 @@ Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-too
 
 | Flag                     | Meaning                                                                 |
 | ------------------------ | ----------------------------------------------------------------------- |
-| `FILES...` (positional)  | WAD/PK3 files to import (added as enabled)                              |
+| `FILES...` (positional)  | WAD/PK3 files to add, enabled (`Config::add_files`; a bad path exits 2) |
 | `--folder <DIR>`         | Folder to scan recursively and register as a scan path (repeatable)     |
 | `-c, --config <FILE>`    | Config path (default: `$XDG_CONFIG_HOME/uzdoom-loader/config.json`)     |
 | `--exec <NAME\|PATH>`    | Game executable for this run only (not saved); overrides Launch Options  |
@@ -52,7 +52,6 @@ src/
   lib.rs     declares all modules; main.rs and tests/ use them through the `uzdoom_loader` crate
   cli.rs     clap `AppArgs`
   config.rs  Config / Settings / AddonInfo / FolderInfo, JSON load/save, scanning, ordering, missing-file logic
-  scan.rs    import_from_files(): files from CLI or add mode → Config
   run.rs     config_path(), launch command building, real + fake game process spawning
   iwad.rs    IWAD detection (header check, standard dirs, scan paths) and game titles
   input.rs   edit_text() single-line editing (char-index cursor), expand_path() (~ and relative paths)
@@ -153,7 +152,12 @@ Things that are easy to get wrong:
 - **Deleting.** `delete_addon` / `delete_folder` (tree) record files under a scan path in
   `excluded_paths`, so the next rescan doesn't re-add them. Deleting a tree folder that *is* a scan path
   calls `remove_scan_path`, which drops every addon under it recursively. Adding a folder explicitly
-  (`add_folders`) clears exclusions under it.
+  (`add_folders`) clears exclusions under it; adding a file (`add_files`) clears only that file's.
+- **Adding files.** `Config::add_files()` (CLI `FILES` and the Add path input) first checks every path
+  with `addon_file_problem()` (existing `.wad`/`.pk3`, not a directory, not an IWAD) and changes nothing
+  if one fails; a missing file is never replaced by a same-named one found elsewhere. Paths go through
+  `resolve_addon_path()` (parent canonicalized, a symlinked file stays the link). The file's folder
+  becomes a scan path and is scanned (respecting exclusions) only if no scan path covers it yet.
 - **Load has side effects.** `Config::load()` rescans every folder in `folders` recursively (new files
   are added disabled) and recomputes the missing lists. If reading or parsing fails (invalid UTF-8 is
   a parse error; only `NotFound` means "no config yet"), the file is copied to

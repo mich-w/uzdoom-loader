@@ -398,9 +398,15 @@ fn test_delete_folder_no_addons() {
 }
 
 #[test]
-fn test_resolve_addon_path_file_exists() {
-    let resolved = Config::resolve_addon_path("/etc/hosts");
-    assert_eq!(resolved, "/etc/hosts");
+fn test_resolve_addon_path_keeps_symlinked_file() {
+    let dir = scratch_dir("resolve");
+    fs::create_dir_all(dir.join("store")).unwrap();
+    fs::create_dir_all(dir.join("mods")).unwrap();
+    fs::write(dir.join("store/real.pk3"), b"").unwrap();
+    std::os::unix::fs::symlink(dir.join("store/real.pk3"), dir.join("mods/link.pk3")).unwrap();
+    // The parent is canonicalized ("mods/../mods"), the symlinked file itself is not.
+    let resolved = Config::resolve_addon_path(&dir.join("mods/../mods/link.pk3"));
+    assert_eq!(resolved, dir.join("mods/link.pk3"));
 }
 
 #[test]
@@ -835,4 +841,70 @@ fn test_merge_new_file_at_relocated_addons_old_path() {
     assert_eq!(config.addons[&old_path].path, root.join("sub/a.pk3").to_string_lossy());
     let launched: Vec<PathBuf> = config.get_ordered_enabled().into_iter().map(|(_, p)| p).collect();
     assert_eq!(launched, vec![root.join("sub/a.pk3"), root.join("a.pk3")], "each file once");
+}
+
+#[test]
+fn test_add_file_keeps_exclusions_and_existing_scan_path() {
+    let root = scratch_dir("add-file-excl");
+    for name in ["keep.pk3", "drop.pk3", "gone.pk3"] {
+        fs::write(root.join(name), b"").unwrap();
+    }
+    let mut config = Config::default();
+    config.add_folders(std::slice::from_ref(&root));
+    let path = |name: &str| root.join(name).to_string_lossy().to_string();
+    config.delete_addon(&path("drop.pk3"));
+    config.delete_addon(&path("gone.pk3"));
+
+    fs::write(root.join("new.pk3"), b"").unwrap();
+    config.add_files(&[root.join("new.pk3"), root.join("gone.pk3")]).unwrap();
+
+    assert!(config.key_for_path(&path("drop.pk3")).is_none(), "a deleted addon came back");
+    assert!(config.excluded_paths.contains(&path("drop.pk3")));
+    let gone = config.key_for_path(&path("gone.pk3")).expect("explicitly named file is added again");
+    assert!(config.addons[&gone].enabled);
+    assert!(!config.excluded_paths.contains(&path("gone.pk3")));
+    assert!(config.addons[&config.key_for_path(&path("new.pk3")).unwrap()].enabled);
+    assert_eq!(config.folders.keys().collect::<Vec<_>>(), vec![&root.to_string_lossy().to_string()], "no nested scan path");
+}
+
+#[test]
+fn test_add_file_registers_and_scans_its_folder() {
+    let root = scratch_dir("add-file-folder");
+    fs::write(root.join("a.pk3"), b"").unwrap();
+    fs::write(root.join("b.wad"), b"PWAD").unwrap();
+    let mut config = Config::default();
+    let summary = config.add_files(&[root.join("a.pk3")]).unwrap();
+    assert_eq!(summary.added, 1, "the sibling is found");
+    assert!(config.folders.contains_key(&*root.to_string_lossy()));
+    let a = config.key_for_path(&root.join("a.pk3").to_string_lossy()).unwrap();
+    assert_eq!(config.addon_order[0], a, "the named file comes first");
+    assert!(config.addons[&a].enabled);
+    let b = config.key_for_path(&root.join("b.wad").to_string_lossy()).unwrap();
+    assert!(!config.addons[&b].enabled);
+
+    // Adding a known file again just enables it.
+    config.toggle_addon(&a);
+    config.add_files(&[root.join("a.pk3")]).unwrap();
+    assert!(config.addons[&a].enabled);
+    assert_eq!(config.addons.len(), 2);
+}
+
+#[test]
+fn test_add_files_rejects_unusable_paths_without_changes() {
+    let root = scratch_dir("add-file-bad");
+    fs::create_dir_all(root.join("dir.pk3")).unwrap();
+    fs::write(root.join("ok.pk3"), b"").unwrap();
+    fs::write(root.join("notes.txt"), b"").unwrap();
+    fs::write(root.join("doom2.wad"), b"IWAD").unwrap();
+    // A same-named file elsewhere must never be substituted for a missing one.
+    let mut config = Config::default();
+    let errors = config
+        .add_files(&[root.join("ok.pk3"), root.join("dir.pk3"), root.join("missing.pk3"), root.join("notes.txt"), root.join("doom2.wad")])
+        .unwrap_err();
+    assert_eq!(errors.len(), 4, "{:?}", errors);
+    assert!(errors[0].contains("is a directory"), "{:?}", errors);
+    assert!(errors[1].contains("missing.pk3: not found"), "{:?}", errors);
+    assert!(errors[2].contains("only .wad and .pk3"), "{:?}", errors);
+    assert!(errors[3].contains("IWAD"), "{:?}", errors);
+    assert!(config.addons.is_empty() && config.folders.is_empty());
 }

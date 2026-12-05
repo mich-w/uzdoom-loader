@@ -753,27 +753,80 @@ impl Config {
         self.save(path)
     }
 
-    pub fn resolve_addon_path(path: &str) -> String {
-        let pb = PathBuf::from(path);
-        if pb.is_file() {
-            return pb.canonicalize().unwrap_or(pb).to_string_lossy().to_string();
+    /// Absolute path for an addon file: the parent directory is canonicalized, the file name is kept,
+    /// so a symlinked addon stays the link (and its folder stays the link's folder).
+    pub fn resolve_addon_path(path: &Path) -> PathBuf {
+        let parent = match path.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+            _ => PathBuf::from("."),
+        };
+        match (parent.canonicalize(), path.file_name()) {
+            (Ok(dir), Some(name)) => dir.join(name),
+            _ => path.to_path_buf(),
         }
+    }
 
-        if let Some(filename) = pb.file_name() {
-            let filename_str = filename.to_string_lossy().to_string();
-            if let Ok(home) = std::env::var("HOME") {
-                let found = find_files_by_name(
-                    &[PathBuf::from(home)],
-                    std::slice::from_ref(&filename_str),
-                    &AtomicBool::new(false),
-                );
-                if let Some(resolved) = found.get(&filename_str) {
-                    return resolved.to_string_lossy().to_string();
+    /// Why `path` can't be added as an addon file, or `None` if it can: it must be an existing
+    /// `.wad`/`.pk3` file (symlinks are followed) that isn't an IWAD.
+    pub fn addon_file_problem(path: &Path) -> Option<String> {
+        let is_addon = path
+            .extension()
+            .is_some_and(|ext| ADDON_EXTENSIONS.contains(&ext.to_string_lossy().to_lowercase().as_str()));
+        let problem = if !path.exists() {
+            "not found"
+        } else if path.is_dir() {
+            "is a directory (use --folder or add it as a folder)"
+        } else if !path.is_file() || !is_addon {
+            "only .wad and .pk3 files can be added"
+        } else if crate::iwad::is_iwad(path) {
+            "is an IWAD (pick it in Launch Options)"
+        } else {
+            return None;
+        };
+        Some(problem.to_string())
+    }
+
+    /// Add addon files named explicitly (CLI arguments or the Add path input), enabled. Nothing is
+    /// changed unless every file is a usable addon (see `addon_file_problem`); otherwise the errors
+    /// ("<path>: <problem>") are returned. A file that is already an addon is enabled; a file deleted
+    /// earlier is no longer excluded. Each file's folder is registered as a scan path and scanned
+    /// (new files there are added disabled, excluded ones stay out) unless a scan path covers it.
+    pub fn add_files(&mut self, files: &[PathBuf]) -> Result<ScanSummary, Vec<String>> {
+        let errors: Vec<String> = files
+            .iter()
+            .filter_map(|f| Self::addon_file_problem(f).map(|p| format!("{}: {}", f.display(), p)))
+            .collect();
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        let mut summary = ScanSummary::default();
+        for file in files {
+            let resolved = Self::resolve_addon_path(file);
+            let path = resolved.to_string_lossy().to_string();
+            self.excluded_paths.remove(&path);
+            match self.key_for_path(&path) {
+                Some(key) => {
+                    if let Some(addon) = self.addons.get_mut(&key) {
+                        addon.enabled = true;
+                    }
+                }
+                None => {
+                    info!("Adding addon file: {}", path);
+                    let key = self.fresh_key(&path);
+                    self.addons.insert(key.clone(), AddonInfo { path, enabled: true });
+                    self.addon_order.push(key);
+                }
+            }
+            if let Some(parent) = resolved.parent() {
+                if !self.is_under_scan_path(parent) {
+                    info!("Registered folder for rescanning: {}", parent.display());
+                    self.folders
+                        .insert(parent.to_string_lossy().to_string(), FolderInfo { expanded: true, selected: false });
+                    self.import_scanned(parent, &mut summary);
                 }
             }
         }
-
-        path.to_string()
+        Ok(summary)
     }
 
     pub fn add_folders(&mut self, folder_paths: &[PathBuf]) -> ScanSummary {

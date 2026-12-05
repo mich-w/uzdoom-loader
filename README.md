@@ -55,7 +55,7 @@ first. To drop just one oversized folder, select it in the Scan Paths tab and pr
 ## Command line
 
 ```bash
-uzdoom-loader [FILES...] [--folder DIR]...   # import files / folders, then open the TUI
+uzdoom-loader [FILES...] [--folder DIR]...   # add .wad/.pk3 files (enabled) / folders, then open the TUI
 uzdoom-loader --profile coop                 # open the TUI with a profile applied
 uzdoom-loader --profile coop --launch        # start the game directly, no TUI
 uzdoom-loader --profile coop --launch --fake-launch   # just print the command it would run

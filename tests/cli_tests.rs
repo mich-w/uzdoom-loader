@@ -113,3 +113,16 @@ fn test_configured_executable_and_exec_override() {
     assert!(run(&["--exec", "/opt/x/vkdoom"]).starts_with("/opt/x/vkdoom "), "--exec overrides it");
     assert_eq!(Config::load(&cfg).settings.executable, "gzdoom", "--exec is not saved");
 }
+
+#[test]
+fn test_cli_rejects_directory_and_missing_file_arguments() {
+    let d = dir("bad-files");
+    let cfg = write_config(&d, "");
+    let before = std::fs::read_to_string(&cfg).unwrap();
+    std::fs::create_dir_all(d.join("folder.pk3")).unwrap();
+    let out = loader(&cfg, &[d.join("folder.pk3").to_str().unwrap(), d.join("nope.wad").to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("is a directory") && stderr.contains("nope.wad: not found"), "{}", stderr);
+    assert_eq!(std::fs::read_to_string(&cfg).unwrap(), before, "config untouched");
+}

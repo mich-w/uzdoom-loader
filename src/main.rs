@@ -8,7 +8,6 @@ use uzdoom_loader::cli::AppArgs;
 use uzdoom_loader::config::Config;
 use uzdoom_loader::log::{init_log_file, StderrUnlessTui};
 use uzdoom_loader::run::{config_path, LaunchCommand};
-use uzdoom_loader::scan::import_from_files;
 use uzdoom_loader::ui::run_tui;
 use uzdoom_loader::utils::resolve_game_exec;
 
@@ -97,8 +96,12 @@ fn main() -> std::io::Result<()> {
     let mut config = Config::load(&config_file);
     if !args.folder.is_empty() || !args.files.is_empty() {
         config.add_folders(&args.folder);
-        if !args.files.is_empty() {
-            config.merge(import_from_files(&args.files));
+        if let Err(errors) = config.add_files(&args.files) {
+            for error in &errors {
+                eprintln!("Cannot add {}", error);
+            }
+            eprintln!("Nothing was changed.");
+            std::process::exit(2);
         }
         config.save(&config_file)?;
     }

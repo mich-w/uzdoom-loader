@@ -286,27 +286,35 @@ impl App {
         let path = crate::input::expand_path(&typed);
         let folders_only = mode.folders_only;
 
-        if path.is_dir() {
+        let result = if path.is_dir() {
             let summary = self.config.add_folders(std::slice::from_ref(&path));
-            self.message = format!("Added folder {}: {}", path.display(), summary.describe());
-        } else if path.is_file() && !folders_only && is_addon_file(&path) {
-            let imported = crate::scan::import_from_files(std::slice::from_ref(&path));
-            self.config.merge(imported);
-            self.message = format!("Added addon: {}", path.display());
+            Ok(format!("Added folder {}: {}", path.display(), summary.describe()))
+        } else if !path.exists() {
+            Err("path not found".to_string())
+        } else if folders_only {
+            Err("not a directory".to_string())
         } else {
-            mode.error = Some(if !path.exists() {
-                "path not found".to_string()
-            } else if folders_only {
-                "not a directory".to_string()
-            } else {
-                "only .wad and .pk3 files can be added".to_string()
-            });
-            return;
+            match Config::addon_file_problem(&path) {
+                Some(problem) => Err(problem),
+                None => match self.config.add_files(std::slice::from_ref(&path)) {
+                    Ok(_) => Ok(format!("Added addon: {}", path.display())),
+                    Err(errors) => Err(errors.join("; ")),
+                },
+            }
+        };
+        match result {
+            Ok(message) => {
+                info!("{}", message);
+                self.message = message;
+                self.config.check_addon_paths();
+                self.popup = None;
+            }
+            Err(error) => {
+                if let Some(mode) = self.active_path_input() {
+                    mode.error = Some(error);
+                }
+            }
         }
-
-        info!("{}", self.message);
-        self.config.check_addon_paths();
-        self.popup = None;
     }
 
     pub(super) fn current_item(&self) -> Option<TreeItem> {
