@@ -612,3 +612,11 @@ fn app_with_launch_options() -> App {
     press(&mut app, KeyCode::Char('e'));
     app
 }
+
+#[test]
+fn test_split_folder_headers_show_their_run_counts() {
+    let mut app = split_folder_app();
+    let headers = header_rows(&render(&mut app, 100, 24));
+    assert_eq!(headers.len(), 3);
+    assert!(headers.iter().all(|h| h.contains("(1)")), "each run has one addon: {:?}", headers);
+}

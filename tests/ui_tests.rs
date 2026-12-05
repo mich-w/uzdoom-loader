@@ -621,3 +621,22 @@ fn test_unconfirmed_launch_options_are_not_saved() {
     assert_eq!(app.config().settings.post_args, "", "Ctrl+C discards them like Esc");
     assert!(!app.is_popup_active());
 }
+
+#[test]
+fn test_folder_header_counts_its_own_run() {
+    let mut config = Config::default();
+    for path in ["/a/1.pk3", "/a/2.pk3", "/b/3.pk3", "/a/4.pk3"] {
+        config.addons.insert(path.to_string(), AddonInfo { path: path.to_string(), enabled: false });
+        config.addon_order.push(path.to_string());
+    }
+    let app = App::new(config, std::env::temp_dir().join("uzdoom-ui-unused.json"), "uzdoom", true);
+    let counts: Vec<(String, usize)> = app
+        .get_tree_items()
+        .into_iter()
+        .filter_map(|i| match i {
+            TreeItem::Folder { name, child_count, .. } => Some((name, child_count)),
+            TreeItem::File { .. } => None,
+        })
+        .collect();
+    assert_eq!(counts, vec![("/a".to_string(), 2), ("/b".to_string(), 1), ("/a".to_string(), 1)]);
+}

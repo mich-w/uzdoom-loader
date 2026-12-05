@@ -51,6 +51,8 @@
   same name, and says when a found file already belongs to another addon and wasn't used.
 - A failed game exit opens the Launch Error popup over the Scan Paths folder menu too, like over the
   command menu.
+- A folder header that appears more than once in the load order shows the number of addons in its own
+  group, not the folder's total.
 
 ### Changed
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and

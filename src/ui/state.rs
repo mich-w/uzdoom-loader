@@ -459,20 +459,17 @@ impl App {
         let filtering = self.is_filtering();
         let visible = self.visible_addons();
 
-        let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-        for (_, folder, _) in &visible {
-            *counts.entry(folder.as_str()).or_default() += 1;
-        }
-
         let mut items = Vec::new();
         let mut previous_folder: Option<&str> = None;
-        for (key, folder, label) in &visible {
+        for (index, (key, folder, label)) in visible.iter().enumerate() {
             let expanded = filtering || self.config.get_folder_expanded(folder);
             if previous_folder != Some(folder.as_str()) {
+                // The header counts its own run, not every addon of the folder.
+                let run_len = visible[index..].iter().take_while(|(_, f, _)| f == folder).count();
                 items.push(TreeItem::Folder {
                     name: folder.clone(),
                     expanded,
-                    child_count: counts[folder.as_str()],
+                    child_count: run_len,
                 });
                 previous_folder = Some(folder.as_str());
             }
