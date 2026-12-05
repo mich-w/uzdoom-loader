@@ -17,7 +17,7 @@ fn sample_config() -> Config {
 
 fn sample_config_with_real_files() -> (Config, PathBuf) {
     let tmp_dir = env::temp_dir();
-    let dir = tmp_dir.join("uzdoom-loader-tests");
+    let dir = tmp_dir.join(format!("uzdoom-loader-tests-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
 
     let mut config = Config::default();

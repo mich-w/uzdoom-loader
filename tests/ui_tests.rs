@@ -2,6 +2,14 @@ use std::path::PathBuf;
 use uzdoom_loader::config::{AddonInfo, Config, FolderInfo};
 use uzdoom_loader::ui::{App, TreeItem};
 
+/// A path in the temp dir that no other test (or parallel test run) uses.
+fn temp_file(name: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    std::env::temp_dir().join(format!("uzdoom-ui-{}-{}-{}", std::process::id(), n, name))
+}
+
 fn sample_config() -> Config {
     let mut config = Config::default();
     config.addons.insert("addon1.wad".to_string(), AddonInfo { path: "/home/user/doom/addons/addon1.wad".to_string(), enabled: true });
@@ -16,7 +24,7 @@ fn sample_config() -> Config {
 #[test]
 fn test_menu_commands_list() {
     let config = Config::default();
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
+    let app = App::new(config, temp_file("unused.json"), "uzdoom", false);
     let commands = app.get_menu_commands();
     assert!(!commands.is_empty());
     let action_names: Vec<_> = commands.iter().map(|(name, _, _)| *name).collect();
@@ -53,7 +61,7 @@ fn test_help_items_list() {
 #[test]
 fn test_menu_action_tuple_count() {
     let config = Config::default();
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
+    let app = App::new(config, temp_file("unused.json"), "uzdoom", false);
     let commands = app.get_menu_commands();
     for (name, key, _action) in commands {
         assert!(!name.is_empty(), "Menu action name should not be empty");
@@ -73,21 +81,21 @@ fn test_folder_menu_action_tuple_count() {
 #[test]
 fn test_app_new_empty_config() {
     let config = Config::default();
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
+    let app = App::new(config, temp_file("unused.json"), "uzdoom", false);
     assert!(!app.is_add_mode());
 }
 
 #[test]
 fn test_app_new_with_config() {
     let config = sample_config();
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
+    let app = App::new(config, temp_file("unused.json"), "uzdoom", false);
     assert!(!app.get_tree_items().is_empty());
 }
 
 #[test]
 fn test_get_tree_items_basic() {
     let config = sample_config();
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
+    let app = App::new(config, temp_file("unused.json"), "uzdoom", false);
     let items = app.get_tree_items();
     assert!(!items.is_empty());
     assert!(matches!(items[0], TreeItem::Folder { .. }));
@@ -96,7 +104,7 @@ fn test_get_tree_items_basic() {
 #[test]
 fn test_get_tree_items_empty_config() {
     let config = Config::default();
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
+    let app = App::new(config, temp_file("unused.json"), "uzdoom", false);
     let items = app.get_tree_items();
     assert!(items.is_empty());
 }
@@ -106,7 +114,7 @@ fn test_get_tree_items_folder_structure() {
     let mut config = sample_config();
     config.set_folder_expanded("/home/user/doom/addons", true);
     config.set_folder_expanded("/home/user/doom", true);
-    let app = App::new(config, PathBuf::from("/tmp/test.json"), "uzdoom", false);
+    let app = App::new(config, temp_file("unused.json"), "uzdoom", false);
     let items = app.get_tree_items();
     
     let folders: Vec<_> = items.iter().filter(|i| matches!(i, TreeItem::Folder { .. })).collect();
@@ -157,7 +165,7 @@ fn test_config_clone() {
 #[test]
 fn test_config_toggle_show_suggestions() {
     let mut config = sample_config();
-    let tmp_path = std::env::temp_dir().join("uzdoom-test-suggestions.json");
+    let tmp_path = temp_file("suggestions.json");
     config.save(&tmp_path).ok();
     
     config.toggle_show_suggestions(&tmp_path).ok();
@@ -172,7 +180,7 @@ fn test_config_toggle_show_suggestions() {
 #[test]
 fn test_config_save_load() {
     let config = sample_config();
-    let tmp_path = std::env::temp_dir().join("uzdoom-test-save-load.json");
+    let tmp_path = temp_file("save-load.json");
     
     config.save(&tmp_path).ok();
     let loaded = Config::load(&tmp_path);
@@ -187,7 +195,7 @@ fn test_config_save_load() {
 fn test_config_save_load_preserves_order() {
     let mut config = sample_config();
     config.addon_order.swap(0, 2);
-    let tmp_path = std::env::temp_dir().join("uzdoom-test-order.json");
+    let tmp_path = temp_file("order.json");
     
     config.save(&tmp_path).ok();
     let loaded = Config::load(&tmp_path);
@@ -201,7 +209,7 @@ fn test_config_save_load_preserves_order() {
 fn test_config_save_load_preserves_folders() {
     let mut config = sample_config();
     config.folders.insert("/test/folder".to_string(), FolderInfo { expanded: true, selected: false });
-    let tmp_path = std::env::temp_dir().join("uzdoom-test-folders.json");
+    let tmp_path = temp_file("folders.json");
     
     config.save(&tmp_path).ok();
     let loaded = Config::load(&tmp_path);
@@ -213,37 +221,46 @@ fn test_config_save_load_preserves_folders() {
 
 #[test]
 fn test_config_load_nonexistent() {
-    let nonexistent = std::env::temp_dir().join("uzdoom-nonexistent-config-xyz.json");
+    let nonexistent = temp_file("config-xyz.json");
     let config = Config::load(&nonexistent);
     assert!(config.addons.is_empty());
 }
 
 #[test]
 fn test_config_load_invalid_json() {
-    let tmp_path = std::env::temp_dir().join("uzdoom-test-invalid.json");
-    std::fs::write(&tmp_path, "{ invalid json }").ok();
-    
+    let dir = temp_file("invalid");
+    std::fs::create_dir_all(&dir).unwrap();
+    let tmp_path = dir.join("cfg.json");
+    std::fs::write(&tmp_path, "{ invalid json }").unwrap();
+
     let config = Config::load(&tmp_path);
     assert!(config.addons.is_empty());
-    
-    let _ = std::fs::remove_file(&tmp_path);
+    assert!(config.load_warning.is_some());
+
+    let _ = std::fs::remove_dir_all(&dir); // with the .invalid-<time> backup
 }
 
+/// `{}` is not a config (the top-level fields are required, so a stray JSON file passed with `-c`
+/// isn't taken for an empty config and overwritten): it is backed up and the loader starts empty.
 #[test]
-fn test_config_load_empty_json() {
-    let tmp_path = std::env::temp_dir().join("uzdoom-test-empty.json");
-    std::fs::write(&tmp_path, "{}").ok();
-    
+fn test_config_load_empty_object_is_invalid() {
+    let dir = temp_file("empty");
+    std::fs::create_dir_all(&dir).unwrap();
+    let tmp_path = dir.join("cfg.json");
+    std::fs::write(&tmp_path, "{}").unwrap();
+
     let config = Config::load(&tmp_path);
     assert!(config.addons.is_empty());
     assert!(config.addon_order.is_empty());
-    
-    let _ = std::fs::remove_file(&tmp_path);
+    let warning = config.load_warning.expect("{} is reported as invalid");
+    assert!(warning.contains("backed up"), "{}", warning);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn test_config_load_preserves_settings() {
-    let tmp_path = std::env::temp_dir().join("uzdoom-test-settings.json");
+    let tmp_path = temp_file("settings.json");
     let json = r#"{
         "addons": {},
         "addon_order": [],
@@ -402,7 +419,7 @@ fn test_add_folder_from_empty_state_with_shortcut_letters_in_path() {
 #[test]
 fn test_add_mode_invalid_path_stays_open() {
     use crossterm::event::KeyCode;
-    let mut app = App::new(Config::default(), std::env::temp_dir().join("uzdoom-ui-unused.json"), "uzdoom", true);
+    let mut app = App::new(Config::default(), temp_file("unused.json"), "uzdoom", true);
     press(&mut app, KeyCode::Char('p'));
     type_text(&mut app, "/definitely/not/here.pk3");
     press(&mut app, KeyCode::Enter);
@@ -419,7 +436,7 @@ fn test_select_all_key_does_not_toggle() {
         addon.enabled = false;
     }
     config.addons.values_mut().next().unwrap().enabled = true;
-    let mut app = App::new(config, std::env::temp_dir().join("uzdoom-ui-unused.json"), "uzdoom", true);
+    let mut app = App::new(config, temp_file("unused.json"), "uzdoom", true);
     press(&mut app, KeyCode::Char('a'));
     let all_selected = app
         .get_tree_items()
@@ -436,7 +453,7 @@ fn tree_app() -> App {
         config.addons.insert(name.clone(), AddonInfo { path: format!("{}/{}", folder, name), enabled: false });
         config.addon_order.push(name);
     }
-    App::new(config, std::env::temp_dir().join("uzdoom-ui-unused.json"), "uzdoom", true)
+    App::new(config, temp_file("unused.json"), "uzdoom", true)
 }
 
 #[test]
@@ -629,7 +646,7 @@ fn test_folder_header_counts_its_own_run() {
         config.addons.insert(path.to_string(), AddonInfo { path: path.to_string(), enabled: false });
         config.addon_order.push(path.to_string());
     }
-    let app = App::new(config, std::env::temp_dir().join("uzdoom-ui-unused.json"), "uzdoom", true);
+    let app = App::new(config, temp_file("unused.json"), "uzdoom", true);
     let counts: Vec<(String, usize)> = app
         .get_tree_items()
         .into_iter()

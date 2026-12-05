@@ -15,8 +15,12 @@ fn config() -> Config {
     config
 }
 
+/// Each app gets its own config file, so tests that save (Launch Options OK, Clear Config) can't race.
 fn app(config: Config) -> App {
-    let file = std::env::temp_dir().join(format!("uzdoom-render-{}.json", std::process::id()));
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let file = std::env::temp_dir().join(format!("uzdoom-render-{}-{}.json", std::process::id(), n));
     App::new(config, file, "uzdoom", true)
 }
 
@@ -200,6 +204,8 @@ fn test_no_panic_at_any_size() {
             press(a, KeyCode::Tab);
             press(a, KeyCode::Tab);
         }),
+        ("missing report", |a| open_menu_entry(a, "Check Missing Files")),
+        ("launch error", |a| a.show_launch_error("UZDoom exited with exit status: 1".to_string())),
     ];
     let sizes = [(1, 1), (5, 3), (10, 5), (20, 8), (40, 12), (60, 15), (80, 24), (200, 60)];
     for (name, setup) in setups {
