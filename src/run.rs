@@ -66,10 +66,20 @@ pub struct LaunchCommand {
     pub args: Vec<String>,
 }
 
+/// Split `pre_args` and `post_args` like a shell would; an error names the field that can't be split
+/// (e.g. an unmatched quote).
+pub fn split_args(settings: &Settings) -> Result<(Vec<String>, Vec<String>), String> {
+    let split = |value: &str, field: &str| {
+        shlex::split(value).ok_or_else(|| format!("{} can't be parsed (unmatched quote?): {}", field, value))
+    };
+    Ok((split(&settings.pre_args, "Pre args")?, split(&settings.post_args, "Post args")?))
+}
+
 impl LaunchCommand {
-    pub fn new(settings: &Settings, binary: &str, addons: &[(String, PathBuf)]) -> Self {
-        let pre_args: Vec<String> = shlex::split(&settings.pre_args).unwrap_or_default();
-        let post_args: Vec<String> = shlex::split(&settings.post_args).unwrap_or_default();
+    /// Build the command line; fails when `pre_args` or `post_args` can't be split (see `split_args`)
+    /// rather than silently launching without them.
+    pub fn new(settings: &Settings, binary: &str, addons: &[(String, PathBuf)]) -> Result<Self, String> {
+        let (pre_args, post_args) = split_args(settings)?;
 
         let env_count = pre_args.iter().take_while(|a| is_env_assignment(a)).count();
         let env = pre_args[..env_count]
@@ -107,7 +117,7 @@ impl LaunchCommand {
         }
         args.extend(post_args);
 
-        LaunchCommand { env, program, args }
+        Ok(LaunchCommand { env, program, args })
     }
 
     /// Shell-quoted form for logs and the Console tab.

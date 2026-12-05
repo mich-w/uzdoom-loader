@@ -66,7 +66,13 @@ fn launch_without_tui(config: &Config, config_file: &Path, game_exec: &str, fake
     for (key, path) in &missing {
         eprintln!("Skipping missing addon {} ({})", config.addon_label(key), path.display());
     }
-    let command = LaunchCommand::new(&config.settings, game_exec, &addons);
+    let command = match LaunchCommand::new(&config.settings, game_exec, &addons) {
+        Ok(command) => command,
+        Err(e) => {
+            eprintln!("Not launching: {}", e);
+            std::process::exit(2);
+        }
+    };
     if fake {
         println!("{}", command.display());
         return Ok(());

@@ -26,7 +26,7 @@ fn strings(v: &[&str]) -> Vec<String> {
 
 #[test]
 fn test_launch_command_plain() {
-    let cmd = LaunchCommand::new(&settings("", ""), "uzdoom", &addons());
+    let cmd = LaunchCommand::new(&settings("", ""), "uzdoom", &addons()).unwrap();
     assert_eq!(cmd.program, "uzdoom");
     assert_eq!(cmd.args, strings(&["-file", "/mods/a.pk3", "/mods/b c.wad"]));
     assert!(cmd.env.is_empty());
@@ -34,14 +34,14 @@ fn test_launch_command_plain() {
 
 #[test]
 fn test_launch_command_no_addons() {
-    let cmd = LaunchCommand::new(&settings("", "-skill 4"), "gzdoom", &[]);
+    let cmd = LaunchCommand::new(&settings("", "-skill 4"), "gzdoom", &[]).unwrap();
     assert_eq!(cmd.program, "gzdoom");
     assert_eq!(cmd.args, strings(&["-skill", "4"]));
 }
 
 #[test]
 fn test_launch_command_wrapper_chain() {
-    let cmd = LaunchCommand::new(&settings("gamemoderun mangohud", "+map E1M1"), "uzdoom", &addons());
+    let cmd = LaunchCommand::new(&settings("gamemoderun mangohud", "+map E1M1"), "uzdoom", &addons()).unwrap();
     assert_eq!(cmd.program, "gamemoderun");
     assert_eq!(
         cmd.args,
@@ -51,14 +51,14 @@ fn test_launch_command_wrapper_chain() {
 
 #[test]
 fn test_launch_command_prime_run() {
-    let cmd = LaunchCommand::new(&settings("prime-run", ""), "uzdoom", &addons()[..1]);
+    let cmd = LaunchCommand::new(&settings("prime-run", ""), "uzdoom", &addons()[..1]).unwrap();
     assert_eq!(cmd.program, "prime-run");
     assert_eq!(cmd.args, strings(&["uzdoom", "-file", "/mods/a.pk3"]));
 }
 
 #[test]
 fn test_launch_command_env_prefix() {
-    let cmd = LaunchCommand::new(&settings("DXVK_HUD=1 __GL_SYNC=0 prime-run", ""), "uzdoom", &[]);
+    let cmd = LaunchCommand::new(&settings("DXVK_HUD=1 __GL_SYNC=0 prime-run", ""), "uzdoom", &[]).unwrap();
     assert_eq!(
         cmd.env,
         vec![
@@ -72,7 +72,7 @@ fn test_launch_command_env_prefix() {
 
 #[test]
 fn test_launch_command_env_only() {
-    let cmd = LaunchCommand::new(&settings("FOO=bar", ""), "uzdoom", &[]);
+    let cmd = LaunchCommand::new(&settings("FOO=bar", ""), "uzdoom", &[]).unwrap();
     assert_eq!(cmd.program, "uzdoom");
     assert_eq!(cmd.env.len(), 1);
     assert!(cmd.args.is_empty());
@@ -80,7 +80,7 @@ fn test_launch_command_env_only() {
 
 #[test]
 fn test_launch_command_display_quotes() {
-    let cmd = LaunchCommand::new(&settings("", ""), "uzdoom", &addons());
+    let cmd = LaunchCommand::new(&settings("", ""), "uzdoom", &addons()).unwrap();
     assert_eq!(cmd.display(), "uzdoom -file /mods/a.pk3 '/mods/b c.wad'");
 }
 
@@ -191,7 +191,7 @@ fn test_launch_command_iwad_skill_warp() {
         post_args: "-nomonsters".to_string(),
         ..Settings::default()
     };
-    let cmd = LaunchCommand::new(&settings, "uzdoom", &addons()[..1]);
+    let cmd = LaunchCommand::new(&settings, "uzdoom", &addons()[..1]).unwrap();
     assert_eq!(
         cmd.args,
         strings(&["-iwad", "/games/doom2.wad", "-skill", "4", "-warp", "1", "3", "-file", "/mods/a.pk3", "-nomonsters"])
@@ -235,4 +235,12 @@ fn test_stop_kills_grandchild_ignoring_sigterm() {
     assert!(waited >= Duration::from_millis(GAME_STOP_GRACE_MS), "Exited only once the group is gone: {:?}", waited);
     std::thread::sleep(Duration::from_millis(6500u64.saturating_sub(waited.as_millis() as u64)));
     assert!(!marker.exists(), "the forked game survived SIGKILL");
+}
+
+#[test]
+fn test_launch_command_unmatched_quote_is_an_error() {
+    let error = LaunchCommand::new(&settings("prime-run", "+name \"Doom guy"), "uzdoom", &[]).unwrap_err();
+    assert!(error.starts_with("Post args") && error.contains("unmatched quote"), "{}", error);
+    let error = LaunchCommand::new(&settings("DXVK_HUD=1 'mangohud", ""), "uzdoom", &[]).unwrap_err();
+    assert!(error.starts_with("Pre args"), "{}", error);
 }

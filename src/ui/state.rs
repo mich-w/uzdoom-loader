@@ -516,9 +516,10 @@ impl App {
             return;
         };
         if save {
-            self.message = match self.config.save(&self.config_file) {
-                Ok(()) => "Launch options saved.".to_string(),
-                Err(e) => format!("Could not save config: {}", e),
+            self.message = match (self.config.save(&self.config_file), run::split_args(&self.config.settings)) {
+                (Ok(()), Ok(_)) => "Launch options saved.".to_string(),
+                (Ok(()), Err(e)) => format!("Launch options saved, but {}; launching is refused until fixed.", e),
+                (Err(e), _) => format!("Could not save config: {}", e),
             };
         } else {
             self.config.settings = edit.backup;
@@ -578,7 +579,13 @@ impl App {
         let exec = self.game_exec();
         let game_name = crate::utils::engine_name(&exec);
         let game_name = game_name.as_str();
-        let command = run::LaunchCommand::new(&self.config.settings, &exec, &selected);
+        let command = match run::LaunchCommand::new(&self.config.settings, &exec, &selected) {
+            Ok(command) => command,
+            Err(e) => {
+                self.message = format!("Not launched: {} (fix it in Launch Options, E)", e);
+                return;
+            }
+        };
 
         let game = if self.fake_launch {
             run::spawn_fake_process(&command, &selected, game_name)

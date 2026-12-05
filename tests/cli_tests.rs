@@ -126,3 +126,13 @@ fn test_cli_rejects_directory_and_missing_file_arguments() {
     assert!(stderr.contains("is a directory") && stderr.contains("nope.wad: not found"), "{}", stderr);
     assert_eq!(std::fs::read_to_string(&cfg).unwrap(), before, "config untouched");
 }
+
+#[test]
+fn test_launch_refuses_unparseable_args() {
+    let d = dir("bad-quote");
+    let cfg = write_config(&d, "'prime-run");
+    let out = loader(&cfg, &["--launch", "--fake-launch"]);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    assert!(out.stdout.is_empty(), "nothing launched/printed: {:?}", out);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Pre args"), "{:?}", out);
+}

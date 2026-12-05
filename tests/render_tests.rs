@@ -581,3 +581,14 @@ fn test_launch_options_with_out_of_range_skill_does_not_panic() {
     press(&mut app, KeyCode::Char('e'));
     assert_shows(&render(&mut app, 100, 30), &["Skill"]);
 }
+
+#[test]
+fn test_launch_with_unparseable_post_args_is_refused() {
+    let mut config = config();
+    config.settings.post_args = "+name \"Doom guy".to_string();
+    let mut app = app(config);
+    press(&mut app, KeyCode::Char('r'));
+    let screen = render(&mut app, 120, 24);
+    assert_shows(&screen, &["Not launched: Post args"]);
+    assert!(!screen.contains("launched with"), "{}", screen);
+}

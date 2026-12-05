@@ -41,6 +41,8 @@
 - Clicking a footer hint (e.g. `[H]elp`) while typing the filter runs it instead of typing the letter.
 - A hand-edited `"skill": 0` no longer crashes Launch Options; out-of-range skills are clamped to 1–5
   on load.
+- Pre/post args with an unmatched quote are reported (message bar, or `--launch` exits with code 2)
+  instead of the game being launched silently without any of them.
 
 ### Changed
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and

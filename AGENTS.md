@@ -196,7 +196,8 @@ Launch options are stored in `Settings`: `iwad` (path, empty = engine default), 
 `~/.config/{uzdoom,gzdoom}`, `/usr/share/games/doom`, …) and recursively under the scan paths.
 
 `LaunchCommand::new(settings, binary, addons)` builds the command line, and both the real and the
-fake launcher use it. `pre_args` is a command prefix: leading `NAME=value` tokens become env vars, and
+fake launcher use it. It returns `Err` when `pre_args`/`post_args` can't be split (`split_args`, e.g. an
+unmatched quote): the TUI shows it in the message bar and `--launch` exits 2, nothing is launched. `pre_args` is a command prefix: leading `NAME=value` tokens become env vars, and
 the rest is a wrapper chain (`prime-run`, `gamemoderun mangohud`, …) that gets the binary as its first
 argument. Addons are passed once, after `-file`, followed by `post_args`. `display()` gives the
 shell-quoted form shown in the Console. Argument order: wrapper/env, binary, `-iwad`, `-skill`, `-warp`,
