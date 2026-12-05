@@ -300,7 +300,7 @@ returned an error.
 | Any text field                | `←→` `Home` `End` · `Ctrl+←/→` word · `Backspace`/`Delete` · `Ctrl+W` word · `Ctrl+U` to start   |
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |
-| Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (Esc cancels a running scan) · `←→` · `Enter`   |
+| Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (both cancel a running scan first) · `←→` · `Enter` |
 | Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · double-click toggles / loads a profile · click outside menu/help closes it |
 
 ## Conventions

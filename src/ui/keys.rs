@@ -246,14 +246,7 @@ impl App {
     pub(super) fn handle_missing_report_key(&mut self, key: KeyCode) {
         const OPTIONS: usize = 3; // [R]escan, [C]lear Missing, [I]gnore & Continue
         match key {
-            KeyCode::Esc | KeyCode::Char('i') => {
-                if self.scan_handle.is_some() {
-                    self.scan_cancel.store(true, Ordering::SeqCst);
-                    self.scan_interrupted = true;
-                } else {
-                    self.popup = None;
-                }
-            }
+            KeyCode::Esc | KeyCode::Char('i') => self.ignore_missing_report(),
             KeyCode::Char('c') => {
                 self.clear_missing_in_report();
             }
@@ -269,11 +262,21 @@ impl App {
             KeyCode::Enter => match self.missing_report_option {
                 0 => self.rescan_missing_in_report(),
                 1 => self.clear_missing_in_report(),
-                _ => self.popup = None,
+                _ => self.ignore_missing_report(),
             },
             KeyCode::Up | KeyCode::Char('k') => self.report_view.scroll_by(-1),
             KeyCode::Down | KeyCode::Char('j') => self.report_view.scroll_by(1),
             _ => {}
+        }
+    }
+
+    /// "Ignore & Continue": interrupt a running search first, otherwise close the report.
+    fn ignore_missing_report(&mut self) {
+        if self.scan_handle.is_some() {
+            self.scan_cancel.store(true, Ordering::SeqCst);
+            self.scan_interrupted = true;
+        } else {
+            self.popup = None;
         }
     }
 

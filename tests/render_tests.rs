@@ -144,13 +144,18 @@ fn test_add_mode_error_title() {
     assert_shows(&render(&mut app, 100, 24), &["Add Addon/Folder", "path not found"]);
 }
 
-fn open_clear_confirm(app: &mut App) {
-    let index = app.get_menu_commands().iter().position(|(n, _, _)| *n == "Clear Config…").unwrap();
+/// Run the command menu entry `name`.
+fn open_menu_entry(app: &mut App, name: &str) {
+    let index = app.get_menu_commands().iter().position(|(n, _, _)| *n == name).unwrap();
     press(app, KeyCode::Char('m'));
     for _ in 0..index {
         press(app, KeyCode::Down);
     }
     press(app, KeyCode::Enter);
+}
+
+fn open_clear_confirm(app: &mut App) {
+    open_menu_entry(app, "Clear Config…");
 }
 
 #[test]
@@ -543,4 +548,16 @@ fn test_collapse_all_keeps_cursor_on_second_run_header() {
     let headers = header_rows(&screen);
     assert_eq!(headers.len(), 3, "{}", screen);
     assert!(headers[2].contains('▸'), "cursor must stay on the second /a header:\n{}", screen);
+}
+
+#[test]
+fn test_enter_on_ignore_interrupts_a_running_search() {
+    let mut app = app(config()); // its addons don't exist, so they are missing
+    open_menu_entry(&mut app, "Check Missing Files");
+    assert_shows(&render(&mut app, 100, 30), &["Missing Addons Report", "brutal.pk3"]);
+    press(&mut app, KeyCode::Char('r')); // start searching
+    press(&mut app, KeyCode::Enter); // "Ignore & Continue" is preselected
+    // Like `i`/Esc: the running search is interrupted first, the report stays open to show that.
+    assert!(app.is_popup_active());
+    assert_shows(&render(&mut app, 100, 30), &["Missing Addons Report"]);
 }
