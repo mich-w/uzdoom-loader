@@ -56,6 +56,8 @@
 - The Scan Paths folder menu shows `Shift+Tab` for *Switch to Addons* (`Tab` goes to the Console).
 - Expanding or collapsing folders while filtering (all folders are shown expanded then) is refused with
   a message instead of silently changing what you see after clearing the filter.
+- `--debug` now writes the debug log file (like `--logging`); before, its output was dropped while the
+  TUI ran, so it had no visible effect.
 
 ### Changed
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and

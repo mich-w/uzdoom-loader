@@ -136,3 +136,18 @@ fn test_launch_refuses_unparseable_args() {
     assert!(out.stdout.is_empty(), "nothing launched/printed: {:?}", out);
     assert!(String::from_utf8_lossy(&out.stderr).contains("Pre args"), "{:?}", out);
 }
+
+#[test]
+fn test_debug_writes_the_log_file() {
+    let d = dir("debug-log");
+    let cfg = write_config(&d, "");
+    let out = loader(&cfg, &["--debug"]);
+    assert!(out.status.success(), "{:?}", out);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let path = stderr
+        .lines()
+        .find_map(|l| l.strip_prefix("Logging to "))
+        .unwrap_or_else(|| panic!("--debug must log to a file: {}", stderr));
+    let log = std::fs::read_to_string(path).unwrap();
+    assert!(log.contains(&format!("Config loaded from {}", cfg.display())), "debug log content");
+}

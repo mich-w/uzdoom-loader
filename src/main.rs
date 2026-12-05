@@ -15,8 +15,11 @@ fn is_tty() -> bool {
     std::io::stdout().is_terminal()
 }
 
+/// `--logging` / `--debug`: debug level to the log file next to the binary. Otherwise info level to
+/// stderr, which is dropped while the TUI runs, so `--debug` implies the log file to be visible at all.
 fn init_logging(logging: bool, debug: bool) {
-    let filter = if debug || logging { "debug" } else { "info" };
+    let logging = logging || debug;
+    let filter = if logging { "debug" } else { "info" };
 
     if logging {
         if let Some((path, log_file)) = init_log_file() {

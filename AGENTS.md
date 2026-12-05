@@ -34,7 +34,7 @@ Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-too
 | `--logging`              | Log at debug level to `uzdoom-loader.log` next to the executable        |
 | `--profile <NAME>`       | Apply a saved profile at startup                                        |
 | `--launch`               | Start the game without the TUI (`exec`s it); with `--fake-launch`, print the command |
-| `--debug`                | Debug-level logging (e.g. every key event)                              |
+| `--debug`                | Same as `--logging` (debug level, e.g. every key event, to the log file) |
 
 `--launch` (`main::launch_without_tui`) runs before the non-TTY check, because desktop launchers have no TTY.
 It saves the config (so an applied `--profile` stays active), skips missing addons with a note on stderr,

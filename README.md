@@ -83,7 +83,7 @@ Categories=Game;
 | -------------------- | --------------------------------------------------------- |
 | Config               | `~/.config/uzdoom-loader/config.json` (`$XDG_CONFIG_HOME`) |
 | Last game's output   | `~/.local/state/uzdoom-loader/game.log` (`$XDG_STATE_HOME`) |
-| Debug log            | `uzdoom-loader.log` next to the binary, with `--logging`  |
+| Debug log            | `uzdoom-loader.log` next to the binary, with `--logging` or `--debug` |
 
 An older `./uzdoom-loader.json` in the current directory is copied to the new location on first run.
 A config that can't be read or parsed is backed up to `config.json.invalid-<time>` before starting empty.

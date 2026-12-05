@@ -16,7 +16,7 @@ pub struct AppArgs {
     #[arg(long, short)]
     pub config: Option<PathBuf>,
 
-    /// Enable logging to a file next to the executable
+    /// Log at debug level to uzdoom-loader.log next to the executable
     #[arg(long)]
     pub logging: bool,
 
@@ -38,7 +38,8 @@ pub struct AppArgs {
     #[arg(long)]
     pub launch: bool,
 
-    /// Enable debug logging (e.g. key events)
+    /// Debug logging (e.g. every key event); same as --logging: written to the log file, since
+    /// nothing can be printed while the TUI runs
     #[arg(long)]
     pub debug: bool,
 }
