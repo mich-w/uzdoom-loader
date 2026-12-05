@@ -592,3 +592,23 @@ fn test_launch_with_unparseable_post_args_is_refused() {
     assert_shows(&screen, &["Not launched: Post args"]);
     assert!(!screen.contains("launched with"), "{}", screen);
 }
+
+#[test]
+fn test_failed_exit_replaces_folder_menu_but_not_input_popups() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Tab); // Scan Paths
+    press(&mut app, KeyCode::Char('m')); // folder menu: holds no input
+    app.show_launch_error("UZDoom exited with exit status: 1".to_string());
+    assert_shows(&render(&mut app, 100, 30), &["UZDoom exited with exit status: 1"]);
+
+    let mut app = app_with_launch_options();
+    app.show_launch_error("UZDoom exited with exit status: 1".to_string());
+    let screen = render(&mut app, 100, 30);
+    assert!(!screen.contains("exited with"), "Launch Options must stay open:\n{}", screen);
+}
+
+fn app_with_launch_options() -> App {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('e'));
+    app
+}

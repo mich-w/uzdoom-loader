@@ -225,8 +225,8 @@ the tabs is `App::popup: Option<Popup>` (menu, folder menu, help, missing report
 Config confirmation, Profiles, Launch Options, or the Add path input), so at most one is open. `handle_key()`,
 `draw()` and the mouse wheel each `match` on it first, and fall through to tab switching and the
 per-tab handlers when it is `None`. `is_popup_active()` means any popup except the path input
-(`is_add_mode()`). A failed game exit opens `Popup::LaunchError` only when no popup holding input is
-open; otherwise the exit message stays in the message bar. The event loop dismisses the message bar
+(`is_add_mode()`). A failed game exit opens `Popup::LaunchError` (`show_launch_error`) only when no popup holding
+input is open (none, Menu, Folder Menu or Help); otherwise the exit message stays in the message bar. The event loop dismisses the message bar
 with Enter/Esc first. `Ctrl+C` quits from anywhere.
 
 All text fields (path inputs and Launch Options) go through `input::edit_text()`. In those modes, only

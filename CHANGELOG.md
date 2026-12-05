@@ -49,6 +49,8 @@
   replacing the link with a regular file. Saves are also fsynced before the atomic rename.
 - The missing files search no longer reports one found file as found for two missing addons with the
   same name, and says when a found file already belongs to another addon and wasn't used.
+- A failed game exit opens the Launch Error popup over the Scan Paths folder menu too, like over the
+  command menu.
 
 ### Changed
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and

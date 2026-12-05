@@ -159,16 +159,20 @@ impl App {
             self.game = None;
             self.message = message.clone();
             if failed {
-                let tail_start = self.console_output.len().saturating_sub(LAUNCH_ERROR_TAIL_LINES);
-                self.launch_error_title = message;
-                self.launch_error_output = self.console_output[tail_start..].join("\n");
-                self.launch_error_view = ScrollText::following();
-                // Don't replace a popup that holds unsaved input; the message bar and Console still
-                // show what happened.
-                if matches!(self.popup, None | Some(Popup::Menu | Popup::Help)) {
-                    self.popup = Some(Popup::LaunchError);
-                }
+                self.show_launch_error(message);
             }
+        }
+    }
+
+    /// Open the Launch Error popup for a failed game exit (`message`) with the last console lines.
+    /// A popup that holds input is not replaced; the message bar and Console still show what happened.
+    pub fn show_launch_error(&mut self, message: String) {
+        let tail_start = self.console_output.len().saturating_sub(LAUNCH_ERROR_TAIL_LINES);
+        self.launch_error_title = message;
+        self.launch_error_output = self.console_output[tail_start..].join("\n");
+        self.launch_error_view = ScrollText::following();
+        if matches!(self.popup, None | Some(Popup::Menu | Popup::FolderMenu | Popup::Help)) {
+            self.popup = Some(Popup::LaunchError);
         }
     }
 
