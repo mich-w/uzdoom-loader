@@ -38,6 +38,7 @@
   `Ctrl+C`; only OK saves them.
 - `Enter` on *Ignore & Continue* in the missing files report interrupts a running search like `I`/`Esc`
   instead of leaving it running in the background.
+- Clicking a footer hint (e.g. `[H]elp`) while typing the filter runs it instead of typing the letter.
 
 ### Changed
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and

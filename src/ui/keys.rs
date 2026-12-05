@@ -604,7 +604,14 @@ impl App {
     pub(super) fn click(&mut self, target: ClickTarget, area: Rect, mouse: MouseEvent) {
         let row_in = |offset: usize| (mouse.row - area.y) as usize + offset;
         match target {
-            ClickTarget::Key(code) => self.handle_key(code, KeyModifiers::NONE),
+            ClickTarget::Key(code) => {
+                // A clicked hint is a command, not text: while the filter is being typed, only its own
+                // [Enter]Keep / [Esc]Clear go to it; any other hint (footer) ends the editing first.
+                if self.popup.is_none() && !matches!(code, KeyCode::Enter | KeyCode::Esc) {
+                    self.filter_cursor = None;
+                }
+                self.handle_key(code, KeyModifiers::NONE)
+            }
             ClickTarget::Tab(tab) => {
                 self.filter_cursor = None;
                 self.current_tab = tab;

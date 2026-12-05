@@ -267,7 +267,8 @@ scrollable, opened at the bottom (`ScrollText::following()`).
 **Mouse.** Render code records clickable areas in `App::click_regions` (cleared at the start of every
 `draw()`) with `add_click(rect, ClickTarget)`. `add_hint_clicks(line, x, y, max_x)` makes every
 `[X]Label` hint of a `styled_title` line clickable as key X (`hint_key()` maps labels; `[G]` stays
-uppercase, other letters are lowercased, and multi-key hints like `[←→]` are skipped). A left click runs
+uppercase, other letters are lowercased, and multi-key hints like `[←→]` are skipped). While the filter
+is being typed, a clicked hint other than `[Enter]`/`[Esc]` ends the editing first, so it is a command, not text. A left click runs
 the last region under the pointer (`keys.rs::click`), so later-drawn popups win. Every popup first
 registers a full-screen `ClickTarget::Backdrop` so clicks never reach what is behind it: `closes: true`
 for the command menu, folder menu and help, `false` for everything else. The footer is drawn before

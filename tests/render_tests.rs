@@ -561,3 +561,14 @@ fn test_enter_on_ignore_interrupts_a_running_search() {
     assert!(app.is_popup_active());
     assert_shows(&render(&mut app, 100, 30), &["Missing Addons Report"]);
 }
+
+#[test]
+fn test_footer_hint_click_while_typing_filter_is_a_command() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, "pk");
+    click_text(&mut app, 140, 24, "[H]elp");
+    let screen = render(&mut app, 140, 24);
+    assert!(!screen.contains("filter: pkh"), "the click was typed into the filter:\n{}", screen);
+    assert_shows(&screen, &["filter: pk", "Help"]);
+}
