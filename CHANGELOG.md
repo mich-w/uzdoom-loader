@@ -47,6 +47,8 @@
   header said DETECTED but the launch failed.
 - Saving a symlinked `config.json` (dotfiles repo, Syncthing) writes the link's target instead of
   replacing the link with a regular file. Saves are also fsynced before the atomic rename.
+- The missing files search no longer reports one found file as found for two missing addons with the
+  same name, and says when a found file already belongs to another addon and wasn't used.
 
 ### Changed
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and

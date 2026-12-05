@@ -217,12 +217,18 @@ impl App {
             return;
         }
         if let Some(Ok(result)) = self.scan_handle.take().map(|h| h.join()) {
-            self.config.apply_missing_search(&result);
+            let applied = self.config.apply_missing_search(&result);
             if self.scan_interrupted {
                 self.message = "Scan interrupted.".to_string();
                 self.scan_interrupted = false;
             }
-            let text = format!("--- Rescan ---\n{}--- End of rescan ---\n", result.report);
+            let skipped = result.found.len() - applied;
+            let note = if skipped > 0 {
+                format!("{} found file(s) already belong to another addon and were not used.\n", skipped)
+            } else {
+                String::new()
+            };
+            let text = format!("--- Rescan ---\n{}{}--- End of rescan ---\n", result.report, note);
             self.set_report_text(text, true);
         }
         self.scan_cancel.store(false, Ordering::SeqCst);

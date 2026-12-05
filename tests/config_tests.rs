@@ -482,6 +482,36 @@ mod missing_search {
         assert_eq!(config.addons["moved.pk3"].path, root.join("deep/er/moved.pk3").to_string_lossy());
         assert_eq!(config.missing_addons, vec!["gone.wad".to_string()]);
     }
+
+    #[test]
+    fn test_two_missing_addons_with_the_same_name_count_one_found_file_once() {
+        let root = tree("same-name");
+        let mut config = Config::default();
+        for key in ["/gone1/moved.pk3", "/gone2/moved.pk3"] {
+            config.addons.insert(key.to_string(), AddonInfo { path: key.to_string(), enabled: true });
+            config.addon_order.push(key.to_string());
+        }
+        config.check_addon_paths();
+        let result = search_missing_addons(&config.missing_file_names(), std::slice::from_ref(&root), &AtomicBool::new(false));
+        assert!(result.report.contains("1/2 found, 1 still missing"), "{}", result.report);
+        assert_eq!(result.found.len(), 1);
+        assert_eq!(config.apply_missing_search(&result), 1);
+        assert_eq!(config.missing_addons.len(), 1);
+    }
+
+    #[test]
+    fn test_apply_missing_search_skips_files_already_used() {
+        let root = tree("used");
+        let found = root.join("deep/er/moved.pk3").to_string_lossy().to_string();
+        let mut config = Config::default();
+        config.addons.insert(found.clone(), AddonInfo { path: found.clone(), enabled: false });
+        config.addons.insert("moved.pk3".to_string(), AddonInfo { path: "/gone/moved.pk3".to_string(), enabled: true });
+        config.addon_order.extend([found.clone(), "moved.pk3".to_string()]);
+        config.check_addon_paths();
+        let result = search_missing_addons(&config.missing_file_names(), std::slice::from_ref(&root), &AtomicBool::new(false));
+        assert_eq!(result.found.len(), 1);
+        assert_eq!(config.apply_missing_search(&result), 0, "the file already belongs to another addon");
+    }
 }
 
 #[test]

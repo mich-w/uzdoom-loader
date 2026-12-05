@@ -341,8 +341,9 @@ impl Config {
     }
 
     /// Record paths found by `search_missing_addons` and keep the rest marked as missing. A found file
-    /// that another addon already uses is ignored.
-    pub fn apply_missing_search(&mut self, result: &MissingSearch) {
+    /// that another addon already uses is ignored. Returns how many addons got a new path.
+    pub fn apply_missing_search(&mut self, result: &MissingSearch) -> usize {
+        let mut applied = 0;
         for (key, path) in &result.found {
             let path = path.to_string_lossy().to_string();
             if self.key_for_path(&path).is_some() {
@@ -351,8 +352,10 @@ impl Config {
             if let Some(info) = self.addons.get_mut(key) {
                 info.path = path;
                 self.missing_addons.retain(|k| k != key);
+                applied += 1;
             }
         }
+        applied
     }
 
     /// File name shown for an addon (falls back to the key).
@@ -967,8 +970,14 @@ pub fn search_missing_addons_with_progress(
     });
 
     let mut found = Vec::new();
+    let mut used = std::collections::HashSet::new();
     for (key, name) in missing {
         match found_map.get(name) {
+            // One file per name is found; it can't be the new path of two missing addons.
+            Some(path) if !used.insert(path.clone()) => report.push_str(&format!(
+                "  Not found: {} (only one file with this name was found, given to the addon above)\n",
+                name
+            )),
             Some(path) => {
                 report.push_str(&format!("  Found: {} -> {}\n", name, path.display()));
                 found.push((key.clone(), path.clone()));
