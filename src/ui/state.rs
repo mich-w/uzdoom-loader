@@ -326,29 +326,86 @@ impl App {
         self.list_state.select(Some(index));
     }
 
-    /// Put the cursor back on `item` after the tree changed; a file hidden by a collapse lands on its folder.
-    pub(super) fn reselect(&mut self, item: Option<TreeItem>) {
-        let Some(item) = item else {
+    /// What the cursor is on, remembered across a tree change (see `reselect`).
+    pub(super) fn cursor_anchor(&self) -> Option<CursorAnchor> {
+        let items = self.get_tree_items();
+        let item = items.get(self.selected_item)?.clone();
+        let run_key = match &item {
+            TreeItem::File { name, .. } => name.clone(),
+            TreeItem::Folder { .. } => {
+                // A folder has one header per run; remember the run by its first addon.
+                let run = items[..self.selected_item].iter().filter(|i| matches!(i, TreeItem::Folder { .. })).count();
+                self.run_first_key(run)?
+            }
+        };
+        Some(CursorAnchor { item, run_key })
+    }
+
+    /// Put the cursor back on `anchor` after the tree changed: the same addon, or the header of the
+    /// same run (not just the first header of a folder that appears several times). An addon hidden by
+    /// a collapse lands on the header of its run.
+    pub(super) fn reselect(&mut self, anchor: Option<CursorAnchor>) {
+        let Some(CursorAnchor { item, run_key }) = anchor else {
             return;
         };
         let items = self.get_tree_items();
-        let position = items.iter().position(|i| match (i, &item) {
-            (TreeItem::Folder { name: a, .. }, TreeItem::Folder { name: b, .. }) => a == b,
-            (TreeItem::File { name: a, .. }, TreeItem::File { name: b, .. }) => a == b,
-            _ => false,
-        });
-        let position = position.or_else(|| match &item {
+        let exact = match &item {
             TreeItem::File { name, .. } => {
-                let folder = self.config.addon_folder(name);
-                items
-                    .iter()
-                    .position(|i| matches!(i, TreeItem::Folder { name, .. } if *name == folder))
+                items.iter().position(|i| matches!(i, TreeItem::File { name: n, .. } if n == name))
             }
             TreeItem::Folder { .. } => None,
-        });
+        };
+        let position = exact
+            .or_else(|| {
+                let run = self.tree_run_of(&run_key)?;
+                items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, i)| matches!(i, TreeItem::Folder { .. }))
+                    .nth(run)
+                    .map(|(index, _)| index)
+            })
+            .or_else(|| match &item {
+                TreeItem::Folder { name, .. } => {
+                    items.iter().position(|i| matches!(i, TreeItem::Folder { name: n, .. } if n == name))
+                }
+                TreeItem::File { .. } => None,
+            });
         if let Some(index) = position {
             self.select_item(index);
         }
+    }
+
+    /// First addon key of tree run `run` (the `run`-th folder header).
+    fn run_first_key(&self, run: usize) -> Option<String> {
+        let mut current = None::<usize>;
+        let mut previous: Option<String> = None;
+        for (key, folder, _) in self.visible_addons() {
+            if previous.as_ref() != Some(&folder) {
+                current = Some(current.map_or(0, |r| r + 1));
+                previous = Some(folder);
+                if current == Some(run) {
+                    return Some(key.clone());
+                }
+            }
+        }
+        None
+    }
+
+    /// Index of the tree run (folder header, counted from the top) that lists addon `key`.
+    fn tree_run_of(&self, key: &str) -> Option<usize> {
+        let mut run = None::<usize>;
+        let mut previous: Option<String> = None;
+        for (k, folder, _) in self.visible_addons() {
+            if previous.as_ref() != Some(&folder) {
+                run = Some(run.map_or(0, |r| r + 1));
+                previous = Some(folder);
+            }
+            if k == key {
+                return run;
+            }
+        }
+        None
     }
 
     /// No addons configured yet: the Addons tab shows getting-started text instead of the tree.
@@ -370,18 +427,8 @@ impl App {
     /// directory; collapsed folders hide their addons. With a filter, only matching addons are listed
     /// and every folder is shown expanded.
     pub fn get_tree_items(&self) -> Vec<TreeItem> {
-        let needle = self.filter.trim().to_lowercase();
-        let filtering = !needle.is_empty();
-        let visible: Vec<(&String, String, String)> = self
-            .config
-            .addon_order
-            .iter()
-            .filter_map(|key| {
-                self.config.addons.get(key)?;
-                Some((key, self.config.addon_folder(key), self.config.addon_label(key)))
-            })
-            .filter(|(_, _, label)| !filtering || label.to_lowercase().contains(&needle))
-            .collect();
+        let filtering = self.is_filtering();
+        let visible = self.visible_addons();
 
         let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
         for (_, folder, _) in &visible {
@@ -409,6 +456,21 @@ impl App {
             }
         }
         items
+    }
+
+    /// (key, folder, label) of the addons the tree lists, in load order: all of them, or the ones whose
+    /// label matches the filter.
+    fn visible_addons(&self) -> Vec<(&String, String, String)> {
+        let needle = self.filter.trim().to_lowercase();
+        self.config
+            .addon_order
+            .iter()
+            .filter_map(|key| {
+                self.config.addons.get(key)?;
+                Some((key, self.config.addon_folder(key), self.config.addon_label(key)))
+            })
+            .filter(|(_, _, label)| needle.is_empty() || label.to_lowercase().contains(&needle))
+            .collect()
     }
 
     pub(super) fn is_filtering(&self) -> bool {

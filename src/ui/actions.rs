@@ -112,15 +112,15 @@ impl App {
 
     /// Collapse the folder under the cursor, or the folder containing the addon under the cursor.
     pub(super) fn action_collapse_folder(&mut self) {
-        let item = self.current_item();
-        let folder = match &item {
+        let anchor = self.cursor_anchor();
+        let folder = match anchor.as_ref().map(|a| &a.item) {
             Some(TreeItem::Folder { name, .. }) => Some(name.clone()),
             Some(TreeItem::File { name, .. }) => Some(self.config.addon_folder(name)),
             None => None,
         };
         if let Some(folder) = folder {
             self.config.set_folder_expanded(&folder, false);
-            self.reselect(item);
+            self.reselect(anchor);
         }
     }
 
@@ -133,13 +133,13 @@ impl App {
     }
 
     pub(super) fn set_all_folders_expanded(&mut self, expanded: bool) {
-        let item = self.current_item();
+        let anchor = self.cursor_anchor();
         let folders: std::collections::BTreeSet<String> =
             self.config.addons.keys().map(|key| self.config.addon_folder(key)).collect();
         for folder in &folders {
             self.config.set_folder_expanded(folder, expanded);
         }
-        self.reselect(item);
+        self.reselect(anchor);
     }
 
     pub(super) fn action_move_up(&mut self) {
@@ -177,14 +177,14 @@ impl App {
                     }
                 }
             }
-            Some(item @ TreeItem::File { name, .. }) => {
-                let item = item.clone();
+            Some(TreeItem::File { name, .. }) => {
+                let anchor = self.cursor_anchor();
                 if direction < 0 {
                     self.config.move_up(name);
                 } else {
                     self.config.move_down(name);
                 }
-                self.reselect(Some(item));
+                self.reselect(anchor);
             }
             None => {}
         }
@@ -349,14 +349,14 @@ impl App {
     }
 
     pub(super) fn load_profile(&mut self, name: &str) {
-        let item = self.current_item();
+        let anchor = self.cursor_anchor();
         self.message = match self.config.apply_profile(name) {
             Some(0) => format!("Loaded profile '{}'.", name),
             Some(gone) => format!("Loaded profile '{}' ({} of its addons no longer exist).", name, gone),
             None => format!("No profile named '{}'.", name),
         };
         self.config.check_addon_paths();
-        self.reselect(item);
+        self.reselect(anchor);
     }
 
     pub(super) fn action_launch_config(&mut self) {

@@ -512,7 +512,7 @@ impl App {
 
     /// Change the filter and move the cursor to the first match (or back to the item it was on).
     pub(super) fn set_filter(&mut self, filter: String) {
-        let item = self.current_item();
+        let anchor = self.cursor_anchor();
         self.filter = filter;
         if self.is_filtering() {
             let first = self
@@ -522,7 +522,7 @@ impl App {
                 .unwrap_or(0);
             self.select_item(first);
         } else {
-            self.reselect(item);
+            self.reselect(anchor);
         }
     }
 

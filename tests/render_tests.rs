@@ -496,3 +496,51 @@ fn test_delete_folder_while_filtering_keeps_hidden_addons() {
     assert_shows(&screen, &["maps.wad", "1 addon(s)"]);
     assert!(!screen.contains("brutal.pk3") && !screen.contains("hud.pk3"), "{}", screen);
 }
+
+/// /a/1.pk3, /b/2.pk3, /a/3.pk3: folder /a has two headers (one per run).
+fn split_folder_app() -> App {
+    let mut config = Config::default();
+    for path in ["/a/1.pk3", "/b/2.pk3", "/a/3.pk3"] {
+        config.addons.insert(path.to_string(), AddonInfo { path: path.to_string(), enabled: false });
+        config.addon_order.push(path.to_string());
+    }
+    app(config)
+}
+
+/// Folder header rows (the lines showing a folder path), top to bottom.
+fn header_rows(screen: &str) -> Vec<String> {
+    screen
+        .lines()
+        .filter(|l| l.contains(" /a") || l.contains(" /b"))
+        .map(|l| l.trim().to_string())
+        .collect()
+}
+
+#[test]
+fn test_collapse_from_second_run_keeps_cursor_on_that_run() {
+    let mut app = split_folder_app();
+    press(&mut app, KeyCode::End); // /a/3.pk3, in the second /a run
+    press(&mut app, KeyCode::Left); // collapse /a
+    let screen = render(&mut app, 100, 24);
+    let headers = header_rows(&screen);
+    assert_eq!(headers.len(), 3, "{}", screen);
+    assert!(headers[2].contains('▸'), "cursor must be on the second /a header:\n{}", screen);
+    // `w` now moves that run, which merges it with the first /a run.
+    press(&mut app, KeyCode::Char('w'));
+    let headers = header_rows(&render(&mut app, 100, 24));
+    assert_eq!(headers.len(), 2, "{:?}", headers);
+    assert!(headers[0].contains("/a") && headers[0].contains('▸'), "{:?}", headers);
+}
+
+#[test]
+fn test_collapse_all_keeps_cursor_on_second_run_header() {
+    let mut app = split_folder_app();
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Down); // header of the second /a run
+    }
+    press(&mut app, KeyCode::Char('-'));
+    let screen = render(&mut app, 100, 24);
+    let headers = header_rows(&screen);
+    assert_eq!(headers.len(), 3, "{}", screen);
+    assert!(headers[2].contains('▸'), "cursor must stay on the second /a header:\n{}", screen);
+}

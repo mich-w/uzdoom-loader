@@ -234,8 +234,9 @@ it on Esc/Cancel. Its IWAD list comes from `iwad::find_iwads()` when the popup o
 The Addons tab welcome screen is derived from `config.addons.is_empty()` (`is_welcome()`), not
 stored. Each tab has its own cursor: `selected_item` (Addons tree index, kept in sync with
 `list_state`) and `scan_selected` (Scan Paths). The list widgets own their scroll offset; mouse
-hit-testing uses `ListState::offset()`. Tree operations use `current_item()` / `reselect()`, which put
-the cursor back on the same addon or folder after the tree changes. The Console, the launch error
+hit-testing uses `ListState::offset()`. Tree operations use `cursor_anchor()` / `reselect()`, which put
+the cursor back on the same addon or the header of the same run (a folder can have several headers)
+after the tree changes; an addon hidden by a collapse lands on its run's header. The Console, the launch error
 popup and the missing report each scroll through a `ScrollText` (`ui/scroll_text.rs`: `console_view`,
 `launch_error_view`, `report_view`). It wraps the text to the box width when drawn (`wrap_rows`), scrolls
 in display rows, and with `follow` set stays at the bottom (scrolling to the bottom turns it back on).

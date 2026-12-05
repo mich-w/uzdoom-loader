@@ -30,6 +30,9 @@
 - A filter that matches nothing can be edited (`/`) and cleared (`Esc` or clicking `[Esc]Clear`) again.
 - `Del` on a folder header while filtering deletes only the matching addons listed under it, not every
   addon in the folder (or the whole scan path).
+- Collapsing, expand/collapse all, loading a profile or clearing the filter keep the cursor on the same
+  header when a folder appears more than once in the load order, so a following `W`/`S` moves the right
+  group.
 
 ### Changed
 - `--exec` accepts any executable name or path and only applies to that run; it overrides the

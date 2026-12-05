@@ -72,6 +72,14 @@ pub enum TreeItem {
     },
 }
 
+/// The tree item under the cursor plus an addon of its run: for a folder header, the run's first addon
+/// (a folder has one header per run of its addons in the load order), for an addon, itself.
+#[derive(Debug, Clone)]
+pub(crate) struct CursorAnchor {
+    item: TreeItem,
+    run_key: String,
+}
+
 pub struct App {
     config_file: PathBuf,
     config: Config,
