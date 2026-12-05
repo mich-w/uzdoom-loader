@@ -18,6 +18,9 @@
   nothing is saved over it for that session.
 - A new file appearing where a relocated addon used to be no longer overwrites that addon (losing its
   enabled state and order, or passing the same file to the game twice).
+- Stopping the game (`T`) now stops its whole process group: a wrapper that forks the game (launcher
+  script, `systemd-inhibit`, `firejail`, ...) no longer leaves it running. SIGTERM first, SIGKILL after
+  3 seconds.
 
 ### Changed
 - `--exec` accepts any executable name or path and only applies to that run; it overrides the

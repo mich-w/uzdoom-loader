@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::config::Settings;
-use crate::types::{CONFIG_DIR_NAME, CONFIG_FILE_NAME, GAME_OUTPUT_POLL_MS, LEGACY_CONFIG_FILE};
+use crate::types::{CONFIG_DIR_NAME, CONFIG_FILE_NAME, GAME_OUTPUT_POLL_MS, GAME_STOP_GRACE_MS, LEGACY_CONFIG_FILE};
 
 /// `$XDG_CONFIG_HOME/uzdoom-loader/config.json`, falling back to `~/.config/...`.
 pub fn default_config_path() -> PathBuf {
@@ -162,7 +162,9 @@ pub struct GameProcess {
 }
 
 impl GameProcess {
-    /// Ask the game to stop: kills the real process, ends the fake one.
+    /// Ask the game to stop: the real game's whole process group (wrappers and anything they started)
+    /// gets SIGTERM, then SIGKILL after `GAME_STOP_GRACE_MS`; the fake one just ends. Doesn't block:
+    /// `GameEvent::Exited` arrives once every process of the group is gone.
     pub fn stop(&self) {
         self.stop_flag.store(true, Ordering::SeqCst);
     }
@@ -215,44 +217,60 @@ pub fn spawn_game_process(command: &LaunchCommand, game_name: &str, log_path: &P
             }
         };
 
+        // The game leads its own process group (`process_group(0)`), so the group id is its pid.
+        let pgid = child.id() as libc::pid_t;
         let mut reader = File::open(&log_path).ok().map(BufReader::new);
         let mut partial = Vec::new();
-        let mut killed = false;
+        let mut status = None;
+        let mut term_sent: Option<Instant> = None;
+        let mut kill_sent = false;
         loop {
             if let Some(reader) = reader.as_mut() {
                 forward_lines(reader, &mut partial, &tx);
             }
-            if stop.load(Ordering::SeqCst) && !killed {
-                let _ = child.kill();
-                killed = true;
+            if stop.load(Ordering::SeqCst) && term_sent.is_none() {
+                signal_group(pgid, libc::SIGTERM);
+                term_sent = Some(Instant::now());
             }
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    if let Some(reader) = reader.as_mut() {
-                        forward_lines(reader, &mut partial, &tx);
+            if term_sent.is_some_and(|t| t.elapsed() >= Duration::from_millis(GAME_STOP_GRACE_MS)) && !kill_sent {
+                signal_group(pgid, libc::SIGKILL);
+                kill_sent = true;
+            }
+            if status.is_none() {
+                match child.try_wait() {
+                    Ok(exited) => status = exited,
+                    Err(e) => {
+                        let _ = tx.send(GameEvent::Exited {
+                            message: format!("Failed to wait for {}: {}", game_name, e),
+                            failed: true,
+                        });
+                        return;
                     }
-                    if !partial.is_empty() {
-                        let _ = tx.send(GameEvent::Output(lossy_line(&partial)));
-                    }
-                    let (message, failed) = if killed {
-                        (format!("{} stopped", game_name), false)
-                    } else if status.success() {
-                        (format!("{} exited cleanly", game_name), false)
-                    } else {
-                        (format!("{} exited with {}", game_name, status), true)
-                    };
-                    let _ = tx.send(GameEvent::Exited { message, failed });
-                    return;
-                }
-                Ok(None) => thread::sleep(Duration::from_millis(GAME_OUTPUT_POLL_MS)),
-                Err(e) => {
-                    let _ = tx.send(GameEvent::Exited {
-                        message: format!("Failed to wait for {}: {}", game_name, e),
-                        failed: true,
-                    });
-                    return;
                 }
             }
+            // When stopping, a wrapper may exit before the game it forked: wait for the whole group.
+            let status = match status {
+                Some(status) if term_sent.is_none() || !group_alive(pgid) => status,
+                _ => {
+                    thread::sleep(Duration::from_millis(GAME_OUTPUT_POLL_MS));
+                    continue;
+                }
+            };
+            if let Some(reader) = reader.as_mut() {
+                forward_lines(reader, &mut partial, &tx);
+            }
+            if !partial.is_empty() {
+                let _ = tx.send(GameEvent::Output(lossy_line(&partial)));
+            }
+            let (message, failed) = if term_sent.is_some() {
+                (format!("{} stopped", game_name), false)
+            } else if status.success() {
+                (format!("{} exited cleanly", game_name), false)
+            } else {
+                (format!("{} exited with {}", game_name, status), true)
+            };
+            let _ = tx.send(GameEvent::Exited { message, failed });
+            return;
         }
     });
 
@@ -262,6 +280,20 @@ pub fn spawn_game_process(command: &LaunchCommand, game_name: &str, log_path: &P
         fake: false,
         stop_flag,
     }
+}
+
+/// Send `signal` to every process in group `pgid`.
+fn signal_group(pgid: libc::pid_t, signal: libc::c_int) {
+    // SAFETY: killpg only sends a signal; a group that no longer exists gives ESRCH, which is fine.
+    unsafe {
+        libc::killpg(pgid, signal);
+    }
+}
+
+/// Whether any process of group `pgid` still exists.
+fn group_alive(pgid: libc::pid_t) -> bool {
+    // SAFETY: signal 0 only checks that the group exists and may be signalled.
+    unsafe { libc::killpg(pgid, 0) == 0 }
 }
 
 /// Send every complete line currently available; keep an unterminated tail in `partial`.

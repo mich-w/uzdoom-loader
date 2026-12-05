@@ -198,7 +198,9 @@ shell-quoted form shown in the Console. Argument order: wrapper/env, binary, `-i
 `spawn_game_process()` starts the game in its own process group, with stdout/stderr going to
 `log::game_log_path()` (`$XDG_STATE_HOME/uzdoom-loader/game.log`) instead of a pipe, so the game survives
 the loader exiting. A thread follows that file and sends `GameEvent::Output` lines, then one
-`GameEvent::Exited { message, failed }`. `GameProcess::stop()` kills the game. `spawn_fake_process()`
+`GameEvent::Exited { message, failed }`. `GameProcess::stop()` signals the whole process group (wrappers
+that fork the game included): SIGTERM, then SIGKILL after `GAME_STOP_GRACE_MS`, from the follower thread
+(the UI never blocks); `Exited` is sent once no process of the group is left. `spawn_fake_process()`
 (`--fake-launch`) produces the same events. In the TUI, `App::game` holds the running process,
 `check_console_output()` drains it every frame, and a failed exit opens the Launch Error popup with
 the last console lines.
@@ -305,7 +307,7 @@ returned an error.
   (`uzdoom_loader::...`), so new items must be `pub`.
 - `uzdoom-loader.json` is git-ignored user data. Don't commit it or rely on its contents in tests.
 - Dependencies: ratatui 0.29, crossterm 0.28, clap 4 (derive), serde/serde_json, walkdir, shlex,
-  tracing/tracing-subscriber. Prefer std over new crates (e.g. `std::io::IsTerminal`).
+  tracing/tracing-subscriber, libc (`killpg` for stopping the game). Prefer std over new crates (e.g. `std::io::IsTerminal`).
 - User-visible changes get a line in `CHANGELOG.md` (under an "Unreleased" heading until a version bump);
   keep `README.md` in sync when keys, flags or file locations change.
 - Commit messages: no `Co-Authored-By:` trailers or other AI/tool attribution lines (e.g.

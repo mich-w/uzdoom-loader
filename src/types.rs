@@ -92,6 +92,9 @@ pub const TUI_POLL_INTERVAL_MS: u64 = 16;
 /// How often the game output follower checks the log file and the process status
 pub const GAME_OUTPUT_POLL_MS: u64 = 50;
 
+/// After `T` (stop), how long the game's process group gets to exit after SIGTERM before SIGKILL
+pub const GAME_STOP_GRACE_MS: u64 = 3000;
+
 /// Maximum number of path suggestions listed in the add inputs
 pub const MAX_PATH_SUGGESTIONS: usize = 50;
 

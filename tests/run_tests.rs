@@ -197,3 +197,42 @@ fn test_launch_command_iwad_skill_warp() {
         strings(&["-iwad", "/games/doom2.wad", "-skill", "4", "-warp", "1", "3", "-file", "/mods/a.pk3", "-nomonsters"])
     );
 }
+
+/// Run `script` through a wrapper that forks it (no `exec`), as launcher scripts, systemd-inhibit or
+/// firejail do; the forked "game" touches `marker` if it survives `delay` seconds.
+fn forking_wrapper(name: &str, game: &str) -> (LaunchCommand, PathBuf) {
+    let dir = log_path(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let marker = dir.join("survived");
+    let script = format!("echo started; sh -c '{}; touch {}'; true", game, marker.display());
+    (sh(&script), marker)
+}
+
+#[test]
+fn test_stop_kills_forked_grandchild() {
+    let (cmd, marker) = forking_wrapper("fork-term", "sleep 1");
+    let game = spawn_game_process(&cmd, "Test", &marker.with_file_name("game.log"));
+    assert_eq!(game.events.recv_timeout(Duration::from_secs(10)).unwrap(), GameEvent::Output("started".to_string()));
+    game.stop();
+    let (_, exit) = collect(&game);
+    assert!(exit.expect("stopped").0.contains("stopped"));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(!marker.exists(), "the forked game survived stop()");
+}
+
+#[test]
+fn test_stop_kills_grandchild_ignoring_sigterm() {
+    use uzdoom_loader::types::GAME_STOP_GRACE_MS;
+    let (cmd, marker) = forking_wrapper("fork-kill", "trap \"\" TERM; sleep 6");
+    let game = spawn_game_process(&cmd, "Test", &marker.with_file_name("game.log"));
+    assert_eq!(game.events.recv_timeout(Duration::from_secs(10)).unwrap(), GameEvent::Output("started".to_string()));
+    let stopped_at = Instant::now();
+    game.stop();
+    let (_, exit) = collect(&game);
+    assert!(exit.expect("stopped after SIGKILL").0.contains("stopped"));
+    let waited = stopped_at.elapsed();
+    assert!(waited >= Duration::from_millis(GAME_STOP_GRACE_MS), "Exited only once the group is gone: {:?}", waited);
+    std::thread::sleep(Duration::from_millis(6500u64.saturating_sub(waited.as_millis() as u64)));
+    assert!(!marker.exists(), "the forked game survived SIGKILL");
+}
