@@ -27,6 +27,7 @@
   reported and the loader exits (code 2) without changing the config. A missing file is no longer
   silently replaced by a same-named file found somewhere under your home directory.
 - A symlinked addon file is added as the link (in the link's folder), not as its target.
+- A filter that matches nothing can be edited (`/`) and cleared (`Esc` or clicking `[Esc]Clear`) again.
 
 ### Changed
 - `--exec` accepts any executable name or path and only applies to that run; it overrides the

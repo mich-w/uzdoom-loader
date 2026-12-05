@@ -449,3 +449,34 @@ fn test_esc_closes_missing_report() {
     press(&mut app, KeyCode::Esc);
     assert!(!render(&mut app, 100, 30).contains("Missing Addons Report"));
 }
+
+#[test]
+fn test_filter_without_matches_can_be_edited_and_cleared() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, "zzz");
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, 100, 24), &["filter: zzz"]);
+
+    // `/` edits the filter again even though the tree is empty.
+    press(&mut app, KeyCode::Char('/'));
+    press(&mut app, KeyCode::Backspace);
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, 100, 24), &["filter: zz"]);
+
+    // Esc clears it.
+    press(&mut app, KeyCode::Esc);
+    let screen = render(&mut app, 100, 24);
+    assert!(!screen.contains("filter:"), "{}", screen);
+    assert_shows(&screen, &["brutal.pk3", "maps.wad"]);
+}
+
+#[test]
+fn test_click_clear_hint_with_filter_without_matches() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, "zzz");
+    press(&mut app, KeyCode::Enter);
+    click_text(&mut app, 100, 24, "[Esc]Clear");
+    assert!(!render(&mut app, 100, 24).contains("filter:"));
+}

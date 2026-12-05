@@ -454,6 +454,12 @@ impl App {
     }
 
     pub(super) fn handle_addons_tab_key(&mut self, key: KeyCode, items: &[TreeItem]) {
+        // Before the empty check: a filter that matches nothing leaves an empty tree.
+        match key {
+            KeyCode::Char('/') => return self.filter_cursor = Some(self.filter.chars().count()),
+            KeyCode::Esc if self.is_filtering() => return self.set_filter(String::new()),
+            _ => {}
+        }
         if items.is_empty() {
             return;
         }
@@ -477,8 +483,6 @@ impl App {
             KeyCode::Char('w') | KeyCode::Char('W') => self.action_move_up(),
             KeyCode::Char('s') | KeyCode::Char('S') => self.action_move_down(),
             KeyCode::Delete => self.action_delete(),
-            KeyCode::Char('/') => self.filter_cursor = Some(self.filter.chars().count()),
-            KeyCode::Esc if self.is_filtering() => self.set_filter(String::new()),
             _ => {}
         }
     }
