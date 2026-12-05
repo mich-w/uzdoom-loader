@@ -190,7 +190,8 @@ executable is part of profiles.
 
 Launch options are stored in `Settings`: `iwad` (path, empty = engine default), `skill` (1..=5),
 `warp` (passed after `-warp`), `pre_args`, and `post_args`. `iwad::is_iwad()` checks for an `IWAD` header
-(or `.ipk3` / a known IWAD `.pk3` name). Folder scans skip IWADs, so they never become addons.
+(or `.ipk3` / a known IWAD `.pk3` name). Folder scans skip IWADs, so they never become addons. Scans count symlinked files (test
+`entry.path().is_file()`, not `file_type()`, which doesn't follow links) but don't enter symlinked dirs.
 `find_iwads()` looks directly inside `standard_iwad_dirs()` (`$DOOMWADDIR`, `$DOOMWADPATH`,
 `~/.config/{uzdoom,gzdoom}`, `/usr/share/games/doom`, …) and recursively under the scan paths.
 

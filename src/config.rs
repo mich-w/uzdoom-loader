@@ -600,11 +600,12 @@ impl Config {
     }
 
     /// Absolute paths of all WAD/PK3 files under `folder` (IWADs excluded: they are picked in Launch
-    /// Options), skipping hidden and trash directories.
+    /// Options), skipping hidden and trash directories. Symlinked files count (as the link's path);
+    /// symlinked directories are not entered.
     fn scan_folder_for_addons(folder: &std::path::Path) -> Vec<String> {
         crate::utils::walk_visible(walkdir::WalkDir::new(folder).sort_by_file_name())
             .filter(|e| {
-                e.file_type().is_file()
+                e.path().is_file()
                 && ADDON_EXTENSIONS.contains(
                     &e.path().extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref().unwrap_or("")
                 )
@@ -987,7 +988,7 @@ pub fn find_files_by_name_with_progress(
                 on_dir(entry.path(), found.len());
                 continue;
             }
-            if !entry.file_type().is_file() {
+            if !entry.path().is_file() {
                 continue;
             }
             if let Some(name) = entry.file_name().to_str() {

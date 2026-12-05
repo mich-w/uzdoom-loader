@@ -50,3 +50,13 @@ fn test_scans_skip_iwads() {
     let labels: Vec<String> = config.addon_order.iter().map(|k| config.addon_label(k)).collect();
     assert_eq!(labels, vec!["mod.wad".to_string()]);
 }
+
+#[test]
+fn test_find_iwads_follows_symlinked_files() {
+    let store = dir("link-store");
+    let d = dir("link");
+    std::fs::write(store.join("doom2.wad"), b"IWAD....").unwrap();
+    std::os::unix::fs::symlink(store.join("doom2.wad"), d.join("sub/doom2.wad")).unwrap();
+    let found = find_iwads(std::slice::from_ref(&d));
+    assert!(found.iter().any(|i| i.path == store.join("doom2.wad")), "{:?}", found);
+}

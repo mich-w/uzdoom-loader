@@ -26,7 +26,8 @@
 - Command-line `FILES` are checked first: a directory, a missing file, a non-WAD/PK3 file or an IWAD is
   reported and the loader exits (code 2) without changing the config. A missing file is no longer
   silently replaced by a same-named file found somewhere under your home directory.
-- A symlinked addon file is added as the link (in the link's folder), not as its target.
+- Symlinked addon and IWAD files are found by folder scans (they were ignored), and a symlinked addon
+  file added by hand is added as the link (in the link's folder), not as its target.
 - A filter that matches nothing can be edited (`/`) and cleared (`Esc` or clicking `[Esc]Clear`) again.
 - `Del` on a folder header while filtering deletes only the matching addons listed under it, not every
   addon in the folder (or the whole scan path).

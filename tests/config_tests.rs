@@ -950,3 +950,22 @@ fn test_load_reports_relocated_addons_it_disabled() {
     let warning = loaded.load_warning.expect("the user is told");
     assert!(warning.contains("a.pk3"), "{}", warning);
 }
+
+#[test]
+fn test_scan_picks_up_symlinked_addon_files() {
+    let root = scratch_dir("symlink-scan");
+    fs::create_dir_all(root.join("store")).unwrap();
+    fs::create_dir_all(root.join("mods")).unwrap();
+    fs::write(root.join("store/real.pk3"), b"").unwrap();
+    std::os::unix::fs::symlink(root.join("store/real.pk3"), root.join("mods/link.pk3")).unwrap();
+    let mut config = Config::default();
+    let summary = config.add_folders(&[root.join("mods")]);
+    assert_eq!(summary.added, 1);
+    let link = root.join("mods/link.pk3").to_string_lossy().to_string();
+    assert!(config.key_for_path(&link).is_some(), "added as the link: {:?}", config.addons.keys().collect::<Vec<_>>());
+
+    // The missing-addon search finds symlinked files too.
+    use std::sync::atomic::AtomicBool;
+    let found = uzdoom_loader::config::find_files_by_name(&[root.join("mods")], &["link.pk3".to_string()], &AtomicBool::new(false));
+    assert_eq!(found.get("link.pk3"), Some(&root.join("mods/link.pk3")));
+}

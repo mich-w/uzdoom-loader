@@ -115,7 +115,8 @@ pub fn find_iwads(scan_roots: &[PathBuf]) -> Vec<Iwad> {
     for (dir, depth) in shallow.chain(deep) {
         for entry in crate::utils::walk_visible(walkdir::WalkDir::new(&dir).max_depth(depth)) {
             let path = entry.path();
-            if entry.file_type().is_file() && is_iwad(path) {
+            // `path().is_file()` follows symlinks (`file_type()` would not).
+            if path.is_file() && is_iwad(path) {
                 let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
                 if seen.insert(canonical.clone()) {
                     iwads.push(Iwad::from_path(&canonical));
