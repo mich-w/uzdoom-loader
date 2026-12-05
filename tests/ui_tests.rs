@@ -598,3 +598,26 @@ fn test_clear_config_from_menu_with_backup() {
         .expect("a backup is written");
     assert_eq!(Config::load(&backup.path()).addons.len(), 3, "the backup has the old addons");
 }
+
+#[test]
+fn test_unconfirmed_launch_options_are_not_saved() {
+    use crossterm::event::{KeyCode, KeyModifiers};
+    let dir = std::env::temp_dir().join(format!("uzdoom-ui-launch-opts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let file = dir.join("cfg.json");
+    let mut app = App::new(sample_config(), file.clone(), "uzdoom", true);
+    press(&mut app, KeyCode::Char('e'));
+    for _ in 0..5 {
+        press(&mut app, KeyCode::Down); // to Post args
+    }
+    type_text(&mut app, "+unconfirmed");
+    assert_eq!(app.config().settings.post_args, "+unconfirmed", "edits apply live");
+
+    app.save_if_changed(); // what autosave does
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(!saved.contains("+unconfirmed"), "autosave wrote unconfirmed launch options");
+
+    app.handle_key(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(app.config().settings.post_args, "", "Ctrl+C discards them like Esc");
+    assert!(!app.is_popup_active());
+}

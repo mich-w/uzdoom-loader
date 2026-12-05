@@ -34,6 +34,8 @@
 - Collapsing, expand/collapse all, loading a profile or clearing the filter keep the cursor on the same
   header when a folder appears more than once in the load order, so a following `W`/`S` moves the right
   group.
+- Unconfirmed Launch Options edits are no longer written by autosave or kept when quitting with
+  `Ctrl+C`; only OK saves them.
 
 ### Changed
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and

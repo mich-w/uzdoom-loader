@@ -232,7 +232,8 @@ inputs are `Popup::AddPath(AddMode)` (`folders_only` tells them apart). Suggesti
 nothing is highlighted until ↑/↓ is pressed, so Enter confirms the typed path by default. An invalid path
 keeps the input open and shows `AddMode::error` in its title. Launch Options (`Popup::LaunchOptions(LaunchOptionsEdit)`)
 edits `config.settings` in place, keeps a snapshot in `backup`, and restores
-it on Esc/Cancel. Its IWAD list comes from `iwad::find_iwads()` when the popup opens.
+it on Esc/Cancel and on quit (Ctrl+C). While it is open, autosave (`save_if_changed`) writes `backup`
+instead of the unconfirmed settings. Its IWAD list comes from `iwad::find_iwads()` when the popup opens.
 
 The Addons tab welcome screen is derived from `config.addons.is_empty()` (`is_welcome()`), not
 stored. Each tab has its own cursor: `selected_item` (Addons tree index, kept in sync with

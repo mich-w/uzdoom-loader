@@ -392,6 +392,8 @@ impl App {
     }
 
     pub(super) fn action_quit(&mut self) {
+        // Quitting (Ctrl+C) from Launch Options discards the unconfirmed edits, like Esc.
+        self.close_launch_config(false);
         self.running = false;
         self.message = "Exiting...".to_string();
     }

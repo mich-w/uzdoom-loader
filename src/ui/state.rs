@@ -88,20 +88,39 @@ impl App {
             return;
         }
         self.last_autosave_check = Instant::now();
+        self.save_if_changed();
+    }
+
+    /// Save the config if it differs from what was last written. Launch Options being edited are not
+    /// saved until confirmed: the settings it was opened with are written instead.
+    pub fn save_if_changed(&mut self) {
         if self.config.protected_path.as_deref() == Some(self.config_file.as_path()) {
             // The file on disk couldn't be loaded or backed up; never replace it (see `Config::load`).
             return;
         }
-        let Ok(json) = self.config.to_json() else {
+        let unconfirmed;
+        let config = match &self.popup {
+            Some(Popup::LaunchOptions(edit)) => {
+                unconfirmed = Config { settings: edit.backup.clone(), ..self.config.clone() };
+                &unconfirmed
+            }
+            _ => &self.config,
+        };
+        let Ok(json) = config.to_json() else {
             return;
         };
         if json == self.last_saved_json {
             return;
         }
-        match self.config.save(&self.config_file) {
+        match config.save(&self.config_file) {
             Ok(()) => self.last_saved_json = json,
             Err(e) => self.message = format!("Could not save config: {}", e),
         }
+    }
+
+    /// The config as currently edited.
+    pub fn config(&self) -> &Config {
+        &self.config
     }
 
     pub(super) fn cleanup_scan(&mut self) {
