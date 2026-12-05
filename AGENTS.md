@@ -252,7 +252,8 @@ in display rows, and with `follow` set stays at the bottom (scrolling to the bot
 The tree filter (`App::filter`, edited while `filter_cursor` is `Some`) is applied in
 `get_tree_items()`: only addons whose label contains it (case-insensitive) are listed, and all folders
 are expanded. While filtering, `a`/`d`, and Space and `Delete` on a folder act on the listed addons only
-(`visible_addon_keys`, `listed_under_cursor_header`), and `w`/`s` are refused. The event loop dismisses the message bar with Esc only
+(`visible_addon_keys`, `listed_under_cursor_header`), and `w`/`s` and expanding/collapsing folders
+(←/→, Enter, `+`/`-`, double-click) are refused with a message. The event loop dismisses the message bar with Esc only
 when no text input is active; Enter clears it and still acts. On launch, enabled addons
 whose files are missing are skipped and named in the message.
 

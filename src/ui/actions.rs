@@ -101,6 +101,9 @@ impl App {
     }
 
     pub(super) fn action_expand_folder(&mut self) {
+        if self.refuse_fold_while_filtering() {
+            return;
+        }
         if let Some(TreeItem::Folder { name, .. }) = self.current_item() {
             self.config.set_folder_expanded(&name, true);
         }
@@ -108,6 +111,9 @@ impl App {
 
     /// Collapse the folder under the cursor, or the folder containing the addon under the cursor.
     pub(super) fn action_collapse_folder(&mut self) {
+        if self.refuse_fold_while_filtering() {
+            return;
+        }
         let anchor = self.cursor_anchor();
         let folder = match anchor.as_ref().map(|a| &a.item) {
             Some(TreeItem::Folder { name, .. }) => Some(name.clone()),
@@ -128,7 +134,26 @@ impl App {
         self.set_all_folders_expanded(false);
     }
 
+    /// Expand or collapse the folder header `name` (Enter, double-click).
+    pub(super) fn action_toggle_folder(&mut self, name: &str, expanded: bool) {
+        if !self.refuse_fold_while_filtering() {
+            self.config.set_folder_expanded(name, !expanded);
+        }
+    }
+
+    /// While filtering every folder is shown expanded, so expanding or collapsing would change state
+    /// the user can't see; it is refused.
+    fn refuse_fold_while_filtering(&mut self) -> bool {
+        if self.is_filtering() {
+            self.message = "Folders are shown expanded while filtering. Clear the filter (Esc) to expand or collapse them.".to_string();
+        }
+        self.is_filtering()
+    }
+
     pub(super) fn set_all_folders_expanded(&mut self, expanded: bool) {
+        if self.refuse_fold_while_filtering() {
+            return;
+        }
         let anchor = self.cursor_anchor();
         let folders: std::collections::BTreeSet<String> =
             self.config.addons.keys().map(|key| self.config.addon_folder(key)).collect();

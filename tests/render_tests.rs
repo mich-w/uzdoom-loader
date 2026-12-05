@@ -633,3 +633,19 @@ fn test_folder_menu_names_the_key_that_switches_to_addons() {
     press(&mut app, KeyCode::BackTab);
     assert_shows(&render(&mut app, 100, 30), &["Addons (in load order)"]);
 }
+
+#[test]
+fn test_expand_collapse_refused_while_filtering() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, "pk3");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Home); // folder header
+    for key in [KeyCode::Left, KeyCode::Char('-'), KeyCode::Enter] {
+        press(&mut app, key);
+        assert_shows(&render(&mut app, 120, 24), &["Clear the filter (Esc) to expand or collapse"]);
+    }
+    // Nothing was collapsed behind the filter.
+    press(&mut app, KeyCode::Esc);
+    assert_shows(&render(&mut app, 120, 24), &["brutal.pk3", "maps.wad", "hud.pk3"]);
+}
