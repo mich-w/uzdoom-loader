@@ -43,6 +43,8 @@
   on load.
 - Pre/post args with an unmatched quote are reported (message bar, or `--launch` exits with code 2)
   instead of the game being launched silently without any of them.
+- An executable or wrapper given as `~/...` (or a relative path) is launched from the expanded path; the
+  header said DETECTED but the launch failed.
 
 ### Changed
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and

@@ -244,3 +244,13 @@ fn test_launch_command_unmatched_quote_is_an_error() {
     let error = LaunchCommand::new(&settings("DXVK_HUD=1 'mangohud", ""), "uzdoom", &[]).unwrap_err();
     assert!(error.starts_with("Pre args"), "{}", error);
 }
+
+#[test]
+fn test_launch_command_expands_tilde_like_find_in_path() {
+    let home = std::env::var("HOME").unwrap();
+    let cmd = LaunchCommand::new(&settings("~/bin/wrap", ""), "~/games/gzdoom", &[]).unwrap();
+    assert_eq!(cmd.program, format!("{}/bin/wrap", home));
+    assert_eq!(cmd.args, vec![format!("{}/games/gzdoom", home)]);
+    let cmd = LaunchCommand::new(&settings("", ""), "gzdoom", &[]).unwrap();
+    assert_eq!(cmd.program, "gzdoom", "names are looked up in PATH, not expanded");
+}

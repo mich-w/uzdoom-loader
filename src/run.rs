@@ -89,13 +89,14 @@ impl LaunchCommand {
             .collect();
         let wrapper = &pre_args[env_count..];
 
+        let binary = command_path(binary);
         let (program, mut args) = match wrapper.split_first() {
             Some((first, rest)) => {
                 let mut args = rest.to_vec();
-                args.push(binary.to_string());
-                (first.clone(), args)
+                args.push(binary);
+                (command_path(first), args)
             }
-            None => (binary.to_string(), Vec::new()),
+            None => (binary, Vec::new()),
         };
 
         if !settings.iwad.trim().is_empty() {
@@ -142,6 +143,16 @@ impl LaunchCommand {
         cmd.args(&self.args);
         cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
         cmd
+    }
+}
+
+/// A program as `utils::find_in_path` resolves it: a name without `/` is looked up in `PATH` (left
+/// as is); a path gets `~` and relative paths expanded, so what the header reports as found is what runs.
+fn command_path(program: &str) -> String {
+    if program.contains('/') {
+        crate::input::expand_path(program).to_string_lossy().to_string()
+    } else {
+        program.to_string()
     }
 }
 

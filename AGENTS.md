@@ -184,7 +184,8 @@ Things that are easy to get wrong:
 The executable is `--exec` (this run only, `App::exec_override`) else `Settings::executable` (empty =
 auto) else the first installed of `utils::KNOWN_ENGINES` (uzdoom, gzdoom, vkdoom, lzdoom), resolved by
 `utils::resolve_game_exec()` / `App::game_exec()`. `utils::find_in_path()` checks a name in `PATH` or a
-path (must be an executable file). The header shows `engine_name()` + DETECTED / NOT FOUND
+path (must be an executable file; `~` and relative paths are expanded, and `LaunchCommand::new` expands the
+binary and a wrapper program the same way). The header shows `engine_name()` + DETECTED / NOT FOUND
 (`App::exec_available()`, re-checked only when the executable changes). Being in `Settings`, the
 executable is part of profiles.
 
