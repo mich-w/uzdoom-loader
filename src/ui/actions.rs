@@ -15,11 +15,7 @@ impl App {
             ),
             ("Rescan Folders", "R     ", FolderMenuAction::RescanFolders),
             ("Clear Config…", "      ", FolderMenuAction::ClearConfig),
-            (
-                "Switch to Addons",
-                "Tab   ",
-                FolderMenuAction::SwitchToAddons,
-            ),
+            ("Switch to Addons", "Shift+Tab", FolderMenuAction::SwitchToAddons),
             ("Quit", "Q     ", FolderMenuAction::Quit),
         ]
     }

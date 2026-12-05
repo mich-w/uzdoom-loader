@@ -620,3 +620,16 @@ fn test_split_folder_headers_show_their_run_counts() {
     assert_eq!(headers.len(), 3);
     assert!(headers.iter().all(|h| h.contains("(1)")), "each run has one addon: {:?}", headers);
 }
+
+#[test]
+fn test_folder_menu_names_the_key_that_switches_to_addons() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Tab); // Scan Paths
+    press(&mut app, KeyCode::Char('m'));
+    let row = render(&mut app, 100, 30).lines().find(|l| l.contains("Switch to Addons")).unwrap().to_string();
+    assert!(row.contains("Shift+Tab"), "{}", row);
+    // And that key really goes there.
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::BackTab);
+    assert_shows(&render(&mut app, 100, 30), &["Addons (in load order)"]);
+}
