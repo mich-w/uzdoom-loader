@@ -572,3 +572,12 @@ fn test_footer_hint_click_while_typing_filter_is_a_command() {
     assert!(!screen.contains("filter: pkh"), "the click was typed into the filter:\n{}", screen);
     assert_shows(&screen, &["filter: pk", "Help"]);
 }
+
+#[test]
+fn test_launch_options_with_out_of_range_skill_does_not_panic() {
+    let mut config = config();
+    config.settings.skill = Some(0); // not normalized: built in memory, not loaded
+    let mut app = app(config);
+    press(&mut app, KeyCode::Char('e'));
+    assert_shows(&render(&mut app, 100, 30), &["Skill"]);
+}

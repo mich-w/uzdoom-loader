@@ -81,6 +81,13 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    /// Fix values a hand-edited config may have out of range: `skill` is clamped to 1..=5.
+    pub fn normalize(&mut self) {
+        self.skill = self.skill.map(|s| s.clamp(1, 5));
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
     /// Full load order (addon keys) when the profile was saved.
@@ -134,6 +141,10 @@ impl Config {
                 return Self::unusable(path, &format!("is invalid ({})", e));
             }
         };
+        loaded.settings.normalize();
+        for profile in loaded.profiles.values_mut() {
+            profile.settings.normalize();
+        }
         loaded.normalize_order();
         loaded.normalize_scan_paths();
         let summary = loaded.rescan_configured_folders();

@@ -39,6 +39,8 @@
 - `Enter` on *Ignore & Continue* in the missing files report interrupts a running search like `I`/`Esc`
   instead of leaving it running in the background.
 - Clicking a footer hint (e.g. `[H]elp`) while typing the filter runs it instead of typing the letter.
+- A hand-edited `"skill": 0` no longer crashes Launch Options; out-of-range skills are clamped to 1–5
+  on load.
 
 ### Changed
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and

@@ -969,3 +969,16 @@ fn test_scan_picks_up_symlinked_addon_files() {
     let found = uzdoom_loader::config::find_files_by_name(&[root.join("mods")], &["link.pk3".to_string()], &AtomicBool::new(false));
     assert_eq!(found.get("link.pk3"), Some(&root.join("mods/link.pk3")));
 }
+
+#[test]
+fn test_load_clamps_out_of_range_skill() {
+    let dir = scratch_dir("skill");
+    let file = dir.join("cfg.json");
+    let json = r#"{"addons":{},"addon_order":[],"folders":{},"settings":{"show_suggestions":true,"skill":0},
+        "profiles":{"p":{"addon_order":[],"enabled":[],"settings":{"show_suggestions":true,"skill":9}}}}"#;
+    fs::write(&file, json).unwrap();
+    let config = Config::load(&file);
+    assert!(config.load_warning.is_none(), "{:?}", config.load_warning);
+    assert_eq!(config.settings.skill, Some(1));
+    assert_eq!(config.profiles["p"].settings.skill, Some(5));
+}

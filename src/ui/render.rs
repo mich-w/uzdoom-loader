@@ -757,7 +757,7 @@ impl App {
         );
 
         let skill_value = match settings.skill {
-            Some(n) => format!("{} - {}", n, SKILL_NAMES.get(n as usize - 1).unwrap_or(&"")),
+            Some(n) => format!("{} - {}", n, (n as usize).checked_sub(1).and_then(|i| SKILL_NAMES.get(i)).unwrap_or(&"")),
             None => "(engine default)".to_string(),
         };
         Self::render_selector(f, rows[L::SKILL], " Skill ", &skill_value.clone(), edit.focus == L::SKILL);
