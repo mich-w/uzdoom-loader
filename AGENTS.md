@@ -171,7 +171,8 @@ Things that are easy to get wrong:
   `show_suggestions`). The UI (`App::clear_config`, menu-only via `MenuAction::ClearConfig` /
   `FolderMenuAction::ClearConfig`, confirmation in `Popup::ClearConfirm` with Cancel preselected) first saves
   the current config to `Config::backup_path(file, "before-clear")`.
-- **Saving.** `Config::save()` is atomic (writes `<file>.tmp`, then renames). The TUI autosaves at most
+- **Saving.** `Config::save()` is atomic (writes `<file>.tmp`, fsyncs, then renames). A symlinked config
+  stays a symlink: the link's target is written (and its `.tmp` lives next to the target). The TUI autosaves at most
   once per `AUTOSAVE_INTERVAL_MS` when the serialized config changed (`App::autosave`), and saves again
   on exit.
 - **File search.** `utils::list_files()` (one directory, case-insensitive prefix match, sorted)

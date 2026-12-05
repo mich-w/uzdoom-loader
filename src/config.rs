@@ -224,7 +224,8 @@ impl Config {
         serde_json::to_string_pretty(self)
     }
 
-    /// Write the config atomically (temp file + rename) so a crash can't leave a truncated file.
+    /// Write the config atomically (temp file, fsync, rename) so a crash can't leave a truncated file.
+    /// A symlinked config (dotfiles, Syncthing) stays a symlink: its target is written instead.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         if self.protected_path.as_deref() == Some(path) {
             return Err(io::Error::new(
@@ -232,16 +233,39 @@ impl Config {
                 format!("not saving over {}: it could not be loaded or backed up", path.display()),
             ));
         }
-        if let Some(dir) = path.parent() {
+        let target = Self::symlink_target(path).unwrap_or_else(|| path.to_path_buf());
+        if let Some(dir) = target.parent() {
             fs::create_dir_all(dir)?;
         }
-        let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
+        let mut tmp_name = target.file_name().unwrap_or_default().to_os_string();
         tmp_name.push(".tmp");
-        let tmp = path.with_file_name(tmp_name);
-        fs::write(&tmp, self.to_json()?)?;
-        fs::rename(&tmp, path)?;
-        info!("Config saved to {}", path.display());
+        let tmp = target.with_file_name(tmp_name);
+        {
+            use std::io::Write;
+            let mut file = fs::File::create(&tmp)?;
+            file.write_all(self.to_json()?.as_bytes())?;
+            file.sync_all()?;
+        }
+        fs::rename(&tmp, &target)?;
+        if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+            // Make the rename itself durable; not every filesystem supports syncing a directory.
+            let _ = fs::File::open(dir).and_then(|d| d.sync_all());
+        }
+        info!("Config saved to {}", target.display());
         Ok(())
+    }
+
+    /// Final file a symlinked `path` points to (even if it doesn't exist yet), or `None` if `path` is
+    /// not a symlink.
+    fn symlink_target(path: &Path) -> Option<PathBuf> {
+        if !fs::symlink_metadata(path).ok()?.file_type().is_symlink() {
+            return None;
+        }
+        fs::canonicalize(path).ok().or_else(|| {
+            // Dangling link: follow it one step (relative targets are relative to the link's folder).
+            let link = fs::read_link(path).ok()?;
+            Some(path.parent().map(|dir| dir.join(&link)).unwrap_or(link))
+        })
     }
 
     pub fn selected_count(&self) -> usize {

@@ -45,6 +45,8 @@
   instead of the game being launched silently without any of them.
 - An executable or wrapper given as `~/...` (or a relative path) is launched from the expanded path; the
   header said DETECTED but the launch failed.
+- Saving a symlinked `config.json` (dotfiles repo, Syncthing) writes the link's target instead of
+  replacing the link with a regular file. Saves are also fsynced before the atomic rename.
 
 ### Changed
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and

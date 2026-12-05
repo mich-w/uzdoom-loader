@@ -982,3 +982,25 @@ fn test_load_clamps_out_of_range_skill() {
     assert_eq!(config.settings.skill, Some(1));
     assert_eq!(config.profiles["p"].settings.skill, Some(5));
 }
+
+#[test]
+fn test_save_keeps_a_symlinked_config_a_symlink() {
+    let dir = scratch_dir("symlink-save");
+    fs::create_dir_all(dir.join("synced")).unwrap();
+    Config::default().save(&dir.join("synced/config.json")).unwrap();
+    std::os::unix::fs::symlink("synced/config.json", dir.join("config.json")).unwrap();
+
+    let mut config = Config::load(&dir.join("config.json"));
+    config.settings.post_args = "+changed".to_string();
+    config.save(&dir.join("config.json")).unwrap();
+
+    assert!(fs::symlink_metadata(dir.join("config.json")).unwrap().file_type().is_symlink(), "link replaced");
+    assert!(fs::read_to_string(dir.join("synced/config.json")).unwrap().contains("+changed"));
+    assert!(!dir.join("synced/config.json.tmp").exists() && !dir.join("config.json.tmp").exists());
+
+    // A dangling link is followed too (the target is created).
+    std::os::unix::fs::symlink("synced/new.json", dir.join("new.json")).unwrap();
+    config.save(&dir.join("new.json")).unwrap();
+    assert!(fs::symlink_metadata(dir.join("new.json")).unwrap().file_type().is_symlink());
+    assert!(dir.join("synced/new.json").is_file());
+}
