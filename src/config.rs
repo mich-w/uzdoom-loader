@@ -322,6 +322,18 @@ impl Config {
             .unwrap_or_else(|| key.to_string())
     }
 
+    /// Unused key for a new addon at `path`: the path itself, or `path#2`, `path#3`, ... when that is
+    /// taken (a relocated addon keeps its old path as key while its file lives elsewhere).
+    pub fn fresh_key(&self, path: &str) -> String {
+        if !self.addons.contains_key(path) {
+            return path.to_string();
+        }
+        (2..)
+            .map(|n| format!("{}#{}", path, n))
+            .find(|key| !self.addons.contains_key(key))
+            .expect("unbounded range")
+    }
+
     pub fn key_for_path(&self, path: &str) -> Option<String> {
         self.addons
             .iter()
@@ -435,7 +447,7 @@ impl Config {
                     }
                 }
                 None => {
-                    let key = if self.addons.contains_key(key) { addon.path.clone() } else { key.clone() };
+                    let key = if self.addons.contains_key(key) { self.fresh_key(&addon.path) } else { key.clone() };
                     self.addons.insert(key.clone(), addon.clone());
                     self.addon_order.push(key);
                 }
@@ -563,8 +575,9 @@ impl Config {
                 }
                 None => {
                     info!("Adding new addon from folder: {}", path);
-                    self.addon_order.push(path.clone());
-                    self.addons.insert(path.clone(), AddonInfo { path, enabled: false });
+                    let key = self.fresh_key(&path);
+                    self.addon_order.push(key.clone());
+                    self.addons.insert(key, AddonInfo { path, enabled: false });
                     summary.added += 1;
                 }
             }

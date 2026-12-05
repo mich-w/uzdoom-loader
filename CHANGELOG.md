@@ -16,6 +16,8 @@
 - A config that exists but can't be read (permissions, I/O error, invalid UTF-8) is no longer silently
   replaced by an empty one: it is backed up like an unparseable config, and if it can't even be copied,
   nothing is saved over it for that session.
+- A new file appearing where a relocated addon used to be no longer overwrites that addon (losing its
+  enabled state and order, or passing the same file to the game twice).
 
 ### Changed
 - `--exec` accepts any executable name or path and only applies to that run; it overrides the

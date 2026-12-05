@@ -126,7 +126,9 @@ missing_scan_paths: Vec<String>                   // recomputed on load by check
 Things that are easy to get wrong:
 
 - **Addon keys are opaque IDs.** New addons are keyed by absolute path; configs written before that
-  use the file name, and both keep working, so never derive a key from a path. Find addons by file with
+  use the file name, and both keep working, so never derive a key from a path. A relocated addon keeps
+  its old key, so a new file at that old path gets `Config::fresh_key()` (`<path>#2`, ...): always use
+  it when inserting an addon. Find addons by file with
   `key_for_path()`, show `addon_label()` (the file name), and read `AddonInfo::path`. Same-named files in
   different folders coexist. All scans go through `Config::import_scanned()` (returns a `ScanSummary`):
   a known path is skipped, and a missing addon with the same file name gets the new path

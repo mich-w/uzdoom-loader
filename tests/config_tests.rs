@@ -778,3 +778,61 @@ fn test_load_unreadable_config_refuses_to_save_over_it() {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
 }
+
+#[test]
+fn test_fresh_key_avoids_taken_keys() {
+    let mut config = Config::default();
+    assert_eq!(config.fresh_key("/m/a.pk3"), "/m/a.pk3");
+    for key in ["/m/a.pk3", "/m/a.pk3#2"] {
+        config.addons.insert(key.to_string(), AddonInfo { path: "/elsewhere/a.pk3".to_string(), enabled: true });
+    }
+    assert_eq!(config.fresh_key("/m/a.pk3"), "/m/a.pk3#3");
+}
+
+/// After a relocation the addon's key is its old path. A new file at that old path must get its own
+/// key instead of overwriting the relocated addon.
+#[test]
+fn test_rescan_new_file_at_relocated_addons_old_path() {
+    let root = scratch_dir("reloc-collision");
+    fs::create_dir_all(root.join("sub")).unwrap();
+    fs::write(root.join("a.pk3"), b"x").unwrap();
+    let mut config = Config::default();
+    config.add_folders(std::slice::from_ref(&root));
+    let key = root.join("a.pk3").to_string_lossy().to_string();
+    config.toggle_addon(&key);
+
+    fs::rename(root.join("a.pk3"), root.join("sub/a.pk3")).unwrap();
+    assert_eq!(config.rescan_configured_folders().relocated, 1);
+    let moved = root.join("sub/a.pk3").to_string_lossy().to_string();
+    assert_eq!(config.addons[&key].path, moved);
+
+    fs::write(root.join("a.pk3"), b"y").unwrap();
+    let summary = config.rescan_configured_folders();
+    assert_eq!((summary.added, summary.relocated), (1, 0));
+    assert_eq!(config.addons[&key].path, moved, "relocated addon kept");
+    assert!(config.addons[&key].enabled, "and its enabled state");
+    let new_key = config.key_for_path(&key).expect("new file at the old path is added");
+    assert_ne!(new_key, key);
+    assert!(!config.addons[&new_key].enabled);
+    assert_eq!(config.addon_order.len(), 2);
+    assert_eq!(config.addon_order[0], key, "relocated addon keeps its place");
+}
+
+#[test]
+fn test_merge_new_file_at_relocated_addons_old_path() {
+    let root = scratch_dir("reloc-merge");
+    let old_path = root.join("a.pk3").to_string_lossy().to_string();
+    let mut config = Config::default();
+    config.addons.insert(old_path.clone(), AddonInfo { path: root.join("sub/a.pk3").to_string_lossy().to_string(), enabled: true });
+    config.addon_order.push(old_path.clone());
+
+    let mut other = Config::default();
+    other.addons.insert(old_path.clone(), AddonInfo { path: old_path.clone(), enabled: true });
+    other.addon_order.push(old_path.clone());
+    config.merge(other);
+
+    assert_eq!(config.addons.len(), 2);
+    assert_eq!(config.addons[&old_path].path, root.join("sub/a.pk3").to_string_lossy());
+    let launched: Vec<PathBuf> = config.get_ordered_enabled().into_iter().map(|(_, p)| p).collect();
+    assert_eq!(launched, vec![root.join("sub/a.pk3"), root.join("a.pk3")], "each file once");
+}
