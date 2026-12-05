@@ -715,3 +715,66 @@ fn test_backup_path_is_next_to_the_config() {
     assert_eq!(backup.parent(), Some(std::path::Path::new("/cfg")));
     assert!(backup.file_name().unwrap().to_string_lossy().starts_with("config.json.before-clear-"));
 }
+
+/// Fresh, empty directory for one test (unique per test name and process).
+fn scratch_dir(name: &str) -> PathBuf {
+    let dir = env::temp_dir().join(format!("uzdoom-loader-cfg-{}-{}", name, std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir.canonicalize().unwrap()
+}
+
+fn backups_of(dir: &std::path::Path, prefix: &str) -> Vec<PathBuf> {
+    fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with(prefix))
+        .map(|e| e.path())
+        .collect()
+}
+
+#[test]
+fn test_load_invalid_utf8_is_backed_up_like_bad_json() {
+    let dir = scratch_dir("utf8");
+    let path = dir.join("cfg.json");
+    let mut bytes = br#"{"addons":{},"addon_order":[],"folders":{},"settings":{"show_suggestions":true,"post_args":"caf"#.to_vec();
+    bytes.extend_from_slice(&[0xE9]); // Latin-1 "é": not UTF-8
+    bytes.extend_from_slice(br#""}}"#);
+    fs::write(&path, &bytes).unwrap();
+
+    let config = Config::load(&path);
+    let warning = config.load_warning.clone().expect("invalid UTF-8 must be reported");
+    assert!(warning.contains("backed up"), "{}", warning);
+    let backups = backups_of(&dir, "cfg.json.invalid-");
+    assert_eq!(backups.len(), 1);
+    assert_eq!(fs::read(&backups[0]).unwrap(), bytes);
+    assert!(config.protected_path.is_none(), "backed up, so saving is allowed");
+}
+
+#[test]
+fn test_load_unreadable_config_refuses_to_save_over_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch_dir("unreadable");
+    let path = dir.join("cfg.json");
+    let original = r#"{"addons":{},"addon_order":[],"folders":{},"settings":{"show_suggestions":true}}"#;
+    fs::write(&path, original).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read(&path).is_ok() {
+        // Running as root: permissions don't apply, nothing to test.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        return;
+    }
+
+    let mut config = Config::load(&path);
+    let warning = config.load_warning.clone().expect("unreadable config must be reported");
+    assert!(warning.contains("could not be read") && warning.contains("NOT be saved"), "{}", warning);
+    assert_eq!(config.protected_path.as_deref(), Some(path.as_path()));
+    assert!(config.save(&path).is_err(), "must not replace the unreadable file");
+    // Other files (e.g. a before-clear backup) can still be written, and reset keeps the protection.
+    assert!(config.save(&dir.join("other.json")).is_ok());
+    config.reset();
+    assert!(config.save(&path).is_err());
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+}

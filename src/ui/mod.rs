@@ -511,6 +511,10 @@ pub fn run_tui(
         }
     }
 
+    if app.config.protected_path.as_deref() == Some(config_file) {
+        tracing::warn!("Not saving over {}: it could not be loaded or backed up", config_file.display());
+        return result;
+    }
     let saved = app.config.save(config_file);
     result.and(saved)
 }

@@ -153,9 +153,11 @@ Things that are easy to get wrong:
   calls `remove_scan_path`, which drops every addon under it recursively. Adding a folder explicitly
   (`add_folders`) clears exclusions under it.
 - **Load has side effects.** `Config::load()` rescans every folder in `folders` recursively (new files
-  are added disabled) and recomputes the missing lists. If parsing fails, the file is copied to
+  are added disabled) and recomputes the missing lists. If reading or parsing fails (invalid UTF-8 is
+  a parse error; only `NotFound` means "no config yet"), the file is copied to
   `<name>.invalid-<unix time>` and an empty default is returned with `load_warning` set (shown in
-  the message bar).
+  the message bar). If that copy fails too, `protected_path` is set: `save()` to that path returns an
+  error and the TUI skips autosave and the exit save, so the original file is never replaced.
 - **Clearing.** `Config::clear_addons()` empties addons, order, scan paths, tree state, exclusions and
   the missing lists but keeps `settings` and `profiles`; `reset()` returns to defaults (keeps only
   `show_suggestions`). The UI (`App::clear_config`, menu-only via `MenuAction::ClearConfig` /

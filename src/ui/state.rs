@@ -88,6 +88,10 @@ impl App {
             return;
         }
         self.last_autosave_check = Instant::now();
+        if self.config.protected_path.as_deref() == Some(self.config_file.as_path()) {
+            // The file on disk couldn't be loaded or backed up; never replace it (see `Config::load`).
+            return;
+        }
         let Ok(json) = self.config.to_json() else {
             return;
         };

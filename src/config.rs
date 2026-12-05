@@ -40,6 +40,10 @@ pub struct Config {
     /// Problem found while loading (e.g. unreadable JSON), shown once in the TUI message bar.
     #[serde(skip)]
     pub load_warning: Option<String>,
+    /// Config file this config must not be saved over: it exists but could neither be loaded nor
+    /// backed up (see `Config::load`). `save()` to this path fails.
+    #[serde(skip)]
+    pub protected_path: Option<PathBuf>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -110,47 +114,54 @@ pub struct FolderInfo {
 
 impl Config {
     pub fn load(path: &Path) -> Self {
-        match fs::read_to_string(path) {
-            Ok(s) => {
-                info!("Config loaded from {}", path.display());
-                let config: Self = match serde_json::from_str(&s) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        warn!("Failed to parse config: {}, using default", e);
-                        let warning = match Self::backup_invalid(path) {
-                            Ok(backup) => format!(
-                                "Config {} is invalid ({}). It was backed up to {}; starting empty.",
-                                path.display(), e, backup.display()
-                            ),
-                            Err(err) => format!(
-                                "Config {} is invalid ({}) and could not be backed up ({}); starting empty.",
-                                path.display(), e, err
-                            ),
-                        };
-                        return Config {
-                            load_warning: Some(warning),
-                            ..Config::default()
-                        };
-                    }
-                };
-
-                let mut loaded = config;
-                loaded.normalize_order();
-                loaded.normalize_scan_paths();
-                loaded.rescan_configured_folders();
-                loaded.check_addon_paths();
-
-                loaded
-            }
+        // Read bytes, not a String: invalid UTF-8 is then a parse error like any other bad JSON.
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 info!("No config at {} yet, starting with defaults", path.display());
-                Config::default()
+                return Config::default();
             }
             Err(e) => {
-                warn!("Cannot read config {}: {}; using defaults", path.display(), e);
-                Config::default()
+                warn!("Cannot read config {}: {}", path.display(), e);
+                return Self::unusable(path, &format!("could not be read ({})", e));
             }
-        }
+        };
+        info!("Config loaded from {}", path.display());
+        let mut loaded: Self = match serde_json::from_slice(&bytes) {
+            Ok(c) => c,
+            Err(e) => {
+                warn!("Failed to parse config: {}, using default", e);
+                return Self::unusable(path, &format!("is invalid ({})", e));
+            }
+        };
+        loaded.normalize_order();
+        loaded.normalize_scan_paths();
+        loaded.rescan_configured_folders();
+        loaded.check_addon_paths();
+        loaded
+    }
+
+    /// Empty config for a file that exists but can't be used (`problem` says why). The file is copied
+    /// to `<name>.invalid-<time>` first; if even that fails, the returned config refuses to save over
+    /// it (`protected_path`), so the original is never replaced by an empty config.
+    fn unusable(path: &Path, problem: &str) -> Self {
+        let mut config = Config::default();
+        let warning = match Self::backup_invalid(path) {
+            Ok(backup) => format!(
+                "Config {} {}. It was backed up to {}; starting empty.",
+                path.display(), problem, backup.display()
+            ),
+            Err(err) => {
+                config.protected_path = Some(path.to_path_buf());
+                format!(
+                    "Config {} {} and could not be backed up ({}); starting empty. Changes will NOT be saved this session.",
+                    path.display(), problem, err
+                )
+            }
+        };
+        warn!("{}", warning);
+        config.load_warning = Some(warning);
+        config
     }
 
     /// Copy an unparseable config aside so the empty default saved on exit doesn't destroy it.
@@ -186,8 +197,10 @@ impl Config {
     /// Back to a fresh config: also drops launch options and profiles (path suggestions setting is kept).
     pub fn reset(&mut self) {
         let show_suggestions = self.settings.show_suggestions;
+        let protected_path = self.protected_path.take();
         *self = Config::default();
         self.settings.show_suggestions = show_suggestions;
+        self.protected_path = protected_path;
     }
 
     pub fn to_json(&self) -> serde_json::Result<String> {
@@ -196,6 +209,12 @@ impl Config {
 
     /// Write the config atomically (temp file + rename) so a crash can't leave a truncated file.
     pub fn save(&self, path: &Path) -> io::Result<()> {
+        if self.protected_path.as_deref() == Some(path) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("not saving over {}: it could not be loaded or backed up", path.display()),
+            ));
+        }
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }

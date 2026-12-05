@@ -86,7 +86,9 @@ Categories=Game;
 | Debug log            | `uzdoom-loader.log` next to the binary, with `--logging`  |
 
 An older `./uzdoom-loader.json` in the current directory is copied to the new location on first run.
-A config that can't be parsed is backed up to `config.json.invalid-<time>` before starting empty.
+A config that can't be read or parsed is backed up to `config.json.invalid-<time>` before starting empty.
+If even the backup fails (e.g. the file is unreadable), the loader starts empty and does not save over
+the file for that session.
 
 IWADs are looked up in `$DOOMWADDIR`, `$DOOMWADPATH`, `~/.config/uzdoom`, `~/.config/gzdoom`,
 `~/.local/share/games/doom`, `/usr/share/games/doom` and your scan paths.
