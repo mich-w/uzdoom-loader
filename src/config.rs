@@ -560,7 +560,13 @@ impl Config {
 
     /// Scan paths nested inside another scan path are redundant (scans are recursive). Older versions
     /// added them when a tree folder was expanded, so move them to `tree_expanded`.
+    /// The same folder spelled differently ("/mods" and "/mods/") is merged into one entry first.
     pub fn normalize_scan_paths(&mut self) {
+        let folders = std::mem::take(&mut self.folders);
+        for (key, info) in folders {
+            let normalized = Path::new(&key).components().collect::<PathBuf>().to_string_lossy().to_string();
+            self.folders.entry(normalized).or_insert(info);
+        }
         let keys: Vec<String> = self.folders.keys().cloned().collect();
         for key in &keys {
             let nested = keys

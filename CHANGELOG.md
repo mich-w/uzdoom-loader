@@ -58,6 +58,8 @@
   a message instead of silently changing what you see after clearing the filter.
 - `--debug` now writes the debug log file (like `--logging`); before, its output was dropped while the
   TUI ran, so it had no visible effect.
+- A scan path stored twice with different spellings (`/mods` and `/mods/`) is merged on load instead of
+  both being dropped.
 
 ### Changed
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and

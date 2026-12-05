@@ -1034,3 +1034,27 @@ fn test_save_keeps_a_symlinked_config_a_symlink() {
     assert!(fs::symlink_metadata(dir.join("new.json")).unwrap().file_type().is_symlink());
     assert!(dir.join("synced/new.json").is_file());
 }
+
+#[test]
+fn test_normalize_scan_paths_merges_spellings_of_one_folder() {
+    let mut config = Config::default();
+    config.folders.insert("/mods".to_string(), FolderInfo { expanded: true, selected: true });
+    config.folders.insert("/mods/".to_string(), FolderInfo { expanded: true, selected: false });
+    config.folders.insert("/mods/sub/".to_string(), FolderInfo { expanded: false, selected: false });
+    config.normalize_scan_paths();
+    assert_eq!(config.folders.keys().collect::<Vec<_>>(), vec!["/mods"]);
+    assert_eq!(config.tree_expanded.get("/mods/sub"), Some(&false), "nested one still moves to the tree state");
+}
+
+#[test]
+fn test_scan_skips_trash_and_hidden_dirs() {
+    let root = scratch_dir("trash");
+    for dir in ["Trash", ".Trash-1000", ".git", "mods"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+        fs::write(root.join(dir).join(format!("{}.pk3", dir.trim_start_matches('.'))), b"").unwrap();
+    }
+    let mut config = Config::default();
+    config.add_folders(std::slice::from_ref(&root));
+    let labels: Vec<String> = config.addon_order.iter().map(|k| config.addon_label(k)).collect();
+    assert_eq!(labels, vec!["mods.pk3".to_string()]);
+}

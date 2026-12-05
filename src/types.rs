@@ -101,8 +101,9 @@ pub const MAX_PATH_SUGGESTIONS: usize = 50;
 /// File extensions to recognize as game addons
 pub const ADDON_EXTENSIONS: &[&str] = &["wad", "pk3"];
 
-/// Filesystem entries to exclude during scans
-pub const SCAN_EXCLUDE_DIRS: &[&str] = &[".*", ".git", ".Trash", ".Trash-*", "Trash"];
+/// Directory names skipped during scans, besides hidden (`.`-prefixed) ones such as `.git`, `.Trash`
+/// and `.Trash-1000`, which `utils::walk_visible` always skips. Compared literally.
+pub const SCAN_EXCLUDE_DIRS: &[&str] = &["Trash"];
 
 /// Config location: `$XDG_CONFIG_HOME/<CONFIG_DIR_NAME>/<CONFIG_FILE_NAME>`
 pub const CONFIG_DIR_NAME: &str = "uzdoom-loader";

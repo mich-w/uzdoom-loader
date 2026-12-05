@@ -52,7 +52,8 @@ impl Iwad {
     }
 }
 
-/// True for WAD files whose header says `IWAD`, `.ipk3`/`.iwad` files, and known IWAD names in PK3 form.
+/// True for `.wad`/`.iwad` files whose header says `IWAD`, `.ipk3` files, and known IWAD names in PK3
+/// form.
 pub fn is_iwad(path: &Path) -> bool {
     let ext = path
         .extension()
