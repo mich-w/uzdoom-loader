@@ -97,6 +97,9 @@ pub struct ImportResult {
     pub added: Vec<String>,
     /// Files that couldn't be added, with the reason.
     pub problems: Vec<String>,
+    /// Enabled addons that scanning the new files' folders found at a new path and disabled
+    /// (`ScanSummary::disabled`).
+    pub disabled: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -353,8 +356,10 @@ impl Config {
 
     /// Record paths found by `search_missing_addons` and keep the rest marked as missing. A found file
     /// that another addon already uses is ignored. Returns how many addons got a new path.
-    pub fn apply_missing_search(&mut self, result: &MissingSearch) -> usize {
-        let mut applied = 0;
+    /// A file name doesn't prove it is the same addon (many mods ship a `maps.wad`), so an enabled
+    /// addon that gets a new path is disabled and named in `MissingApplied::disabled`, as in a rescan.
+    pub fn apply_missing_search(&mut self, result: &MissingSearch) -> MissingApplied {
+        let mut applied = MissingApplied::default();
         for (key, path) in &result.found {
             let path = path.to_string_lossy().to_string();
             if self.key_for_path(&path).is_some() {
@@ -362,8 +367,12 @@ impl Config {
             }
             if let Some(info) = self.addons.get_mut(key) {
                 info.path = path;
+                if info.enabled {
+                    info.enabled = false;
+                    applied.disabled.push(self.addon_label(key));
+                }
                 self.missing_addons.retain(|k| k != key);
-                applied += 1;
+                applied.applied += 1;
             }
         }
         applied
@@ -419,24 +428,29 @@ impl Config {
     /// aren't addons yet are added (disabled, through `add_files`), and the profile enables exactly its
     /// files, in its order, ahead of everything else. Settings it doesn't name are taken from the current
     /// ones. Files that can't be added (missing, IWADs, ...) are listed in `ImportResult::problems`.
-    /// Find the files of a command import that were given as relative paths and aren't in the folder
-    /// they were resolved from (`imported.base_dir`): among the addons (in load order), then under the
-    /// scan paths. A match ends with the whole relative path (`Lexicon/base.pk3` matches
-    /// `.../mods/Lexicon/base.pk3`, not `.../other/base.pk3`). Found files replace the missing ones and
-    /// are listed in `imported.located`.
+    /// Find the files of an import that were given as relative paths and aren't in the folder they
+    /// were resolved from (`imported.base_dir`), and the document portal paths of a Flatpak engine's
+    /// log that the portal couldn't map back (matched by file name): among the addons (in load order),
+    /// then under the scan paths. A match ends with the whole relative path (`Lexicon/base.pk3` matches
+    /// `.../mods/Lexicon/base.pk3`, not `.../other/base.pk3`). Found files replace the others and are
+    /// listed in `imported.located`.
     pub fn locate_imported_files(&self, imported: &mut crate::import::Imported) {
         use std::path::Component;
-        let Some(base) = imported.base_dir.clone() else {
-            return;
-        };
-        // (index in files, the relative path without leading `..`/`.`, what the command said)
+        let base = imported.base_dir.clone();
+        // (index in files, the relative path without leading `..`/`.`, what the source said)
         let missing: Vec<(usize, PathBuf, String)> = imported
             .files
             .iter()
             .enumerate()
-            .filter(|(_, file)| !file.exists())
             .filter_map(|(i, file)| {
-                let given = file.strip_prefix(&base).ok()?;
+                if crate::engine::portal_doc_id(file).is_some() {
+                    let name = PathBuf::from(file.file_name()?);
+                    return Some((i, name, file.to_string_lossy().into_owned()));
+                }
+                if file.exists() {
+                    return None;
+                }
+                let given = file.strip_prefix(base.as_ref()?).ok()?;
                 let tail: PathBuf = given
                     .components()
                     .rev()
@@ -489,14 +503,16 @@ impl Config {
 
     pub fn import_setup(&mut self, imported: &crate::import::Imported) -> ImportResult {
         let mut result = ImportResult::default();
-        let enabled_before: Vec<(String, bool)> = self.addons.iter().map(|(k, a)| (k.clone(), a.enabled)).collect();
+        let before: BTreeMap<String, (String, bool)> =
+            self.addons.iter().map(|(k, a)| (k.clone(), (a.path.clone(), a.enabled))).collect();
         let mut keys: Vec<String> = Vec::new();
         for file in &imported.files {
             let path = Self::resolve_addon_path(file).to_string_lossy().to_string();
             let key = match self.key_for_path(&path) {
                 Some(key) => Some(key),
                 None => match self.add_files(std::slice::from_ref(file)) {
-                    Ok(_) => {
+                    Ok(summary) => {
+                        result.disabled.extend(summary.disabled);
                         result.added.push(path.clone());
                         self.key_for_path(&path)
                     }
@@ -510,9 +526,10 @@ impl Config {
                 keys.push(key);
             }
         }
-        // add_files enabled what it added; the current setup stays as it was.
+        // add_files enabled what it added; the current setup stays as it was, except for addons its
+        // scans relocated (disabled until checked, listed in `disabled`).
         for (key, addon) in self.addons.iter_mut() {
-            addon.enabled = enabled_before.iter().find(|(k, _)| k == key).is_some_and(|(_, e)| *e);
+            addon.enabled = before.get(key).is_some_and(|(path, enabled)| *enabled && *path == addon.path);
         }
 
         let mut settings = self.settings.clone();
@@ -1070,6 +1087,15 @@ impl ScanSummary {
 }
 
 /// Outcome of a missing-addon search; produced off the UI thread, applied with
+/// What `Config::apply_missing_search` changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MissingApplied {
+    /// Addons that got a new path.
+    pub applied: usize,
+    /// File names of those that were enabled and were disabled until the user checks them.
+    pub disabled: Vec<String>,
+}
+
 /// `Config::apply_missing_search`.
 pub struct MissingSearch {
     pub found: Vec<(String, PathBuf)>,

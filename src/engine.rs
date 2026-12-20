@@ -211,6 +211,69 @@ pub fn document_portal_available() -> bool {
     mounted || service_dirs.iter().any(|d| d.join("org.freedesktop.portal.Documents.service").is_file())
 }
 
+/// The document id of a path the document portal exported (`/run/user/<uid>/doc/<id>/<name>`, or
+/// `.../doc/by-app/<app id>/<id>/<name>`): how a Flatpak engine sees forwarded files, so its log shows
+/// these instead of the real paths.
+pub fn portal_doc_id(path: &Path) -> Option<String> {
+    let parts: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    let uid_ok = parts.len() >= 4 && parts[0] == "run" && parts[1] == "user" && parts[2].chars().all(|c| c.is_ascii_digit());
+    if !uid_ok || parts[3] != "doc" {
+        return None;
+    }
+    let rest = &parts[4..];
+    let id = if rest.first().map(String::as_str) == Some("by-app") { rest.get(2) } else { rest.first() };
+    // The id is followed by the file name.
+    let tail = if rest.first().map(String::as_str) == Some("by-app") { 4 } else { 2 };
+    (rest.len() == tail).then(|| id.cloned()).flatten()
+}
+
+/// The host files behind portal document ids (`GetHostPaths`, through busctl). Ids the portal doesn't
+/// know, or no portal at all, are left out.
+pub fn portal_host_paths(ids: &[String]) -> std::collections::HashMap<String, PathBuf> {
+    if ids.is_empty() {
+        return Default::default();
+    }
+    let output = Command::new("busctl")
+        .args(["--user", "--timeout=3", "call", "org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents"])
+        .args(["org.freedesktop.portal.Documents", "GetHostPaths", "as"])
+        .arg(ids.len().to_string())
+        .args(ids)
+        .output();
+    match output {
+        Ok(out) if out.status.success() => parse_busctl_host_paths(&String::from_utf8_lossy(&out.stdout)),
+        _ => Default::default(),
+    }
+}
+
+/// busctl's text form of an `a{say}` reply: `a{say} <count> "<id>" <len> <byte>... ...` (each path a
+/// NUL-terminated byte string).
+pub fn parse_busctl_host_paths(output: &str) -> std::collections::HashMap<String, PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    let mut found = std::collections::HashMap::new();
+    let mut words = output.split_whitespace();
+    if words.next() != Some("a{say}") {
+        return found;
+    }
+    let count: usize = words.next().and_then(|w| w.parse().ok()).unwrap_or(0);
+    for _ in 0..count {
+        let (Some(id), Some(len)) = (words.next(), words.next().and_then(|w| w.parse::<usize>().ok())) else {
+            break;
+        };
+        let mut bytes: Vec<u8> = words.by_ref().take(len).filter_map(|w| w.parse().ok()).collect();
+        if bytes.last() == Some(&0) {
+            bytes.pop();
+        }
+        found.insert(id.trim_matches('"').to_string(), PathBuf::from(std::ffi::OsString::from_vec(bytes)));
+    }
+    found
+}
+
 /// The path to hand to a sandbox: symlinks resolved, because the document portal exports a link's
 /// target under the link's name, which then doesn't exist. Unresolvable paths are kept.
 pub fn real_path(path: &Path) -> PathBuf {

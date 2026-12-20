@@ -342,7 +342,8 @@ impl App {
     }
 
     /// Pasted text goes into the text field being edited, as typed characters on one line (`\`
-    /// continuations joined, line breaks as spaces); it is ignored where keys are commands.
+    /// continuations joined, line breaks as spaces; in the Import source, lines become `;`-separated
+    /// statements so a pasted script keeps its structure); it is ignored where keys are commands.
     pub fn handle_paste(&mut self, text: &str) {
         let accepts_text = self.is_add_mode()
             || self.filter_cursor.is_some()
@@ -351,7 +352,10 @@ impl App {
         if !accepts_text {
             return;
         }
-        let text = text.replace("\\\r\n", " ").replace("\\\n", " ");
+        let mut text = text.replace("\\\r\n", " ").replace("\\\n", " ");
+        if matches!(&self.popup, Some(Popup::Import(p)) if p.imported.is_none()) {
+            text = crate::import::script_to_line(&text);
+        }
         for c in text.trim_end().chars() {
             let c = if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c };
             self.handle_key(KeyCode::Char(c), KeyModifiers::NONE);

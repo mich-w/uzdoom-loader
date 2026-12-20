@@ -181,3 +181,16 @@ fn test_flatpak_engine_is_auto_detected_and_launched_through_flatpak() {
     let chosen = run(&["--exec", "flatpak:org.zdoom.GZDoom"]);
     assert!(chosen.starts_with("flatpak run ") && chosen.contains("org.zdoom.GZDoom -skill 2"), "{}", chosen);
 }
+
+#[test]
+fn test_launch_still_starts_when_the_config_cannot_be_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = dir("readonly");
+    let cfg = write_config(&d, "");
+    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let out = loader(&cfg, &["--launch", "--fake-launch"]);
+    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(out.status.success(), "{:?}", out);
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("uzdoom -skill 2"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Warning: couldn't save"), "{:?}", out);
+}

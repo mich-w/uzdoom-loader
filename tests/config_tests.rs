@@ -477,9 +477,11 @@ mod missing_search {
 
         let result = search_missing_addons(&config.missing_file_names(), std::slice::from_ref(&root), &AtomicBool::new(false));
         assert!(result.report.contains("1/2 found"), "{}", result.report);
-        config.apply_missing_search(&result);
+        let applied = config.apply_missing_search(&result);
 
         assert_eq!(config.addons["moved.pk3"].path, root.join("deep/er/moved.pk3").to_string_lossy());
+        assert_eq!(applied.disabled, ["moved.pk3"]);
+        assert!(!config.addons["moved.pk3"].enabled, "a file name doesn't prove it's the same addon");
         assert_eq!(config.missing_addons, vec!["gone.wad".to_string()]);
     }
 
@@ -495,7 +497,7 @@ mod missing_search {
         let result = search_missing_addons(&config.missing_file_names(), std::slice::from_ref(&root), &AtomicBool::new(false));
         assert!(result.report.contains("1/2 found, 1 still missing"), "{}", result.report);
         assert_eq!(result.found.len(), 1);
-        assert_eq!(config.apply_missing_search(&result), 1);
+        assert_eq!(config.apply_missing_search(&result).applied, 1);
         assert_eq!(config.missing_addons.len(), 1);
     }
 
@@ -510,7 +512,7 @@ mod missing_search {
         config.check_addon_paths();
         let result = search_missing_addons(&config.missing_file_names(), std::slice::from_ref(&root), &AtomicBool::new(false));
         assert_eq!(result.found.len(), 1);
-        assert_eq!(config.apply_missing_search(&result), 0, "the file already belongs to another addon");
+        assert_eq!(config.apply_missing_search(&result).applied, 0, "the file already belongs to another addon");
     }
 }
 

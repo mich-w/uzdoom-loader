@@ -538,6 +538,12 @@ impl App {
         if !result.problems.is_empty() {
             message.push_str(&format!("; skipped {}", result.problems.join(", ")));
         }
+        if !result.disabled.is_empty() {
+            message.push_str(&format!(
+                "; found at a new path and disabled until you check them: {}",
+                result.disabled.join(", ")
+            ));
+        }
         self.message = message;
         self.config.check_addon_paths();
         self.reselect(anchor);

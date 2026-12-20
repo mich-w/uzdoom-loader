@@ -76,6 +76,17 @@ fn test_flatpak_launch_forwards_files_with_symlinks_resolved() {
 }
 
 #[test]
+fn test_flatpak_forwards_only_an_existing_iwad() {
+    let launcher = Launcher::Flatpak { app_id: "org.zdoom.UZDoom".into(), forward_files: true };
+    for iwad in ["doom2.wad", "/unmounted/drive/doom2.wad"] {
+        let settings = Settings { iwad: iwad.into(), ..Settings::default() };
+        let cmd = LaunchCommand::with_launcher(&settings, &launcher, &[]).unwrap();
+        assert_eq!(cmd.args, ["run", "--file-forwarding", "org.zdoom.UZDoom", "-iwad", iwad], "{}", iwad);
+        assert!(uzdoom_loader::ui::launch_files(&settings, &[]).is_empty(), "nothing to check access for");
+    }
+}
+
+#[test]
 fn test_flatpak_launch_without_portal_passes_plain_paths() {
     let addons = vec![("a".to_string(), PathBuf::from("/mods/a.pk3"))];
     let launcher = Launcher::Flatpak { app_id: "org.zdoom.GZDoom".into(), forward_files: false };

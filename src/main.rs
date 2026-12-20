@@ -61,7 +61,10 @@ fn profile_names(config: &Config) -> String {
 /// `--launch`: save the config (keeps an applied profile active), then replace this process with the
 /// game. Enabled addons whose files are missing are skipped. With `fake`, print the command instead.
 fn launch_without_tui(config: &Config, config_file: &Path, game_exec: &str, fake: bool) -> std::io::Result<()> {
-    config.save(config_file)?;
+    // Only keeps an applied --profile active: not worth not starting the game for.
+    if let Err(e) = config.save(config_file) {
+        eprintln!("Warning: couldn't save {}: {}", config_file.display(), e);
+    }
     let (addons, missing): (Vec<_>, Vec<_>) = config
         .get_ordered_enabled()
         .into_iter()

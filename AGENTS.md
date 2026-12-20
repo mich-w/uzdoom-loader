@@ -177,7 +177,10 @@ Things that are easy to get wrong:
   the message bar). If that copy fails too, `protected_path` is set: `save()` to that path returns an
   error and the TUI skips autosave and the exit save, so the original file is never replaced.
 - **Importing.** `import::parse_source()` reads a command (or a script's last engine line) or an engine
-  log into `Imported` (`None` fields = not in the source, kept). Relative command paths are resolved
+  log into `Imported` (`None` fields = not in the source, kept). A script is split into statements
+  (lines, `;`, `&&`, ...): the last one with a known engine (else the last loading files) is used, and
+  `cd` before it sets `base_dir`. A log drops engine files (`/app/...`, engine pk3s, autoload) and maps
+  document portal paths back (`engine::portal_host_paths`, busctl). Relative command paths are resolved
   from `base_dir`; `Config::locate_imported_files()` replaces missing ones with an addon (load order
   first) or a file under a scan path whose path ends with the relative path, noted in `located`.
   `Config::import_setup()` adds files that
@@ -218,7 +221,8 @@ configured executable that isn't listed opens as Custom.
 
 **Sandboxes.** `engine::Launcher::for_exec()` turns a Flatpak into `flatpak run [--file-forwarding] <app id>`
 (wrappers from `pre_args` still go first). With a document portal (`document_portal_available()`: mounted
-at `$XDG_RUNTIME_DIR/doc` or D-Bus activatable), the IWAD and the addons go between `@@` markers, so the
+at `$XDG_RUNTIME_DIR/doc` or D-Bus activatable), the IWAD (only if `run::iwad_file()` finds it: flatpak
+aborts on a forwarded path it can't open, so a bare name goes as it is) and the addons go between `@@` markers, so the
 app needs no folder permissions; their symlinks are resolved first (`real_path()`), because the portal
 exports a link's target under the link's name. `engine::access_warning()` (TUI: message bar + a `!` line in
 the Console; `--launch`: stderr) explains what still blocks a launch: without a portal, the folders the
@@ -300,7 +304,8 @@ Addons tab keys (`handle_addons_tab_key`) and command-menu entries (`MenuAction`
 The missing report rescan (`search_missing_addons_with_progress`) runs in a thread that gets only the
 (key, file name) pairs and the search roots. It updates `App::scan_progress` (an `Arc<Mutex<SearchProgress>>`),
 and `check_scan_complete()` shows that in the report every frame, then applies the result with
-`Config::apply_missing_search()`. `Esc` cancels it through `scan_cancel`.
+`Config::apply_missing_search()`, which disables relocated addons that were enabled (`MissingApplied::disabled`,
+named in the report). `Esc` cancels it through `scan_cancel`.
 
 A failed game exit opens the Launch Error popup: the last `LAUNCH_ERROR_TAIL_LINES` console lines,
 scrollable, opened at the bottom (`ScrollText::following()`).

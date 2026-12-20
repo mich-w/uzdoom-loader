@@ -230,12 +230,19 @@ impl App {
                 self.message = "Scan interrupted.".to_string();
                 self.scan_interrupted = false;
             }
-            let skipped = result.found.len() - applied;
-            let note = if skipped > 0 {
+            let skipped = result.found.len() - applied.applied;
+            let mut note = if skipped > 0 {
                 format!("{} found file(s) already belong to another addon and were not used.\n", skipped)
             } else {
                 String::new()
             };
+            if !applied.disabled.is_empty() {
+                note.push_str(&format!(
+                    "Found at a new path and disabled until you check them (a file name doesn't prove it's \
+                     the same addon): {}\n",
+                    applied.disabled.join(", ")
+                ));
+            }
             let text = format!("--- Rescan ---\n{}{}--- End of rescan ---\n", result.report, note);
             self.set_report_text(text, true);
         }
@@ -632,6 +639,6 @@ impl App {
 
 /// The IWAD (when set) and the addons a launch passes to the engine.
 pub fn launch_files(settings: &crate::config::Settings, addons: &[(String, PathBuf)]) -> Vec<PathBuf> {
-    let iwad = Some(settings.iwad.trim()).filter(|i| !i.is_empty()).map(PathBuf::from);
+    let iwad = crate::run::iwad_file(&settings.iwad);
     iwad.into_iter().chain(addons.iter().map(|(_, p)| p.clone())).collect()
 }

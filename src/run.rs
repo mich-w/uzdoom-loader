@@ -76,6 +76,16 @@ pub fn split_args(settings: &Settings) -> Result<(Vec<String>, Vec<String>), Str
     Ok((split(&settings.pre_args, "Pre args")?, split(&settings.post_args, "Post args")?))
 }
 
+/// The IWAD setting as an existing file (`~` and relative paths expanded), or `None` when it names
+/// no file here (a bare name the engine looks up itself, or a missing file).
+pub fn iwad_file(iwad: &str) -> Option<PathBuf> {
+    let iwad = iwad.trim();
+    if iwad.is_empty() {
+        return None;
+    }
+    Some(crate::input::expand_path(iwad)).filter(|p| p.is_file())
+}
+
 impl LaunchCommand {
     /// Build the command line for `binary` (see `engine::Launcher::for_exec`); fails when `pre_args` or
     /// `post_args` can't be split (see `split_args`) rather than silently launching without them.
@@ -128,9 +138,15 @@ impl LaunchCommand {
             None => (game[0].clone(), game[1..].to_vec()),
         };
 
-        if !settings.iwad.trim().is_empty() {
+        let iwad = settings.iwad.trim();
+        if !iwad.is_empty() {
             args.push("-iwad".to_string());
-            args.extend(files(vec![PathBuf::from(settings.iwad.trim())]));
+            // Only an existing file can be forwarded (flatpak refuses to start otherwise); a bare name
+            // like doom2.wad, or a missing path, goes as it is and the engine searches for it.
+            match iwad_file(iwad) {
+                Some(path) => args.extend(files(vec![path])),
+                None => args.push(iwad.to_string()),
+            }
         }
         if let Some(skill) = settings.skill {
             args.push("-skill".to_string());

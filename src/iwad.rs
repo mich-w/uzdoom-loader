@@ -81,6 +81,30 @@ pub fn is_iwad(path: &Path) -> bool {
     }
 }
 
+/// IWAD folders of Flatpak engines in `home`: their sandbox config and data dirs in
+/// `~/.var/app/<app id>/`.
+pub fn flatpak_iwad_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let flatpak_data = home.join(".var/app");
+    let mut apps: Vec<(PathBuf, &str)> = std::fs::read_dir(&flatpak_data)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter_map(|e| crate::engine::flatpak_engine(&e.file_name().to_string_lossy()).map(|name| (e.path(), name)))
+        .collect();
+    apps.sort();
+    for (app, engine) in apps {
+        dirs.push(app.join("config").join(engine));
+        // Apps that keep $HOME/.config persisted (the GZDoom Flatpak does).
+        dirs.push(app.join(".config").join(engine));
+        dirs.push(app.join(".local/share/games").join(engine));
+        dirs.push(app.join("data/games").join(engine));
+        dirs.push(app.join("data/games/doom"));
+        dirs.push(app.join("data/doom"));
+    }
+    dirs
+}
+
 /// Directories GZDoom/UZDoom look in by default, plus `$DOOMWADDIR` and `$DOOMWADPATH`.
 pub fn standard_iwad_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
@@ -98,21 +122,7 @@ pub fn standard_iwad_dirs() -> Vec<PathBuf> {
             dirs.push(home.join(".config").join(engine));
             dirs.push(home.join(".local/share/games").join(engine));
         }
-        // Flatpak engines keep their files in ~/.var/app/<app id>/ (config and data dirs of the sandbox).
-        let flatpak_data = home.join(".var/app");
-        let mut apps: Vec<(PathBuf, &str)> = std::fs::read_dir(&flatpak_data)
-            .into_iter()
-            .flatten()
-            .filter_map(Result::ok)
-            .filter_map(|e| crate::engine::flatpak_engine(&e.file_name().to_string_lossy()).map(|name| (e.path(), name)))
-            .collect();
-        apps.sort();
-        for (app, engine) in apps {
-            dirs.push(app.join("config").join(engine));
-            dirs.push(app.join("data/games").join(engine));
-            dirs.push(app.join("data/games/doom"));
-            dirs.push(app.join("data/doom"));
-        }
+        dirs.extend(flatpak_iwad_dirs(&home));
     }
     for dir in [
         "/usr/share/games/doom",

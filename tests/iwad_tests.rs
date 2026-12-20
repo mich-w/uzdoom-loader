@@ -60,3 +60,18 @@ fn test_find_iwads_follows_symlinked_files() {
     let found = find_iwads(std::slice::from_ref(&d));
     assert!(found.iter().any(|i| i.path == store.join("doom2.wad")), "{:?}", found);
 }
+
+#[test]
+fn test_flatpak_iwad_dirs_include_dot_config() {
+    let home = std::env::temp_dir().join(format!("uzdoom-loader-iwad-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    for app in ["org.zdoom.GZDoom", "org.zdoom.UZDoom", "org.example.Other"] {
+        std::fs::create_dir_all(home.join(".var/app").join(app)).unwrap();
+    }
+    let dirs = uzdoom_loader::iwad::flatpak_iwad_dirs(&home);
+    let app = home.join(".var/app/org.zdoom.GZDoom");
+    assert!(dirs.contains(&app.join(".config/gzdoom")), "{:?}", dirs);
+    assert!(dirs.contains(&home.join(".var/app/org.zdoom.UZDoom/config/uzdoom")));
+    assert!(!dirs.iter().any(|d| d.starts_with(home.join(".var/app/org.example.Other"))));
+    let _ = std::fs::remove_dir_all(&home);
+}

@@ -28,6 +28,12 @@
   options and profiles) or reset everything, after saving a `config.json.before-clear-<time>` backup.
 
 ### Fixed
+- A Flatpak engine starts when the IWAD is a bare name (`doom2.wad`) or a file that's missing (e.g. on
+  an unmounted drive): only existing files are forwarded, the rest is passed for the engine to find.
+- IWADs in the GZDoom Flatpak's `~/.var/app/org.zdoom.GZDoom/.config/gzdoom` are listed again.
+- `--launch` starts the game even when the config can't be saved (read-only, disk full): a warning.
+- The missing-files rescan disables an enabled addon it finds at a new path (a file name doesn't prove
+  it's the same addon) and says so in the report, as folder rescans already did.
 - The Console no longer passes the game's ANSI escape codes to the terminal (which garbled the whole
   screen, e.g. with the ENDOOM screen UZDoom prints on exit): colors are shown, other escape sequences
   and control characters are dropped, and a carriage return overwrites the line like in a terminal.
