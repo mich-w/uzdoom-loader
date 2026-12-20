@@ -37,11 +37,16 @@ fn test_resolve_game_exec_precedence() {
 }
 
 #[test]
-fn test_auto_detect_prefers_known_engines_in_order() {
+fn test_auto_detect_picks_the_first_detected_engine() {
     let detected = auto_detect_game_exec();
-    assert!(KNOWN_ENGINES.contains(&detected.as_str()));
-    let first_installed = KNOWN_ENGINES.iter().find(|e| is_command_available(e));
-    assert_eq!(Some(detected.as_str()), first_installed.copied().or(Some("uzdoom")));
+    let first = uzdoom_loader::engine::detect_engines().into_iter().next();
+    assert_eq!(detected, first.map_or("uzdoom".to_string(), |e| e.exec));
+    let first_native = KNOWN_ENGINES.iter().find(|e| is_command_available(e));
+    if let Some(native) = first_native {
+        // A native install of an engine wins over its Flatpak/Snap, and engines keep KNOWN_ENGINES order.
+        let rank = |exec: &str| KNOWN_ENGINES.iter().position(|e| engine_name(exec) == engine_name(e));
+        assert!(rank(&detected) <= rank(native), "{} before {}", detected, native);
+    }
 }
 
 #[test]

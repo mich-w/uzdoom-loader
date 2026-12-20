@@ -10,6 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::config::Settings;
+use crate::engine::Launcher;
 use crate::types::{CONFIG_DIR_NAME, CONFIG_FILE_NAME, GAME_OUTPUT_POLL_MS, GAME_STOP_GRACE_MS, LEGACY_CONFIG_FILE};
 
 /// `$XDG_CONFIG_HOME/uzdoom-loader/config.json`, falling back to `~/.config/...`.
@@ -58,7 +59,7 @@ pub fn migrate_legacy_config(legacy: &Path, path: &Path) -> Option<String> {
 /// `pre_args` is a command prefix: leading `NAME=value` tokens become environment variables and the
 /// rest is a wrapper program (e.g. `prime-run`, `gamemoderun mangohud`) that receives the game binary
 /// as its first argument. Then come `-iwad`, `-skill` and `-warp` when set, the addons once after
-/// `-file`, and finally `post_args`.
+/// `-file`, and finally `post_args`. A Flatpak engine runs as `flatpak run [--file-forwarding] <app id>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchCommand {
     pub env: Vec<(String, String)>,
@@ -76,9 +77,15 @@ pub fn split_args(settings: &Settings) -> Result<(Vec<String>, Vec<String>), Str
 }
 
 impl LaunchCommand {
-    /// Build the command line; fails when `pre_args` or `post_args` can't be split (see `split_args`)
-    /// rather than silently launching without them.
+    /// Build the command line for `binary` (see `engine::Launcher::for_exec`); fails when `pre_args` or
+    /// `post_args` can't be split (see `split_args`) rather than silently launching without them.
     pub fn new(settings: &Settings, binary: &str, addons: &[(String, PathBuf)]) -> Result<Self, String> {
+        Self::with_launcher(settings, &Launcher::for_exec(binary), addons)
+    }
+
+    /// Build the command line for a given launcher. A Flatpak with `forward_files` gets the IWAD and the
+    /// addons (symlinks resolved) between `@@` markers, so Flatpak passes them through the document portal.
+    pub fn with_launcher(settings: &Settings, launcher: &Launcher, addons: &[(String, PathBuf)]) -> Result<Self, String> {
         let (pre_args, post_args) = split_args(settings)?;
 
         let env_count = pre_args.iter().take_while(|a| is_env_assignment(a)).count();
@@ -89,19 +96,41 @@ impl LaunchCommand {
             .collect();
         let wrapper = &pre_args[env_count..];
 
-        let binary = command_path(binary);
+        let (game, forward) = match launcher {
+            Launcher::Direct(binary) => (vec![command_path(binary)], false),
+            Launcher::Flatpak { app_id, forward_files } => {
+                let mut game = vec!["flatpak".to_string(), "run".to_string()];
+                if *forward_files {
+                    game.push("--file-forwarding".to_string());
+                }
+                game.push(app_id.clone());
+                (game, *forward_files)
+            }
+        };
+        let files = |paths: Vec<PathBuf>| -> Vec<String> {
+            let names = paths.iter().map(|p| {
+                let p = if forward { crate::engine::real_path(p) } else { p.clone() };
+                p.to_string_lossy().to_string()
+            });
+            if forward {
+                std::iter::once("@@".to_string()).chain(names).chain(std::iter::once("@@".to_string())).collect()
+            } else {
+                names.collect()
+            }
+        };
+
         let (program, mut args) = match wrapper.split_first() {
             Some((first, rest)) => {
                 let mut args = rest.to_vec();
-                args.push(binary);
+                args.extend(game);
                 (command_path(first), args)
             }
-            None => (binary, Vec::new()),
+            None => (game[0].clone(), game[1..].to_vec()),
         };
 
         if !settings.iwad.trim().is_empty() {
             args.push("-iwad".to_string());
-            args.push(settings.iwad.trim().to_string());
+            args.extend(files(vec![PathBuf::from(settings.iwad.trim())]));
         }
         if let Some(skill) = settings.skill {
             args.push("-skill".to_string());
@@ -114,7 +143,7 @@ impl LaunchCommand {
         }
         if !addons.is_empty() {
             args.push("-file".to_string());
-            args.extend(addons.iter().map(|(_, p)| p.to_string_lossy().to_string()));
+            args.extend(files(addons.iter().map(|(_, p)| p.clone()).collect()));
         }
         args.extend(post_args);
 

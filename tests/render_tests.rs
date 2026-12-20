@@ -655,3 +655,23 @@ fn test_expand_collapse_refused_while_filtering() {
     press(&mut app, KeyCode::Esc);
     assert_shows(&render(&mut app, 120, 24), &["brutal.pk3", "maps.wad", "hud.pk3"]);
 }
+
+#[test]
+fn test_custom_executable_in_launch_options() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('e')); // focus starts on Executable, on Auto
+    press(&mut app, KeyCode::Left); // Auto wraps around to Custom
+    assert_shows(&render(&mut app, 120, 30), &["◀ Custom:", "(empty = Auto)"]);
+    type_text(&mut app, "/opt/doom/gzdoom");
+    let screen = render(&mut app, 120, 30);
+    assert_shows(&screen, &["◀ Custom:  /opt/doom/gzdoom", "command, path or flatpak:<app id> (not found)"]);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.game_exec(), "/opt/doom/gzdoom");
+    assert_shows(&render(&mut app, 120, 24), &["[GZDOOM NOT FOUND]"]);
+
+    press(&mut app, KeyCode::Char('e')); // reopens on Custom with the typed command
+    assert_shows(&render(&mut app, 120, 30), &["Custom:  /opt/doom/gzdoom"]);
+    press(&mut app, KeyCode::Right); // Custom -> Auto
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.config().settings.executable, "");
+}

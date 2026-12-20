@@ -174,17 +174,15 @@ impl App {
                 self.close_launch_config(save);
             }
             KeyCode::Left | KeyCode::Right if edit.focus == L::EXEC => {
-                // Option 0 is "Auto", then each listed executable.
-                let count = edit.executables.len() as isize + 1;
-                let current = edit
-                    .executables
-                    .iter()
-                    .position(|(e, _)| e == settings.executable.trim())
-                    .map_or(0, |i| i as isize + 1);
-                settings.executable = match (current + step).rem_euclid(count) as usize {
-                    0 => String::new(),
-                    n => edit.executables[n - 1].0.clone(),
-                };
+                // Auto, each listed engine, then Custom.
+                let count = edit.exec_custom() as isize + 1;
+                edit.exec_choice = (edit.exec_choice as isize + step).rem_euclid(count) as usize;
+                edit.custom_cursor = edit.custom_exec.chars().count();
+                settings.executable = edit.chosen_exec();
+            }
+            _ if edit.focus == L::EXEC && edit.exec_choice == edit.exec_custom() => {
+                crate::input::edit_text(&mut edit.custom_exec, &mut edit.custom_cursor, key);
+                settings.executable = edit.chosen_exec();
             }
             KeyCode::Left | KeyCode::Right if edit.focus == L::IWAD => {
                 // Option 0 is "engine default", then each detected IWAD.

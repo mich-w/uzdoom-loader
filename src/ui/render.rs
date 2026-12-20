@@ -193,8 +193,8 @@ impl App {
     ) {
         let folders = self.config.folders.len();
         let addons = self.config.total_count();
-        let exec_available = self.exec_available();
-        let exec = crate::utils::engine_name(&self.game_exec()).to_ascii_uppercase();
+        let (exec_available, exec) = self.exec_available();
+        let exec = exec.to_ascii_uppercase();
 
         let mut spans = Vec::new();
         spans.push(Span::raw(format!(
@@ -716,31 +716,50 @@ impl App {
         };
         let settings = &self.config.settings;
 
-        let found = |path: &Option<PathBuf>| match path {
-            Some(path) => display_path(&path.to_string_lossy()),
-            None => "not found".to_string(),
-        };
-        let configured = settings.executable.trim();
-        let exec_value = if configured.is_empty() {
-            let path = crate::utils::find_in_path(&edit.auto_exec);
-            format!("Auto (first installed of uzdoom, gzdoom…): {} - {}", edit.auto_exec, found(&path))
-        } else {
-            let path = edit
-                .executables
-                .iter()
-                .find(|(e, _)| e == configured)
-                .and_then(|(_, p)| p.clone())
-                .or_else(|| crate::utils::find_in_path(configured));
-            format!("{} - {}", configured, found(&path))
+        let custom = edit.exec_choice == edit.exec_custom();
+        let exec_value = match edit.exec_choice {
+            0 => {
+                let auto = crate::engine::Engine {
+                    exec: edit.auto_exec.clone(),
+                    sandbox: crate::engine::sandbox_of(&edit.auto_exec),
+                    path: crate::engine::locate(&edit.auto_exec),
+                };
+                format!("Auto (first installed of uzdoom, gzdoom…): {}", auto.describe())
+            }
+            n if !custom => edit.engines[n - 1].describe(),
+            _ => "Custom: ".to_string(),
         };
         let exec_title = match &self.exec_override {
             Some(exec) => format!(" Executable (this run uses --exec {}) ", exec),
-            None => format!(
-                " Executable ({} installed) ",
-                edit.executables.iter().filter(|(_, p)| p.is_some()).count()
-            ),
+            None if custom => {
+                let status = match crate::engine::locate(&edit.custom_exec) {
+                    Some(_) => crate::engine::engine_label(&edit.custom_exec),
+                    None if edit.custom_exec.trim().is_empty() => "empty = Auto".to_string(),
+                    None => "not found".to_string(),
+                };
+                format!(" Executable: command, path or flatpak:<app id> ({}) ", status)
+            }
+            None => format!(" Executable ({} installed) ", edit.engines.iter().filter(|e| e.path.is_some()).count()),
         };
-        Self::render_selector(f, rows[L::EXEC], &exec_title, &exec_value.clone(), edit.focus == L::EXEC);
+        // Custom is a text field between the selector arrows.
+        let mut exec_value = exec_value;
+        if custom {
+            let focused = edit.focus == L::EXEC;
+            let style = if focused { Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED) } else { Style::reset() };
+            let block = Block::default().borders(Borders::ALL).title(exec_title.clone()).style(style);
+            let width = (block.inner(rows[L::EXEC]).width as usize).saturating_sub(exec_value.chars().count() + 4);
+            let mut spans = vec![Span::raw(if focused { "◀ " } else { "  " }), Span::raw(exec_value.clone())];
+            let text = Self::windowed_spans(&edit.custom_exec, edit.custom_cursor, width, focused);
+            let shown: String = text.iter().map(|s| s.content.as_ref()).collect();
+            spans.extend(text);
+            if focused {
+                spans.push(Span::raw(" ▶"));
+            }
+            f.render_widget(Paragraph::new(Line::from(spans)).block(block), rows[L::EXEC]);
+            exec_value.push_str(&shown); // the ▶ click target goes after the text
+        } else {
+            Self::render_selector(f, rows[L::EXEC], &exec_title, &exec_value, edit.focus == L::EXEC);
+        }
 
         let iwad_value = if settings.iwad.trim().is_empty() {
             "(engine default: picks the first IWAD it finds)".to_string()

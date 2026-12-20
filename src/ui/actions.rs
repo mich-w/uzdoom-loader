@@ -388,21 +388,34 @@ impl App {
         if !current.is_empty() && !iwads.iter().any(|i| i.path == Path::new(current)) {
             iwads.insert(0, crate::iwad::Iwad::from_path(Path::new(current)));
         }
-        // uzdoom and gzdoom are always offered (marked if missing); other engines only when installed,
-        // plus a configured executable that isn't one of them.
-        let mut executables: Vec<(String, Option<PathBuf>)> = crate::utils::KNOWN_ENGINES
+        // uzdoom and gzdoom in PATH are always offered (marked if missing), then every other installed
+        // engine (native, Flatpak, Snap); anything else configured is Custom.
+        let detected = crate::engine::detect_engines();
+        let mut engines: Vec<crate::engine::Engine> = ["uzdoom", "gzdoom"]
             .iter()
-            .map(|e| (e.to_string(), crate::utils::find_in_path(e)))
-            .filter(|(e, path)| path.is_some() || e == "uzdoom" || e == "gzdoom")
+            .map(|name| {
+                detected.iter().find(|e| e.exec == *name).cloned().unwrap_or(crate::engine::Engine {
+                    exec: name.to_string(),
+                    sandbox: crate::engine::Sandbox::None,
+                    path: None,
+                })
+            })
             .collect();
-        let configured = settings.executable.trim();
-        if !configured.is_empty() && !executables.iter().any(|(e, _)| e == configured) {
-            executables.push((configured.to_string(), crate::utils::find_in_path(configured)));
-        }
+        engines.extend(detected.into_iter().filter(|e| e.exec != "uzdoom" && e.exec != "gzdoom"));
+        let configured = settings.executable.trim().to_string();
+        let listed = engines.iter().position(|e| e.exec == configured);
+        let (exec_choice, custom_exec) = match listed {
+            _ if configured.is_empty() => (0, String::new()),
+            Some(i) => (i + 1, String::new()),
+            None => (engines.len() + 1, configured),
+        };
         self.popup = Some(Popup::LaunchOptions(LaunchOptionsEdit {
             backup: settings.clone(),
             focus: LaunchOptionsEdit::EXEC,
-            executables,
+            engines,
+            exec_choice,
+            custom_cursor: custom_exec.chars().count(),
+            custom_exec,
             auto_exec: self.default_exec.clone(),
             button: 0,
             warp_cursor: settings.warp.chars().count(),
@@ -483,7 +496,7 @@ impl App {
             ("Launch Game", "R"),
             ("Stop Game", "T"),
             ("Add Addon/Folder", "P"),
-            ("Launch Options (IWAD, skill, args)", "E"),
+            ("Launch Options (engine, IWAD, skill, args)", "E"),
             ("Profiles (save/load setups)", "O"),
             ("Toggle Menu", "M"),
             ("Toggle Help", "H"),

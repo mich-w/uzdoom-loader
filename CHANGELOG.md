@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Added
+- Flatpak and Snap installs of UZDoom / GZDoom / VKDoom / LZDoom are detected (Auto prefers native, then
+  Flatpak, then Snap) and listed in Launch Options. A Flatpak is started with `flatpak run
+  --file-forwarding`, so addons and the IWAD reach it through the document portal without granting it
+  any folders; without a portal, the launch message names the `flatpak override` to run. A Snap gets a
+  warning for files it can't read (outside home, hidden folders, unconnected removable media).
+- *Custom* executable in Launch Options: type any command, path or `flatpak:<app id>`. `--exec` takes
+  `flatpak:<app id>` too.
+- IWADs are also looked up in Flatpak engines' data folders (`~/.var/app/<id>/…`) and
+  `~/.local/share/games/<engine>`.
 - Pick the game executable in Launch Options (Auto, uzdoom, gzdoom, plus vkdoom / lzdoom when
   installed); it is saved and part of profiles. The header shows whether it is installed.
 - Mouse support everywhere: tabs, menu items, list rows, buttons (Launch Options, Clear Config, missing

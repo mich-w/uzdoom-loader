@@ -74,10 +74,10 @@ pub fn list_files(search_base: &std::path::Path, pattern: &str, max_results: usi
 }
 
 /// The executable to launch: `--exec` for this run, else the one chosen in Launch Options, else the
-/// first installed engine from `KNOWN_ENGINES`.
+/// first installed engine (`engine::detect_engines`). Any of them may be a `flatpak:<app id>`.
 pub fn resolve_game_exec(cli: Option<&str>, configured: &str) -> String {
     if let Some(exec) = cli.map(str::trim).filter(|e| !e.is_empty()) {
-        if !is_command_available(exec) {
+        if crate::engine::locate(exec).is_none() {
             tracing::warn!("--exec {} was not found; trying it anyway", exec);
         }
         return exec.to_string();
@@ -89,22 +89,26 @@ pub fn resolve_game_exec(cli: Option<&str>, configured: &str) -> String {
     auto_detect_game_exec()
 }
 
-/// First installed engine from `KNOWN_ENGINES` (`uzdoom` if none is installed).
+/// First installed engine: by `KNOWN_ENGINES` order, native before Flatpak before Snap (`uzdoom` if
+/// none is installed).
 pub fn auto_detect_game_exec() -> String {
-    KNOWN_ENGINES
-        .iter()
-        .find(|e| is_command_available(e))
-        .unwrap_or(&KNOWN_ENGINES[0])
-        .to_string()
+    crate::engine::detect_engines()
+        .into_iter()
+        .next()
+        .map_or_else(|| KNOWN_ENGINES[0].to_string(), |e| e.exec)
 }
 
-/// Display name for an executable: "UZDoom", "GZDoom", ... or its file name.
+/// Display name for an executable: "UZDoom", "GZDoom", ... (also for a Flatpak app id such as
+/// `flatpak:org.zdoom.UZDoom`), or its file name.
 pub fn engine_name(exec: &str) -> String {
+    let exec = exec.trim();
+    let exec = exec.strip_prefix(crate::engine::FLATPAK_PREFIX).unwrap_or(exec);
     let file = std::path::Path::new(exec)
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| exec.to_string());
-    match file.to_lowercase().as_str() {
+    let lower = file.to_lowercase();
+    match crate::engine::flatpak_engine(&file).unwrap_or(&lower) {
         "uzdoom" => "UZDoom".to_string(),
         "gzdoom" => "GZDoom".to_string(),
         "vkdoom" => "VKDoom".to_string(),

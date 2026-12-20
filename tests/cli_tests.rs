@@ -151,3 +151,33 @@ fn test_debug_writes_the_log_file() {
     let log = std::fs::read_to_string(path).unwrap();
     assert!(log.contains(&format!("Config loaded from {}", cfg.display())), "debug log content");
 }
+
+#[test]
+fn test_flatpak_engine_is_auto_detected_and_launched_through_flatpak() {
+    let d = dir("flatpak");
+    let cfg = write_config(&d, "");
+    let exports = d.join("flatpak/exports/bin");
+    std::fs::create_dir_all(&exports).unwrap();
+    let app = exports.join("org.zdoom.UZDoom");
+    std::fs::write(&app, "#!/bin/sh\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |extra: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_uzdoom-loader"))
+            .arg("-c")
+            .arg(&cfg)
+            .args(["--launch", "--fake-launch"])
+            .args(extra)
+            .env("FLATPAK_USER_DIR", d.join("flatpak"))
+            .env("PATH", d.join("empty-path")) // no native engine
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    // With a document portal the files come between @@ markers; either way it is `flatpak run <app id>`.
+    let auto = run(&[]);
+    assert!(auto.starts_with("flatpak run "), "{}", auto);
+    assert!(auto.contains("org.zdoom.UZDoom -skill 2 -file"), "{}", auto);
+    let chosen = run(&["--exec", "flatpak:org.zdoom.GZDoom"]);
+    assert!(chosen.starts_with("flatpak run ") && chosen.contains("org.zdoom.GZDoom -skill 2"), "{}", chosen);
+}

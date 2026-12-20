@@ -30,7 +30,7 @@ Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-too
 | `FILES...` (positional)  | WAD/PK3 files to add, enabled (`Config::add_files`; a bad path exits 2) |
 | `--folder <DIR>`         | Folder to scan recursively and register as a scan path (repeatable)     |
 | `-c, --config <FILE>`    | Config path (default: `$XDG_CONFIG_HOME/uzdoom-loader/config.json`)     |
-| `--exec <NAME\|PATH>`    | Game executable for this run only (not saved); overrides Launch Options  |
+| `--exec <NAME\|PATH>`    | Game executable for this run only (not saved); overrides Launch Options; `flatpak:<app id>` for a Flatpak |
 | `--fake-launch`          | Use the fake game process (`run::spawn_fake_process`) for UI testing    |
 | `--logging`              | Log at debug level to `uzdoom-loader.log` next to the executable        |
 | `--profile <NAME>`       | Apply a saved profile at startup                                        |
@@ -53,6 +53,7 @@ src/
   lib.rs     declares all modules; main.rs and tests/ use them through the `uzdoom_loader` crate
   cli.rs     clap `AppArgs`
   config.rs  Config / Settings / AddonInfo / FolderInfo, JSON load/save, scanning, ordering, missing-file logic
+  engine.rs  engine installs (PATH, Flatpak, Snap), Launcher, file forwarding, sandbox access warnings
   run.rs     config_path(), launch command building, real + fake game process spawning
   iwad.rs    IWAD detection (header check, standard dirs, scan paths) and game titles
   input.rs   edit_text() single-line editing (char-index cursor), expand_path() (~ and relative paths)
@@ -76,6 +77,7 @@ tests/
   cli_tests.rs     the real binary: --launch (exec via a sh wrapper, --fake-launch printing), non-TTY output
   render_tests.rs  App::draw into ratatui's TestBackend: screen content per tab/popup, no panic at any size
   utils_tests.rs   is_command_available, resolve_game_exec
+  engine_tests.rs  Flatpak ids / Snap paths, flatpak launch with @@ forwarding, permission parsing, snap access
 examples/
   screenshots.rs   draws App into a TestBackend with demo data (temp $HOME, stub `uzdoom`) and writes SVGs
 ```
@@ -183,15 +185,33 @@ Things that are easy to get wrong:
   recursive walk over the scan folders and then `$HOME`, skipping hidden and trash dirs. (Older versions
   shelled out to `fd`; that is gone.)
 
-## Launching (`run.rs`, `iwad.rs`)
+## Launching (`run.rs`, `engine.rs`, `iwad.rs`)
 
 The executable is `--exec` (this run only, `App::exec_override`) else `Settings::executable` (empty =
-auto) else the first installed of `utils::KNOWN_ENGINES` (uzdoom, gzdoom, vkdoom, lzdoom), resolved by
-`utils::resolve_game_exec()` / `App::game_exec()`. `utils::find_in_path()` checks a name in `PATH` or a
-path (must be an executable file; `~` and relative paths are expanded, and `LaunchCommand::new` expands the
-binary and a wrapper program the same way). The header shows `engine_name()` + DETECTED / NOT FOUND
-(`App::exec_available()`, re-checked only when the executable changes). Being in `Settings`, the
-executable is part of profiles.
+auto) else the first of `engine::detect_engines()`, resolved by `utils::resolve_game_exec()` /
+`App::game_exec()`. `detect_engines()` goes through `utils::KNOWN_ENGINES` (uzdoom, gzdoom, vkdoom,
+lzdoom) and lists for each the one in `PATH`, then Flatpak apps whose id ends in the engine name
+(`flatpak_engine()`: `org.zdoom.UZDoom` → uzdoom; found in `flatpak_export_dirs()`, user before system),
+then a Snap in `SNAP_BIN_DIRS`. A Flatpak is stored as `flatpak:<app id>` (`FLATPAK_PREFIX`); its exported
+launcher or bare app id in `PATH` counts as Flatpak too (`sandbox_of()`). `engine::locate()` says where an
+executable is (`utils::find_in_path()` for names and paths: must be an executable file; `~` and relative
+paths are expanded, and `LaunchCommand::new` expands the binary and a wrapper program the same way). The
+header shows `engine_label()` ("UZDoom (Flatpak)") + DETECTED / NOT FOUND (`App::exec_available()`,
+re-checked only when the executable changes). Being in `Settings`, the executable is part of profiles.
+
+Launch Options lists uzdoom and gzdoom in `PATH` (marked when missing), every other detected engine, and
+*Custom* (a text field between the ◀ ▶ arrows: `LaunchOptionsEdit::{exec_choice, custom_exec}`); a
+configured executable that isn't listed opens as Custom.
+
+**Sandboxes.** `engine::Launcher::for_exec()` turns a Flatpak into `flatpak run [--file-forwarding] <app id>`
+(wrappers from `pre_args` still go first). With a document portal (`document_portal_available()`: mounted
+at `$XDG_RUNTIME_DIR/doc` or D-Bus activatable), the IWAD and the addons go between `@@` markers, so the
+app needs no folder permissions; their symlinks are resolved first (`real_path()`), because the portal
+exports a link's target under the link's name. `engine::access_warning()` (TUI: message bar + a `!` line in
+the Console; `--launch`: stderr) explains what still blocks a launch: without a portal, the folders the
+Flatpak wasn't granted (`flatpak info --show-permissions` → `parse_flatpak_filesystems()`, as one
+`flatpak override` command); for a Snap, files outside home / in top-level hidden folders, and removable
+media while `removable-media` isn't connected (`snap connections`).
 
 Launch options are stored in `Settings`: `iwad` (path, empty = engine default), `skill` (1..=5),
 `warp` (passed after `-warp`), `pre_args`, and `post_args`. `iwad::is_iwad()` checks for an `IWAD` header
@@ -304,7 +324,7 @@ returned an error.
 |                               | `r` rescan · `Delete` remove checked (or current) scan paths and their addons · `m` folder menu   |
 | Console                       | `↑↓`/`k j` `PgUp/PgDn` scroll · `g`/`Home` top · `G`/`End` bottom + autoscroll · `a` autoscroll    |
 | Add path / Add folder         | type path · `Tab` toggle suggestions · `↑↓` pick · `Enter` use pick / confirm · `Esc` cancel      |
-| Launch Options (`e`)          | `Tab`/`↑↓` focus · `←→` change executable / IWAD / skill · `Enter` save (Cancel button: discard) · `Esc` discard |
+| Launch Options (`e`)          | `Tab`/`↑↓` focus · `←→` change executable / IWAD / skill (executable *Custom*: type a command, path or `flatpak:<id>`) · `Enter` save (Cancel button: discard) · `Esc` discard |
 | Any text field                | `←→` `Home` `End` · `Ctrl+←/→` word · `Backspace`/`Delete` · `Ctrl+W` word · `Ctrl+U` to start   |
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |

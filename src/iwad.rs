@@ -85,14 +85,27 @@ pub fn standard_iwad_dirs() -> Vec<PathBuf> {
         dirs.extend(std::env::split_paths(&path));
     }
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        for sub in [
-            ".config/uzdoom",
-            ".config/gzdoom",
-            ".local/share/games/doom",
-            ".local/share/doom",
-            ".var/app/org.zdoom.GZDoom/.config/gzdoom",
-        ] {
+        for sub in [".local/share/games/doom", ".local/share/doom"] {
             dirs.push(home.join(sub));
+        }
+        for engine in crate::utils::KNOWN_ENGINES {
+            dirs.push(home.join(".config").join(engine));
+            dirs.push(home.join(".local/share/games").join(engine));
+        }
+        // Flatpak engines keep their files in ~/.var/app/<app id>/ (config and data dirs of the sandbox).
+        let flatpak_data = home.join(".var/app");
+        let mut apps: Vec<(PathBuf, &str)> = std::fs::read_dir(&flatpak_data)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter_map(|e| crate::engine::flatpak_engine(&e.file_name().to_string_lossy()).map(|name| (e.path(), name)))
+            .collect();
+        apps.sort();
+        for (app, engine) in apps {
+            dirs.push(app.join("config").join(engine));
+            dirs.push(app.join("data/games").join(engine));
+            dirs.push(app.join("data/games/doom"));
+            dirs.push(app.join("data/doom"));
         }
     }
     for dir in [

@@ -9,8 +9,8 @@ A terminal UI for managing Doom addons (WAD/PK3) and launching **UZDoom** or **G
 
 ![Addons tab: mod folders as a tree in load order, with enabled addons ticked](docs/screenshots/addons.png)
 
-Linux only. Needs a GZDoom-family engine: `uzdoom`, `gzdoom`, `vkdoom` or `lzdoom` in `PATH`
-(or any executable chosen in Launch Options or with `--exec`).
+Linux only. Needs a GZDoom-family engine: UZDoom, GZDoom, VKDoom or LZDoom, installed natively, as a
+**Flatpak** or as a **Snap** (or any executable you choose in Launch Options or with `--exec`).
 
 ## Screenshots
 
@@ -39,9 +39,9 @@ uzdoom-loader                               # later: just open the TUI
 You can also add folders or single files from inside the TUI with `P`.
 
 1. Tick addons with `Space`, reorder with `W` / `S` (on a folder header this moves the whole group).
-2. Press `E` for **Launch Options**: pick the executable (UZDoom, GZDoom, … or Auto), the IWAD and the
-   skill with `←` / `→`, set a warp, add wrapper commands such as `prime-run` or `gamemoderun` in
-   *Pre args*. These are saved, and profiles remember them too.
+2. Press `E` for **Launch Options**: pick the executable (Auto, each detected install, or *Custom* to
+   type a command or path), the IWAD and the skill with `←` / `→`, set a warp, add wrapper commands such
+   as `prime-run` or `gamemoderun` in *Pre args*. These are saved, and profiles remember them too.
 3. Press `R` to launch. Output appears in the Console tab; `T` stops the game.
 4. Press `O` for **Profiles**, then `N` to save this setup under a name.
 
@@ -64,6 +64,27 @@ profile. Clicking outside the menu or help closes it.
 are kept), or resets everything. The current config is backed up to `config.json.before-clear-<time>`
 first. To drop just one oversized folder, select it in the Scan Paths tab and press `Del`.
 
+## Flatpak and Snap installs
+
+Engines installed as a Flatpak (e.g. `org.zdoom.UZDoom`, user or system install) or a Snap are detected
+alongside the ones in `PATH`. *Auto* picks by engine (UZDoom, GZDoom, VKDoom, LZDoom), preferring a native
+install, then a Flatpak, then a Snap.
+
+**Flatpak needs no folder permissions.** The loader starts it as
+`flatpak run --file-forwarding org.zdoom.UZDoom … -file @@ <addons> @@`, so Flatpak hands each addon and
+the IWAD to the sandbox through the document portal; files it can already read keep their path. This
+needs `xdg-desktop-portal` (installed on most desktops). Without it, the files are passed as they are and
+the launch message tells you which folders to grant, e.g.
+`flatpak override --user --filesystem=/path/to/mods:ro org.zdoom.UZDoom`. Files used by your own *Post
+args* (e.g. `-deh`) aren't forwarded.
+
+**Snap** can only read files in your home folder (not in hidden folders such as `~/.local`) and, once
+connected, removable media. The launch message names files it can't reach and, for USB drives, the fix:
+`sudo snap connect gzdoom:removable-media`.
+
+To pick one by hand: `--exec flatpak:org.zdoom.UZDoom` or *Custom* in Launch Options. A path or name in
+`PATH` works too.
+
 ## Command line
 
 ```bash
@@ -72,6 +93,7 @@ uzdoom-loader --profile coop                 # open the TUI with a profile appli
 uzdoom-loader --profile coop --launch        # start the game directly, no TUI
 uzdoom-loader --profile coop --launch --fake-launch   # just print the command it would run
 uzdoom-loader --exec gzdoom                  # use gzdoom for this run (name in PATH or a full path)
+uzdoom-loader --exec flatpak:org.zdoom.UZDoom   # use a Flatpak app for this run
 uzdoom-loader -c other.json                  # use another config file
 uzdoom-loader | cat                          # not a terminal: print the load order and exit
 ```

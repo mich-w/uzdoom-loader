@@ -54,6 +54,8 @@ mod render;
 mod scroll_text;
 mod state;
 
+pub use state::launch_files;
+
 use scroll_text::ScrollText;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,8 +91,8 @@ pub struct App {
     default_exec: String,
     /// `--exec` for this run: wins over the configured executable and is never saved.
     exec_override: Option<String>,
-    /// Last executable checked for the header, and whether it exists.
-    exec_status: (String, bool),
+    /// Last executable checked for the header: (exec, whether it exists, `engine::engine_label`).
+    exec_status: (String, bool, String),
     fake_launch: bool,
     folder_list_rect: Option<ratatui::layout::Rect>,
     folder_list_state: ListState,
@@ -165,8 +167,13 @@ pub struct LaunchOptionsEdit {
     pub post_cursor: usize,
     /// Detected IWADs (plus the configured one if it wasn't detected).
     pub iwads: Vec<crate::iwad::Iwad>,
-    /// Executables to pick from, with where they were found (`None` = not installed).
-    pub executables: Vec<(String, Option<PathBuf>)>,
+    /// Engines to pick from (native, Flatpak, Snap; `path: None` = not installed).
+    pub engines: Vec<crate::engine::Engine>,
+    /// Executable choice: 0 = Auto, 1..=engines.len() = that engine, then Custom (`exec_custom()`).
+    pub exec_choice: usize,
+    /// Command, path or `flatpak:<app id>` typed for Custom.
+    pub custom_exec: String,
+    pub custom_cursor: usize,
     /// What "Auto" currently resolves to.
     pub auto_exec: String,
 }
@@ -180,6 +187,20 @@ impl LaunchOptionsEdit {
     pub const POST: usize = 5;
     pub const BUTTONS: usize = 6;
     pub const FIELDS: usize = 7;
+
+    /// The `exec_choice` of Custom.
+    pub fn exec_custom(&self) -> usize {
+        self.engines.len() + 1
+    }
+
+    /// The `Settings::executable` value for `exec_choice` ("" = Auto).
+    pub fn chosen_exec(&self) -> String {
+        match self.exec_choice {
+            0 => String::new(),
+            n if n <= self.engines.len() => self.engines[n - 1].exec.clone(),
+            _ => self.custom_exec.trim().to_string(),
+        }
+    }
 }
 
 /// Profiles popup state.
@@ -371,7 +392,7 @@ impl AddMode {
 }
 
 /// Shorten a path under `$HOME` to `~/...` for display.
-fn display_path(path: &str) -> String {
+pub fn display_path(path: &str) -> String {
     match std::env::var("HOME") {
         Ok(home) if !home.is_empty() && Path::new(path).starts_with(&home) => {
             format!("~{}", &path[home.trim_end_matches('/').len()..])

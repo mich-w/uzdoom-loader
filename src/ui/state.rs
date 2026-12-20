@@ -19,7 +19,7 @@ impl App {
             running: true,
             default_exec: game_exec.to_string(),
             exec_override: None,
-            exec_status: (String::new(), false),
+            exec_status: (String::new(), false, String::new()),
             game: None,
             fake_launch,
             last_mouse_click: None,
@@ -72,13 +72,15 @@ impl App {
         }
     }
 
-    /// Whether `game_exec()` exists; re-checked only when the executable changes.
-    pub(super) fn exec_available(&mut self) -> bool {
+    /// Whether `game_exec()` exists (native, Flatpak or Snap) and its label ("UZDoom (Flatpak)");
+    /// re-checked only when the executable changes.
+    pub(super) fn exec_available(&mut self) -> (bool, String) {
         let exec = self.game_exec();
         if self.exec_status.0 != exec {
-            self.exec_status = (exec.clone(), crate::utils::is_command_available(&exec));
+            let found = crate::engine::locate(&exec).is_some();
+            self.exec_status = (exec.clone(), found, crate::engine::engine_label(&exec));
         }
-        self.exec_status.1
+        (self.exec_status.1, self.exec_status.2.clone())
     }
 
     /// Save the config at most once per `AUTOSAVE_INTERVAL_MS` when it differs from what was last
@@ -605,6 +607,10 @@ impl App {
         self.console_output.clear();
         self.console_view = ScrollText::following();
         self.console_output.push(format!("$ {}", game.launch_command));
+        let warning = crate::engine::access_warning(&exec, &launch_files(&self.config.settings, &selected));
+        if let Some(warning) = &warning {
+            self.console_output.push(format!("! {}", warning));
+        }
         self.message = format!(
             "{}{} launched with {} addons",
             game_name,
@@ -615,7 +621,16 @@ impl App {
             let names: Vec<String> = missing.iter().map(|(key, _)| self.config.addon_label(key)).collect();
             self.message.push_str(&format!(" (skipped missing: {})", names.join(", ")));
         }
+        if let Some(warning) = warning {
+            self.message.push_str(&format!(". Warning: {}", warning));
+        }
         self.game = Some(game);
         self.current_tab = Tab::Console;
     }
+}
+
+/// The IWAD (when set) and the addons a launch passes to the engine.
+pub fn launch_files(settings: &crate::config::Settings, addons: &[(String, PathBuf)]) -> Vec<PathBuf> {
+    let iwad = Some(settings.iwad.trim()).filter(|i| !i.is_empty()).map(PathBuf::from);
+    iwad.into_iter().chain(addons.iter().map(|(_, p)| p.clone())).collect()
 }

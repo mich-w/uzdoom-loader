@@ -76,6 +76,12 @@ fn launch_without_tui(config: &Config, config_file: &Path, game_exec: &str, fake
             std::process::exit(2);
         }
     };
+    if let Some(warning) = uzdoom_loader::engine::access_warning(
+        game_exec,
+        &uzdoom_loader::ui::launch_files(&config.settings, &addons),
+    ) {
+        eprintln!("Warning: {}", warning);
+    }
     if fake {
         println!("{}", command.display());
         return Ok(());

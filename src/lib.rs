@@ -1,5 +1,6 @@
 pub mod cli;
 pub mod config;
+pub mod engine;
 pub mod input;
 pub mod iwad;
 pub mod log;
