@@ -40,7 +40,8 @@ use crate::types::{
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
     FOLDER_MENU_HEIGHT_PERCENT, MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS, POPUP_HEIGHT_PERCENT,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
-    TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, WIDGET_PADDING, LAUNCH_ERROR_TAIL_LINES,
+    TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, WIDGET_PADDING, LAUNCH_ERROR_TAIL_LINES, HISTORY_PAGE_ROWS,
+    HISTORY_DETAILS_HEIGHT,
 };
 
 use tracing::info;
@@ -109,6 +110,14 @@ pub struct App {
     report_view: ScrollText,
     /// Import preview.
     import_view: ScrollText,
+    /// Launch history file; `None` with `--fake-launch` (kept in `history` only, never written).
+    history_file: Option<PathBuf>,
+    /// Launches of this session when there's no history file.
+    history: Vec<crate::history::Launch>,
+    /// Folders searched for savegames.
+    save_dirs: Vec<PathBuf>,
+    /// Start time of the running game's launch (its history entry).
+    running_launch: Option<u64>,
     /// Clickable areas recorded while drawing the last frame; the last one under the pointer wins.
     click_regions: Vec<(Rect, ClickTarget)>,
     /// Scrollbar being dragged (and its area) between mouse down and up.
@@ -157,6 +166,33 @@ pub enum Popup {
     AddPath(AddMode),
     /// Import a setup from a launch command, script or engine log.
     Import(ImportPopup),
+    /// Past launches and the saves made during them.
+    History(HistoryPopup),
+}
+
+/// Launch History popup: the launches (oldest first, listed newest first) and the savegames found,
+/// read when it opens.
+#[derive(Debug, Default)]
+pub struct HistoryPopup {
+    pub list_state: ListState,
+    pub launches: Vec<crate::history::Launch>,
+    pub saves: Vec<crate::history::Save>,
+}
+
+impl HistoryPopup {
+    /// Index into `launches` of the selected row (rows are newest first).
+    pub fn selected_launch(&self) -> Option<usize> {
+        let row = self.list_state.selected()?;
+        self.launches.len().checked_sub(row + 1)
+    }
+
+    /// The saves written during the launch at `index`.
+    pub fn saves_of(&self, index: usize) -> Vec<&crate::history::Save> {
+        self.saves
+            .iter()
+            .filter(|s| crate::history::launch_for_save(&self.launches, s.modified) == Some(index))
+            .collect()
+    }
 }
 
 /// Import popup: the source is typed first; once read, `imported` holds the setup for the preview and
@@ -174,6 +210,8 @@ pub struct ImportPopup {
     pub name_cursor: usize,
     /// The selected button (`IMPORT_BUTTONS`).
     pub button: usize,
+    /// Opened from the Launch History at this row: Esc in the preview goes back there.
+    pub history_row: Option<usize>,
 }
 
 /// Import preview buttons: save as a profile, save and load it, apply without a profile, cancel.
@@ -268,6 +306,7 @@ pub enum ClickTarget {
     FolderMenuList,
     HelpList,
     ProfileList,
+    HistoryList,
     SuggestionList,
     LaunchField(usize),
     /// ◀ / ▶ of a Launch Options selector: focus field, then press Left/Right.
@@ -298,6 +337,7 @@ pub enum ScrollTarget {
     Report,
     LaunchError,
     Import,
+    History,
 }
 
 /// Key for a `[label]` hint, or `None` for hints that aren't a single key (e.g. `[←→]`, `[PgUp/PgDn]`).
@@ -535,6 +575,7 @@ pub enum MenuAction {
     Profiles,
     ClearConfig,
     Import,
+    History,
     ToggleConsoleAutoscroll,
     Quit,
 }

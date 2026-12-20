@@ -104,6 +104,8 @@ fn main() {
     config.settings.warp = String::new();
     config.save_profile("coop");
 
+    write_history(&home, &config);
+
     let config_file = home.join(".config/uzdoom-loader/config.json");
     let mut app = App::new(config, config_file, "uzdoom", false);
 
@@ -130,6 +132,11 @@ fn main() {
     )));
     shot(&mut app, &out, "import");
     press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Esc);
+
+    press(&mut app, KeyCode::Char('l'));
+    press(&mut app, KeyCode::Down);
+    shot(&mut app, &out, "history");
     press(&mut app, KeyCode::Esc);
 
     press(&mut app, KeyCode::Char('r'));
@@ -177,6 +184,7 @@ fn setup_demo_home(home: &Path) -> PathBuf {
     std::env::set_var("HOME", home);
     std::env::set_var("XDG_CONFIG_HOME", home.join(".config"));
     std::env::set_var("XDG_STATE_HOME", home.join(".local/state"));
+    std::env::set_var("TZ", "UTC"); // launch history times come out the same everywhere
     std::env::remove_var("DOOMWADDIR");
     std::env::remove_var("DOOMWADPATH");
     mods
@@ -348,5 +356,38 @@ fn draw_box(s: &mut String, left: f64, top: f64, [up, down, l, r]: [u8; 4], fg: 
         if r > 0 {
             line(cx + v * o, cy + o, left + CELL_W, cy + o);
         }
+    }
+}
+
+/// A few past launches of the demo profiles, and saves written during two of them.
+fn write_history(home: &Path, config: &uzdoom_loader::config::Config) {
+    use uzdoom_loader::history::{default_path, save, Launch};
+    let day = 1_797_850_800; // 2026-12-21 10:00 UTC
+    let launch = |profile: &str, started: u64, minutes: u64| {
+        let p = &config.profiles[profile];
+        Launch {
+            started,
+            ended: Some(started + minutes * 60),
+            executable: "uzdoom".into(),
+            settings: p.settings.clone(),
+            addons: p.enabled.iter().map(|k| config.addons[k].path.clone()).collect(),
+            profile: Some(profile.into()),
+            exit: Some("UZDoom exited normally".into()),
+        }
+    };
+    let launches = [
+        launch("vanilla+", day - 3 * 86400 + 7200, 25),
+        launch("speedrun", day - 86400 + 36000, 40),
+        launch("coop", day - 86400 + 43200, 95),
+        launch("coop", day + 3600, 70),
+    ];
+    save(&default_path(), &launches).unwrap();
+    let saves = home.join(".local/share/games/uzdoom/savegames/doom.id.doom2");
+    fs::create_dir_all(&saves).unwrap();
+    for (name, at) in [("save01.zds", day - 86400 + 45000), ("save02.zds", day - 86400 + 47400), ("auto0.zds", day + 5400)] {
+        let file = saves.join(name);
+        fs::write(&file, b"PK").unwrap();
+        let mtime = std::time::UNIX_EPOCH + Duration::from_secs(at);
+        fs::File::options().write(true).open(&file).unwrap().set_modified(mtime).unwrap();
     }
 }

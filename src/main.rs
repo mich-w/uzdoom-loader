@@ -90,6 +90,19 @@ fn launch_without_tui(config: &Config, config_file: &Path, game_exec: &str, fake
         return Ok(());
     }
     info!("Executing: {}", command.display());
+    // The game replaces this process, so the end of the launch isn't known.
+    let launch = uzdoom_loader::history::Launch {
+        started: uzdoom_loader::history::now(),
+        executable: game_exec.to_string(),
+        settings: config.settings.clone(),
+        addons: addons.iter().map(|(_, p)| p.to_string_lossy().into_owned()).collect(),
+        profile: config.active_profile.clone(),
+        ..Default::default()
+    };
+    let history = uzdoom_loader::history::default_path();
+    if let Err(e) = uzdoom_loader::history::record(&history, &launch) {
+        eprintln!("Warning: couldn't record the launch in {}: {}", history.display(), e);
+    }
     let error = command.exec();
     eprintln!("Failed to start {}: {}", command.program, error);
     std::process::exit(1);

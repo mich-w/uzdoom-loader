@@ -54,10 +54,61 @@ impl App {
             launch_error_view: ScrollText::following(),
             report_view: ScrollText::default(),
             import_view: ScrollText::default(),
+            history_file: (!fake_launch).then(crate::history::default_path),
+            history: Vec::new(),
+            save_dirs: crate::history::save_dirs(),
+            running_launch: None,
         }
     }
 
     /// Use `exec` (from `--exec`) for this run instead of the configured executable.
+    /// Use `file` for the launch history (`None`: in memory only) and look for saves in `save_dirs`.
+    pub fn with_history(mut self, file: Option<PathBuf>, save_dirs: Vec<PathBuf>) -> Self {
+        self.history_file = file;
+        self.save_dirs = save_dirs;
+        self
+    }
+
+    /// The launch history, oldest first.
+    pub fn launches(&self) -> Vec<crate::history::Launch> {
+        match &self.history_file {
+            Some(file) => crate::history::load(file),
+            None => self.history.clone(),
+        }
+    }
+
+    fn record_launch(&mut self, launch: crate::history::Launch) {
+        self.running_launch = Some(launch.started);
+        match &self.history_file {
+            Some(file) => {
+                if let Err(e) = crate::history::record(file, &launch) {
+                    tracing::warn!("Can't record the launch in {}: {}", file.display(), e);
+                }
+            }
+            None => self.history.push(launch),
+        }
+    }
+
+    fn finish_launch(&mut self, exit: &str) {
+        let Some(started) = self.running_launch.take() else {
+            return;
+        };
+        let now = crate::history::now();
+        match &self.history_file {
+            Some(file) => {
+                if let Err(e) = crate::history::finish(file, started, now, exit) {
+                    tracing::warn!("Can't record the end of the launch in {}: {}", file.display(), e);
+                }
+            }
+            None => {
+                if let Some(launch) = self.history.iter_mut().rev().find(|l| l.started == started) {
+                    launch.ended = Some(now);
+                    launch.exit = Some(exit.to_string());
+                }
+            }
+        }
+    }
+
     pub fn with_exec_override(mut self, exec: Option<&str>) -> Self {
         self.exec_override = exec.map(str::trim).filter(|e| !e.is_empty()).map(str::to_string);
         self
@@ -160,6 +211,7 @@ impl App {
         }
         if let Some((message, failed)) = exit {
             info!("{}", message);
+            self.finish_launch(&message);
             self.game = None;
             self.message = message.clone();
             if failed {
@@ -632,6 +684,14 @@ impl App {
         if let Some(warning) = warning {
             self.message.push_str(&format!(". Warning: {}", warning));
         }
+        self.record_launch(crate::history::Launch {
+            started: crate::history::now(),
+            executable: exec.clone(),
+            settings: self.config.settings.clone(),
+            addons: selected.iter().map(|(_, p)| p.to_string_lossy().into_owned()).collect(),
+            profile: self.config.active_profile.clone(),
+            ..Default::default()
+        });
         self.game = Some(game);
         self.current_tab = Tab::Console;
     }

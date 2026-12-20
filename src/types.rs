@@ -187,3 +187,9 @@ pub fn footer_console(running: bool, autoscroll: bool) -> String {
 
 /// Footer legend for welcome/empty state
 pub const FOOTER_WELCOME: &str = " No addons yet  |  [P]Add Path/Addon | [R]un | [m]Menu | [Tab]Switch | [H]elp | [Q]uit ";
+
+/// Rows PageUp/PageDown move in the Launch History.
+pub const HISTORY_PAGE_ROWS: usize = 10;
+
+/// Lines for the selected launch's details in the Launch History.
+pub const HISTORY_DETAILS_HEIGHT: u16 = 8;

@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Launch history (`L`): every launch with its engine, launch options, addons in load order and
+  profile, and the savegames written during it (found in the engines' save folders, native and
+  Flatpak, and `-savedir`). `Enter` restores a launch's setup through the Import preview, to load a
+  save that needs those addons. Kept in `~/.local/state/uzdoom-loader/launches.json`.
 - Import a setup (`I`, menu *Import Command or Log…*, or `--import`) from a launch command, a script
   that runs the engine, or an engine log (the last game's `game.log` is prefilled): the IWAD, addons in
   load order and launch options, previewed, then saved as a profile, saved and loaded, or applied. Gets

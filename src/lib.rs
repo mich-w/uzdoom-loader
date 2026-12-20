@@ -2,6 +2,7 @@ pub mod cli;
 pub mod ansi;
 pub mod config;
 pub mod engine;
+pub mod history;
 pub mod import;
 pub mod input;
 pub mod iwad;

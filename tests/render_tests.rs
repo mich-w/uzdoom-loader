@@ -21,7 +21,8 @@ fn app(config: Config) -> App {
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let file = std::env::temp_dir().join(format!("uzdoom-render-{}-{}.json", std::process::id(), n));
-    App::new(config, file, "uzdoom", true)
+    // No real save folders: the Launch History only sees what a test puts there.
+    App::new(config, file, "uzdoom", true).with_history(None, vec![])
 }
 
 fn press(app: &mut App, code: KeyCode) {
@@ -207,6 +208,16 @@ fn test_no_panic_at_any_size() {
         ("missing report", |a| open_menu_entry(a, "Check Missing Files")),
         ("launch error", |a| a.show_launch_error("UZDoom exited with exit status: 1".to_string())),
         ("import input", |a| press(a, KeyCode::Char('i'))),
+        ("history empty", |a| press(a, KeyCode::Char('l'))),
+        ("history", |a| {
+            press(a, KeyCode::Char('r'));
+            press(a, KeyCode::Char('l'));
+        }),
+        ("history restore", |a| {
+            press(a, KeyCode::Char('r'));
+            press(a, KeyCode::Char('l'));
+            press(a, KeyCode::Enter);
+        }),
         ("import preview", |a| a.open_import(Some("gzdoom -iwad /x/doom2.wad -file /doom/mods/maps.wad /nope/x.pk3"))),
     ];
     let sizes = [(1, 1), (5, 3), (10, 5), (20, 8), (40, 12), (60, 15), (80, 24), (200, 60)];
@@ -783,4 +794,88 @@ fn test_paste_goes_into_text_fields_only() {
     app.handle_paste("gzdoom \\\n  -file /doom/mods/hud.pk3\n");
     press(&mut app, KeyCode::Enter);
     assert_shows(&render(&mut app, 120, 30), &["✓ /doom/mods/hud.pk3"]);
+}
+
+/// A history file with two launches (an hour apart) and a save written during the first one.
+fn app_with_history(name: &str) -> (App, std::path::PathBuf) {
+    use uzdoom_loader::history::{save, Launch};
+    let dir = std::env::temp_dir().join(format!("uzdoom-render-history-{}-{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let saves = dir.join("savegames/doom.id.doom2");
+    std::fs::create_dir_all(&saves).unwrap();
+    let t0 = 1_800_000_000;
+    let mut first = Launch {
+        started: t0,
+        ended: Some(t0 + 1800),
+        executable: "gzdoom".into(),
+        addons: vec!["/doom/mods/maps.wad".into(), "/doom/mods/hud.pk3".into()],
+        profile: Some("coop".into()),
+        exit: Some("GZDoom exited normally".into()),
+        ..Default::default()
+    };
+    first.settings.skill = Some(3);
+    first.settings.post_args = "+map MAP07".into();
+    let second = Launch { started: t0 + 3600, ended: Some(t0 + 4000), executable: "uzdoom".into(), ..Default::default() };
+    let file = dir.join("launches.json");
+    save(&file, &[first, second]).unwrap();
+    let save01 = saves.join("save01.zds");
+    std::fs::write(&save01, b"PK").unwrap();
+    let mtime = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t0 + 600);
+    std::fs::File::options().write(true).open(&save01).unwrap().set_modified(mtime).unwrap();
+    let app = app(config()).with_history(Some(file), vec![dir.clone()]);
+    (app, dir)
+}
+
+#[test]
+fn test_history_lists_launches_with_their_saves() {
+    let (mut app, dir) = app_with_history("list");
+    press(&mut app, KeyCode::Char('l'));
+    let screen = render(&mut app, 130, 30);
+    assert_shows(&screen, &["Launch History", "0 addons", "2 addons", "1 save", "[coop]", "Saves made during it: none found"]);
+    let newest = screen.find("0 addons").unwrap();
+    assert!(newest < screen.find("2 addons").unwrap(), "newest first");
+    press(&mut app, KeyCode::Down);
+    assert_shows(
+        &render(&mut app, 130, 30),
+        &["Engine: GZDoom", "Skill: 3", "Post args: +map MAP07", "Saves made during it: save01.zds", "Addons (2): maps.wad, hud.pk3"],
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_history_restores_a_launch_through_the_import_preview() {
+    let (mut app, dir) = app_with_history("restore");
+    press(&mut app, KeyCode::Char('l'));
+    click_text(&mut app, 130, 30, "2 addons");
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, 130, 34), &["Read from a launch on", "✓ /doom/mods/maps.wad", "✓ /doom/mods/hud.pk3"]);
+    press(&mut app, KeyCode::Esc); // back to the history, same launch selected
+    assert_shows(&render(&mut app, 130, 30), &["Launch History", "Saves made during it: save01.zds"]);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Tab); // Save & load -> Apply now
+    press(&mut app, KeyCode::Enter);
+    let config = app.config();
+    let enabled: Vec<String> = config.get_ordered_enabled().into_iter().map(|(k, _)| k).collect();
+    assert_eq!(enabled, ["/doom/mods/maps.wad", "/doom/mods/hud.pk3"]);
+    assert_eq!(config.settings.executable, "gzdoom");
+    assert_eq!(config.settings.skill, Some(3));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_launch_is_recorded_in_the_history() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Char('l'));
+    assert_shows(&render(&mut app, 130, 30), &["running", "2 addons"]);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('t'));
+    let start = std::time::Instant::now();
+    while app.launches()[0].ended.is_none() && start.elapsed().as_secs() < 5 {
+        app.check_console_output();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let launches = app.launches();
+    assert_eq!(launches.len(), 1);
+    assert!(launches[0].ended.is_some(), "the exit is recorded: {:?}", launches[0]);
 }

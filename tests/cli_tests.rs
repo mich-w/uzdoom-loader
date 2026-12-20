@@ -41,6 +41,8 @@ fn loader(config: &Path, args: &[&str]) -> std::process::Output {
         .arg(config)
         .args(["--exec", "uzdoom"])
         .args(args)
+        // The launch history goes to $XDG_STATE_HOME/uzdoom-loader/launches.json: keep it here.
+        .env("XDG_STATE_HOME", config.parent().unwrap().join("state"))
         .output()
         .unwrap()
 }
@@ -70,6 +72,12 @@ fn test_launch_execs_the_game_with_profile() {
     assert_eq!(recorded, expected);
     let saved = Config::load(&cfg);
     assert_eq!(saved.active_profile.as_deref(), Some("solo"), "the applied profile is saved");
+
+    let history = uzdoom_loader::history::load(&d.join("state/uzdoom-loader/launches.json"));
+    assert_eq!(history.len(), 1, "the launch is recorded");
+    assert_eq!(history[0].addons, [d.join("b.pk3").to_string_lossy()]);
+    assert_eq!(history[0].profile.as_deref(), Some("solo"));
+    assert_eq!(history[0].ended, None, "the game replaced the loader");
 }
 
 #[test]

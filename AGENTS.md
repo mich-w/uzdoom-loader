@@ -55,6 +55,7 @@ src/
   cli.rs     clap `AppArgs`
   ansi.rs    game output with ANSI escape codes → styled runs (SGR colors kept, other escapes dropped)
   config.rs  Config / Settings / AddonInfo / FolderInfo, JSON load/save, scanning, ordering, missing-file logic
+  history.rs launch history (`launches.json`), savegame search, matching saves to launches
   import.rs  parse a launch command / script / engine log (`adding …, N lumps`) into `Imported`
   engine.rs  engine installs (PATH, Flatpak, Snap), Launcher, file forwarding, sandbox access warnings
   run.rs     config_path(), launch command building, real + fake game process spawning
@@ -81,6 +82,7 @@ tests/
   render_tests.rs  App::draw into ratatui's TestBackend: screen content per tab/popup, no panic at any size
   utils_tests.rs   is_command_available, resolve_game_exec
   import_tests.rs  command/script/log parsing, Config::import_setup
+  history_tests.rs recording, save matching, finding saves, launch → import
   ansi_tests.rs    SGR colors (named, 256, truecolor), modifiers, dropped escapes, carriage returns
   engine_tests.rs  Flatpak ids / Snap paths, flatpak launch with @@ forwarding, permission parsing, snap access
 examples/
@@ -255,6 +257,18 @@ that fork the game included): SIGTERM, then SIGKILL after `GAME_STOP_GRACE_MS`, 
 `check_console_output()` drains it every frame, and a failed exit opens the Launch Error popup with
 the last console lines.
 
+**Launch history** (`history.rs`). Every launch is recorded as a `history::Launch` (start, end, executable,
+`Settings`, addon paths, active profile, exit message) in `history::default_path()`
+(`$XDG_STATE_HOME/uzdoom-loader/launches.json`, newest `HISTORY_MAX_LAUNCHES` kept). The TUI records it in
+`run_uzdoom` (`App::record_launch`) and its end when `Exited` arrives (`finish_launch`); `--launch` records
+it without an end, right before `exec`. With `--fake-launch` nothing is written: launches are kept in
+`App::history` only. A save belongs to the launch it was written during (`launch_for_save`: started before
+it, and its end, else the next launch's start, plus `SAVE_MATCH_GRACE_SECS` not yet passed). Saves are
+`.zds` files under `history::save_dirs()` (`~/.config/<engine>`, `~/.local/share/games/<engine>`, the
+Flatpak apps' folders) and any `-savedir` in post args. `Popup::History` (`l`) lists launches newest
+first; Enter turns the selected one into an `Imported` (`to_imported`) and opens the Import preview with
+`history_row` set, so Esc there goes back to the list. Tests pass `App::with_history(file, save_dirs)`.
+
 ## TUI (`src/ui/`)
 
 Each child module is an `impl App` block that starts with `use super::*;`. Methods called from another
@@ -333,7 +347,7 @@ returned an error.
 | Context                       | Keys                                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------- |
 | Everywhere (no popup)         | `Tab` / `Shift+Tab` cycle Addons → Scan Paths → Console · `Enter`/`Esc` dismiss message · `Ctrl+C` quit |
-| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `t` stop game · `h` help · `e` launch options · `o` profiles · `i` import · `m` menu |
+| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `t` stop game · `h` help · `e` launch options · `o` profiles · `i` import · `l` launch history · `m` menu |
 | Addons                        | `↑↓`/`k j` move · `PgUp/PgDn` ±10 · `Home/End`/`g G` first/last · `←/→` collapse/expand · `p` add path |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |
@@ -348,6 +362,7 @@ returned an error.
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (both cancel a running scan first) · `←→` · `Enter` |
+| Launch History (`l`)          | `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` restore (Import preview) · `Esc`/`q`/`l` close · double-click restores |
 | Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: type profile name · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |
 | Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · double-click toggles / loads a profile · click outside menu/help closes it |
 

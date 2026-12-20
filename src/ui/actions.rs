@@ -72,6 +72,7 @@ impl App {
             MenuAction::Profiles => self.action_profiles(),
             MenuAction::ClearConfig => self.popup = Some(Popup::ClearConfirm(CLEAR_CANCEL)),
             MenuAction::Import => self.action_import(),
+            MenuAction::History => self.action_history(),
             MenuAction::ToggleConsoleAutoscroll => self.console_view.follow = !self.console_view.follow,
             MenuAction::Quit => self.action_quit(),
         }
@@ -370,6 +371,44 @@ impl App {
         self.popup = Some(Popup::Profiles(popup));
     }
 
+    /// Open the Launch History, newest launch selected (or `row`).
+    pub fn action_history(&mut self) {
+        self.open_history(0);
+    }
+
+    pub(super) fn open_history(&mut self, row: usize) {
+        let launches = self.launches();
+        let mut dirs = self.save_dirs.clone();
+        dirs.extend(launches.iter().filter_map(|l| crate::history::savedir_arg(&l.settings)));
+        let mut popup = HistoryPopup { saves: crate::history::find_saves(&dirs), launches, ..HistoryPopup::default() };
+        if !popup.launches.is_empty() {
+            popup.list_state.select(Some(row.min(popup.launches.len() - 1)));
+        }
+        self.popup = Some(Popup::History(popup));
+    }
+
+    /// Restore the selected launch: its setup goes to the Import preview (save as profile, load, apply).
+    pub(super) fn restore_history_launch(&mut self) {
+        let Some(Popup::History(popup)) = self.popup.as_ref() else {
+            return;
+        };
+        let (Some(index), Some(row)) = (popup.selected_launch(), popup.list_state.selected()) else {
+            return;
+        };
+        let mut imported = crate::history::to_imported(&popup.launches[index]);
+        self.config.locate_imported_files(&mut imported);
+        let name = self.unique_profile_name(&imported);
+        self.import_view = ScrollText::default();
+        self.popup = Some(Popup::Import(ImportPopup {
+            name_cursor: name.chars().count(),
+            name,
+            imported: Some(imported),
+            button: IMPORT_SAVE_LOAD,
+            history_row: Some(row),
+            ..ImportPopup::default()
+        }));
+    }
+
     pub(super) fn action_import(&mut self) {
         self.open_import(None);
     }
@@ -629,6 +668,7 @@ impl App {
                 ("Launch Options", "E   ", MenuAction::LaunchConfig),
                 ("Toggle Autoscroll", "A   ", MenuAction::ToggleConsoleAutoscroll),
                 ("Profiles", "O   ", MenuAction::Profiles),
+                ("Launch History", "L   ", MenuAction::History),
             ]
         } else {
             vec![
@@ -650,6 +690,7 @@ impl App {
                 ("Launch Options", "E   ", MenuAction::LaunchConfig),
                 ("Profiles", "O   ", MenuAction::Profiles),
                 ("Import Command or Log…", "I   ", MenuAction::Import),
+                ("Launch History", "L   ", MenuAction::History),
             ]
         };
         if self.game.is_some() {
@@ -680,6 +721,7 @@ impl App {
             ("Launch Options (engine, IWAD, skill, args)", "E"),
             ("Profiles (save/load setups)", "O"),
             ("Import Launch Command / Script / Game Log", "I"),
+            ("Launch History (restore a save's addons)", "L"),
             ("Toggle Menu", "M"),
             ("Toggle Help", "H"),
             ("Switch Tabs", "Tab / Shift+Tab"),

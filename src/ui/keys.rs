@@ -49,6 +49,7 @@ impl App {
             Some(Popup::Help) => return self.handle_help_key(key),
             Some(Popup::MissingReport) => return self.handle_missing_report_key(key),
             Some(Popup::Import(_)) => return self.handle_import_key(event),
+            Some(Popup::History(_)) => return self.handle_history_key(event),
             None => {}
         }
         if self.filter_cursor.is_some() && self.current_tab == Tab::Addons {
@@ -337,7 +338,35 @@ impl App {
             KeyCode::Char('e') => self.action_launch_config(),
             KeyCode::Char('o') | KeyCode::Char('O') => self.action_profiles(),
             KeyCode::Char('i') | KeyCode::Char('I') => self.action_import(),
+            KeyCode::Char('l') | KeyCode::Char('L') => self.action_history(),
             _ => {}
+        }
+    }
+
+    /// Launch History: `↑↓`/`PgUp`/`PgDn`/`Home`/`End` select, `Enter` restores, `Esc`/`q`/`l` close.
+    pub(super) fn handle_history_key(&mut self, key: KeyEvent) {
+        let Some(Popup::History(popup)) = self.popup.as_mut() else {
+            return;
+        };
+        let last = popup.launches.len().saturating_sub(1);
+        let row = popup.list_state.selected().unwrap_or(0);
+        let page = HISTORY_PAGE_ROWS;
+        let select = match key.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('l') | KeyCode::Char('L') => {
+                self.popup = None;
+                return;
+            }
+            KeyCode::Enter => return self.restore_history_launch(),
+            KeyCode::Up | KeyCode::Char('k') => row.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => row + 1,
+            KeyCode::PageUp => row.saturating_sub(page),
+            KeyCode::PageDown => row + page,
+            KeyCode::Home | KeyCode::Char('g') => 0,
+            KeyCode::End | KeyCode::Char('G') => last,
+            _ => return,
+        };
+        if !popup.launches.is_empty() {
+            popup.list_state.select(Some(select.min(last)));
         }
     }
 
@@ -383,10 +412,13 @@ impl App {
         }
         let buttons = IMPORT_BUTTONS.len();
         match key.code {
-            KeyCode::Esc => {
-                popup.imported = None;
-                popup.error = None;
-            }
+            KeyCode::Esc => match popup.history_row {
+                Some(row) => self.open_history(row),
+                None => {
+                    popup.imported = None;
+                    popup.error = None;
+                }
+            },
             KeyCode::Enter => {
                 let button = popup.button;
                 self.confirm_import(button);
@@ -649,6 +681,7 @@ impl App {
             Some(Popup::FolderMenu) => self.scroll_by(ScrollTarget::FolderMenu, direction),
             Some(Popup::MissingReport) => self.report_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
             Some(Popup::Import(_)) => self.import_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
+            Some(Popup::History(_)) => self.scroll_by(ScrollTarget::History, direction),
             Some(_) => {}
             None => match self.current_tab {
                 Tab::Console => self.console_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
@@ -716,6 +749,18 @@ impl App {
                 let index = row_in(self.help_list_state.offset());
                 if index < Self::get_help_items().len() {
                     self.help_list_state.select(Some(index));
+                }
+            }
+            ClickTarget::HistoryList => {
+                let double = self.is_double_click(mouse);
+                if let Some(Popup::History(popup)) = self.popup.as_mut() {
+                    let index = row_in(popup.list_state.offset());
+                    if index < popup.launches.len() {
+                        popup.list_state.select(Some(index));
+                        if double {
+                            self.restore_history_launch();
+                        }
+                    }
                 }
             }
             ClickTarget::ProfileList => {
@@ -825,6 +870,13 @@ impl App {
             ScrollTarget::Report => self.report_view.scroll_by(delta),
             ScrollTarget::Import => self.import_view.scroll_by(delta),
             ScrollTarget::LaunchError => self.launch_error_view.scroll_by(delta),
+            ScrollTarget::History => {
+                if let Some(Popup::History(popup)) = self.popup.as_mut() {
+                    let last = popup.launches.len().saturating_sub(1) as isize;
+                    let row = popup.list_state.selected().unwrap_or(0) as isize;
+                    popup.list_state.select(Some((row + delta).clamp(0, last) as usize));
+                }
+            }
         }
     }
 
@@ -853,6 +905,11 @@ impl App {
             ScrollTarget::Report => self.report_view.scroll_to(fraction),
             ScrollTarget::Import => self.import_view.scroll_to(fraction),
             ScrollTarget::LaunchError => self.launch_error_view.scroll_to(fraction),
+            ScrollTarget::History => {
+                if let Some(Popup::History(popup)) = self.popup.as_mut() {
+                    popup.list_state.select(Some(at(popup.launches.len().saturating_sub(1))));
+                }
+            }
         }
     }
 

@@ -156,6 +156,7 @@ impl App {
             Some(Popup::LaunchOptions(_)) => self.render_launch_config_popup(f),
             Some(Popup::AddPath(_)) => self.render_add_mode(f, &chunks),
             Some(Popup::Import(_)) => self.render_import_popup(f),
+            Some(Popup::History(_)) => self.render_history_popup(f),
             None => {}
         }
     }
@@ -976,6 +977,153 @@ impl App {
     }
 
     /// A centered popup of at most `width` x `height`, clipped to `area`.
+    /// Launch History: the launches, newest first, and the details of the selected one (engine,
+    /// options, the saves made during it, the addons).
+    pub(super) fn render_history_popup(&mut self, f: &mut Frame) {
+        let game_running = self.game.is_some();
+        let Some(Popup::History(popup)) = self.popup.as_ref() else {
+            return;
+        };
+        let iwad_title = |iwad: &str| match iwad.trim() {
+            "" => "default IWAD".to_string(),
+            i => crate::iwad::Iwad::from_path(Path::new(i)).title,
+        };
+        let last = popup.launches.len().saturating_sub(1);
+        // Columns: start - end, addons, IWAD, saves, profile; each as wide as its longest value.
+        let columns: Vec<[String; 5]> = popup
+            .launches
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(i, l)| {
+                let end = match l.ended {
+                    Some(end) => crate::history::format_end(l.started, end),
+                    None if i == last && game_running => "running".to_string(),
+                    None => "?".to_string(),
+                };
+                let saves = match popup.saves_of(i).len() {
+                    0 => String::new(),
+                    1 => "1 save".to_string(),
+                    n => format!("{} saves", n),
+                };
+                [
+                    format!("{} - {}", crate::history::format_time(l.started), end),
+                    format!("{} addons", l.addons.len()),
+                    iwad_title(&l.settings.iwad),
+                    saves,
+                    l.profile.as_ref().map(|p| format!("[{}]", p)).unwrap_or_default(),
+                ]
+            })
+            .collect();
+        let widths: Vec<usize> =
+            (0..5).map(|c| columns.iter().map(|r| r[c].chars().count()).max().unwrap_or(0)).collect();
+        let rows: Vec<String> = columns
+            .iter()
+            .map(|r| {
+                let cells: Vec<String> =
+                    r.iter().zip(&widths).map(|(cell, w)| format!("{:<width$}", cell, width = *w)).collect();
+                format!(" {}", cells.join("   ").trim_end())
+            })
+            .collect();
+        let details = popup.selected_launch().map(|i| {
+            let l = &popup.launches[i];
+            let s = &l.settings;
+            let iwad = match s.iwad.trim() {
+                "" => "(engine default)".to_string(),
+                i => display_path(i),
+            };
+            let skill = s.skill.map_or("-".to_string(), |k| k.to_string());
+            let mut lines = vec![format!(
+                "Engine: {}   IWAD: {}   Skill: {}   Warp: {}",
+                crate::engine::engine_label(&l.executable),
+                iwad,
+                skill,
+                if s.warp.is_empty() { "-" } else { &s.warp }
+            )];
+            let args: Vec<String> = [("Pre args", &s.pre_args), ("Post args", &s.post_args)]
+                .iter()
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(k, v)| format!("{}: {}", k, v))
+                .collect();
+            if !args.is_empty() {
+                lines.push(args.join("   "));
+            }
+            if let Some(exit) = &l.exit {
+                lines.push(format!("Ended: {}", exit));
+            }
+            let saves: Vec<String> = popup
+                .saves_of(i)
+                .iter()
+                .map(|s| {
+                    let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    format!("{} ({})", name, crate::history::format_time(s.modified))
+                })
+                .collect();
+            lines.push(if saves.is_empty() {
+                "Saves made during it: none found".to_string()
+            } else {
+                format!("Saves made during it: {}", saves.join(", "))
+            });
+            let names: Vec<String> = l
+                .addons
+                .iter()
+                .map(|a| Path::new(a).file_name().map_or(a.clone(), |n| n.to_string_lossy().into_owned()))
+                .collect();
+            lines.push(format!("Addons ({}): {}", names.len(), if names.is_empty() { "none".to_string() } else { names.join(", ") }));
+            lines.join("\n")
+        });
+
+        let rect = Self::centered_rect(f.area(), 124, f.area().height.saturating_sub(4).max(12));
+        f.render_widget(ClearRect::new(rect), rect);
+        self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
+        let title = Self::styled_title(" Launch History - [Enter]Restore setup [↑↓]Select [Esc]Close ");
+        self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
+        let block = Block::default().borders(Borders::ALL).title(title);
+        let inner = block.inner(rect);
+        f.render_widget(block, rect);
+        let parts = Layout::vertical([Constraint::Min(2), Constraint::Length(1), Constraint::Length(HISTORY_DETAILS_HEIGHT)])
+            .split(inner);
+
+        if rows.is_empty() {
+            f.render_widget(
+                Paragraph::new(
+                    " No launches recorded yet. From now on every launch is listed here with the saves made\n \
+                     during it, so you can get back the addons and order a save needs (Enter).",
+                )
+                .style(Style::reset().fg(COLOR_WELCOME_TEXT)),
+                parts[0],
+            );
+            return;
+        }
+        let list_area = Rect { width: parts[0].width.saturating_sub(1), ..parts[0] };
+        let scrollbar_area = Rect { x: parts[0].right().saturating_sub(1), width: 1, ..parts[0] };
+        self.add_click(list_area, ClickTarget::HistoryList);
+        self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::History));
+        let count = rows.len();
+        let items: Vec<ListItem> = rows.into_iter().map(ListItem::new).collect();
+        let Some(Popup::History(popup)) = self.popup.as_mut() else {
+            return;
+        };
+        let list = List::new(items).highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED));
+        f.render_stateful_widget(list, list_area, &mut popup.list_state);
+        let mut scrollbar_state = ScrollbarState::new(count).position(popup.list_state.selected().unwrap_or(0));
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight).begin_symbol(Some("↑")).end_symbol(Some("↓")),
+            scrollbar_area,
+            &mut scrollbar_state,
+        );
+        f.render_widget(
+            Paragraph::new(std::iter::repeat_n('─', parts[1].width as usize).collect::<String>()),
+            parts[1],
+        );
+        if let Some(details) = details {
+            f.render_widget(
+                Paragraph::new(details).wrap(ratatui::widgets::Wrap { trim: false }),
+                Rect { x: parts[2].x + 1, width: parts[2].width.saturating_sub(2), ..parts[2] },
+            );
+        }
+    }
+
     /// Import popup: the source input, or the preview of what it imports with the profile name and
     /// buttons.
     pub(super) fn render_import_popup(&mut self, f: &mut Frame) {

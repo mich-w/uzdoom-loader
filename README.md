@@ -70,11 +70,20 @@ The preview marks each addon as known (✓), new (+, will be added) or unusable 
 **Save as profile**, **Save & load**, or **Apply now** (no profile); the imported addons are enabled in
 that order and everything else is disabled.
 
+### Launch history
+
+Every launch is recorded (engine, launch options, addons in load order, profile, when it started and
+ended). `L` lists them, newest first, with the savegames written during each one. They're found in the
+engines' save folders, native and Flatpak, and in any `-savedir`. Select the launch a save came from and
+press `Enter` to get that setup back through the same preview as Import.
+
+![Launch History: past launches with their saves, and the details of the selected one](docs/screenshots/history.png)
+
 ## Keys
 
 | Where           | Keys                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------- |
-| Everywhere      | `Tab` switch tab · `R` launch · `T` stop · `E` launch options · `O` profiles · `I` import · `M` menu · `H` help · `Q` quit |
+| Everywhere      | `Tab` switch tab · `R` launch · `T` stop · `E` launch options · `O` profiles · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
 | Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove · `P` add path |
 | Scan Paths      | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current             |
 | Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |
@@ -143,6 +152,7 @@ Categories=Game;
 | -------------------- | --------------------------------------------------------- |
 | Config               | `~/.config/uzdoom-loader/config.json` (`$XDG_CONFIG_HOME`) |
 | Last game's output   | `~/.local/state/uzdoom-loader/game.log` (`$XDG_STATE_HOME`) |
+| Launch history       | `~/.local/state/uzdoom-loader/launches.json` (last 300 launches) |
 | Debug log            | `uzdoom-loader.log` next to the binary, with `--logging` or `--debug` |
 
 An older `./uzdoom-loader.json` in the current directory is copied to the new location on first run.
