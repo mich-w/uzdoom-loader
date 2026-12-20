@@ -675,3 +675,27 @@ fn test_custom_executable_in_launch_options() {
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.config().settings.executable, "");
 }
+
+#[test]
+fn test_console_renders_ansi_colors_without_escape_codes() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('r')); // the fake game prints its first line in color
+    app.check_console_output();
+    let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
+    terminal
+        .draw(|f| {
+            let items = app.get_tree_items();
+            app.draw(f, &items);
+        })
+        .unwrap();
+    let buffer = terminal.backend().buffer().clone();
+    let screen: Vec<String> =
+        (0..24).map(|y| (0..100).map(|x| buffer[(x, y)].symbol().to_string()).collect()).collect();
+    let row = screen.iter().position(|l| l.contains("UZDoom (fake mode)")).expect("banner line shown");
+    assert!(!screen.join("\n").contains("[1;38;2"), "escape codes are not printed");
+    let x = screen[row].find("UZDoom").unwrap() as u16;
+    let cell = &buffer[(x, row as u16)];
+    assert_eq!(cell.fg, ratatui::style::Color::Rgb(255, 85, 85));
+    assert!(cell.modifier.contains(ratatui::style::Modifier::BOLD));
+    press(&mut app, KeyCode::Char('t'));
+}

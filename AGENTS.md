@@ -52,6 +52,7 @@ src/
   main.rs    entry point: logging setup, CLI import → config save, non-TTY dump, run_tui()
   lib.rs     declares all modules; main.rs and tests/ use them through the `uzdoom_loader` crate
   cli.rs     clap `AppArgs`
+  ansi.rs    game output with ANSI escape codes → styled runs (SGR colors kept, other escapes dropped)
   config.rs  Config / Settings / AddonInfo / FolderInfo, JSON load/save, scanning, ordering, missing-file logic
   engine.rs  engine installs (PATH, Flatpak, Snap), Launcher, file forwarding, sandbox access warnings
   run.rs     config_path(), launch command building, real + fake game process spawning
@@ -77,6 +78,7 @@ tests/
   cli_tests.rs     the real binary: --launch (exec via a sh wrapper, --fake-launch printing), non-TTY output
   render_tests.rs  App::draw into ratatui's TestBackend: screen content per tab/popup, no panic at any size
   utils_tests.rs   is_command_available, resolve_game_exec
+  ansi_tests.rs    SGR colors (named, 256, truecolor), modifiers, dropped escapes, carriage returns
   engine_tests.rs  Flatpak ids / Snap paths, flatpak launch with @@ forwarding, permission parsing, snap access
 examples/
   screenshots.rs   draws App into a TestBackend with demo data (temp $HOME, stub `uzdoom`) and writes SVGs
@@ -268,7 +270,8 @@ hit-testing uses `ListState::offset()`. Tree operations use `cursor_anchor()` / 
 the cursor back on the same addon or the header of the same run (a folder can have several headers)
 after the tree changes; an addon hidden by a collapse lands on its run's header. The Console, the launch error
 popup and the missing report each scroll through a `ScrollText` (`ui/scroll_text.rs`: `console_view`,
-`launch_error_view`, `report_view`). It wraps the text to the box width when drawn (`wrap_rows`), scrolls
+`launch_error_view`, `report_view`). It wraps the text to the box width when drawn (`wrap_rows`, which renders ANSI colors through
+`ansi::styled_runs` and drops other escapes, so game output never reaches the terminal raw), scrolls
 in display rows, and with `follow` set stays at the bottom (scrolling to the bottom turns it back on).
 `get_menu_commands()` depends on the tab, and the Console gets a short menu.
 

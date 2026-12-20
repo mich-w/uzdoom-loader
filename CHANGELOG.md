@@ -22,6 +22,9 @@
   options and profiles) or reset everything, after saving a `config.json.before-clear-<time>` backup.
 
 ### Fixed
+- The Console no longer passes the game's ANSI escape codes to the terminal (which garbled the whole
+  screen, e.g. with the ENDOOM screen UZDoom prints on exit): colors are shown, other escape sequences
+  and control characters are dropped, and a carriage return overwrites the line like in a terminal.
 - A config that exists but can't be read (permissions, I/O error, invalid UTF-8) is no longer silently
   replaced by an empty one: it is backed up like an unparseable config, and if it can't even be copied,
   nothing is saved over it for that session.

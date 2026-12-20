@@ -65,12 +65,7 @@ impl ScrollText {
         }
         self.offset = self.offset.min(max);
 
-        let visible: Vec<Line> = rows
-            .into_iter()
-            .skip(self.offset)
-            .take(self.height)
-            .map(Line::raw)
-            .collect();
+        let visible: Vec<Line> = rows.into_iter().skip(self.offset).take(self.height).collect();
         f.render_widget(Paragraph::new(visible).style(style), area);
 
         let mut scrollbar_state = ScrollbarState::new(max + 1)
@@ -86,16 +81,34 @@ impl ScrollText {
     }
 }
 
-/// Split lines into display rows of at most `width` chars (tabs become 4 spaces; empty lines are kept).
-pub(super) fn wrap_rows<'a>(lines: impl Iterator<Item = &'a str>, width: usize) -> Vec<String> {
+/// Split lines into display rows of at most `width` chars, keeping the colors of ANSI escape codes and
+/// dropping other escapes and control characters (`ansi::styled_runs`; tabs become 4 spaces). Empty
+/// lines are kept.
+pub(super) fn wrap_rows<'a>(lines: impl Iterator<Item = &'a str>, width: usize) -> Vec<Line<'static>> {
     let width = width.max(1);
     let mut rows = Vec::new();
     for line in lines {
-        let chars: Vec<char> = line.replace('\t', "    ").chars().collect();
-        if chars.is_empty() {
-            rows.push(String::new());
+        let cells: Vec<(char, Style)> = crate::ansi::styled_runs(line)
+            .into_iter()
+            .flat_map(|(text, style)| text.chars().map(move |c| (c, style)).collect::<Vec<_>>())
+            .collect();
+        if cells.is_empty() {
+            rows.push(Line::default());
         }
-        rows.extend(chars.chunks(width).map(|c| c.iter().collect::<String>()));
+        for chunk in cells.chunks(width) {
+            let mut spans: Vec<Span<'static>> = Vec::new();
+            let mut text = String::new();
+            let mut style = chunk[0].1;
+            for &(c, cell_style) in chunk {
+                if cell_style != style {
+                    spans.push(Span::styled(std::mem::take(&mut text), style));
+                    style = cell_style;
+                }
+                text.push(c);
+            }
+            spans.push(Span::styled(text, style));
+            rows.push(Line::from(spans));
+        }
     }
     rows
 }

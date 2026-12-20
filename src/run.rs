@@ -459,7 +459,8 @@ pub fn spawn_fake_process(command: &LaunchCommand, addons: &[(String, PathBuf)],
         let start = Instant::now();
         let send = |line: &str| tx.send(GameEvent::Output(timestamped(line, start)));
 
-        let _ = send(&format!("{} (fake mode)", game_name));
+        // In color, like engines that print ANSI escape codes (the Console renders them).
+        let _ = send(&format!("\x1b[1;38;2;255;85;85m{}\x1b[0m (fake mode)", game_name));
         let _ = send(&format!("Launching with {} addon(s):", addons.len()));
         for (_, path) in &addons {
             let _ = send(&format!("  [x] {}", path.display()));
