@@ -1,0 +1,338 @@
+//! Render README screenshots from the real `App::draw` with demo data.
+//!
+//! `cargo run --example screenshots -- <out-dir>` writes one SVG per screen; `scripts/screenshots.sh`
+//! converts them to PNG. The demo lives in a temporary `$HOME` with empty addon files, a stub `uzdoom`
+//! in `PATH` that prints some startup lines, and IWADs with a real `IWAD` header.
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crossterm::event::{KeyCode, KeyModifiers};
+use ratatui::buffer::Buffer;
+use ratatui::style::{Color, Modifier};
+use ratatui::{backend::TestBackend, Terminal};
+use uzdoom_loader::config::Config;
+use uzdoom_loader::ui::App;
+
+const WIDTH: u16 = 132;
+const HEIGHT: u16 = 32;
+const CELL_W: f64 = 9.0;
+const CELL_H: f64 = 19.0;
+const FONT_SIZE: f64 = 15.0;
+const PAD: f64 = 14.0;
+const BG: &str = "#1d1f21";
+const FG: &str = "#c5c8c6";
+
+const ADDONS: &[(&str, bool)] = &[
+    ("gameplay/smooth-weapons.pk3", true),
+    ("gameplay/gameplay-tweaks.pk3", true),
+    ("gameplay/monster-pack.pk3", false),
+    ("maps/speedmaps-vol1.wad", true),
+    ("maps/techbase-e1.wad", false),
+    ("maps/hell-gate.wad", false),
+    ("visual/brightmaps.pk3", true),
+    ("visual/dynamic-lights.pk3", true),
+    ("visual/hi-res-sprites.pk3", false),
+    ("hud/widescreen-hud.pk3", true),
+    ("hud/minimap.pk3", false),
+    ("music/metal-soundtrack.pk3", true),
+];
+
+const STUB_GAME: &str = r#"#!/bin/sh
+echo "UZDoom startup (demo engine)"
+echo "OS: Linux 6.x, x86_64"
+echo "M_LoadDefaults: Load system defaults."
+echo "W_Init: Init WADfiles."
+for f in "$@"; do case "$f" in *.wad|*.pk3) echo " adding ${f##*/}";; esac; done
+sleep 0.2
+echo "I_Init: Setting up machine state."
+echo "V_Init: allocate screen buffer."
+echo "S_Init: Setting up sound."
+echo "ST_Init: Init status bar."
+echo "Vulkan device: AMD Radeon RX (RADV)"
+echo "P_Init: Init Playloop state."
+echo "R_Init: Init renderer."
+echo "D_CheckNetGame: Checking network game status."
+echo "player 1 of 1 (1 nodes)"
+echo ""
+echo "MAP01 - Entryway"
+echo ""
+echo "Picked up a shotgun."
+echo "Picked up the armor."
+sleep 30
+"#;
+
+fn main() {
+    let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "docs/screenshots".into()));
+    fs::create_dir_all(&out).unwrap();
+    let home = std::env::temp_dir().join(format!("uzdoom-loader-screenshots-{}", std::process::id()));
+    let mods = setup_demo_home(&home);
+
+    let mut config = Config::default();
+    config.add_folders(std::slice::from_ref(&mods));
+    let key = |config: &Config, rel: &str| config.key_for_path(&mods.join(rel).to_string_lossy()).unwrap();
+    // Load order: the folders in the order of ADDONS.
+    config.addon_order = ADDONS.iter().map(|(rel, _)| key(&config, rel)).collect();
+    config.set_folder_expanded(&mods.join("music").to_string_lossy(), false);
+    let iwad = |name: &str| home.join(".local/share/games/doom").join(name).to_string_lossy().into_owned();
+    let enable = |config: &mut Config, rels: &[&str]| {
+        config.set_all_enabled(false);
+        for rel in rels {
+            let k = key(config, rel);
+            config.addons.get_mut(&k).unwrap().enabled = true;
+        }
+    };
+    config.settings.pre_args = "gamemoderun".into();
+    config.settings.post_args = "+vid_fps 1".into();
+
+    enable(&mut config, &["visual/brightmaps.pk3", "visual/dynamic-lights.pk3", "hud/widescreen-hud.pk3"]);
+    config.settings.iwad = iwad("doom2.wad");
+    config.settings.skill = Some(3);
+    config.save_profile("vanilla+");
+
+    enable(&mut config, &["maps/speedmaps-vol1.wad", "hud/minimap.pk3"]);
+    config.settings.iwad = iwad("plutonia.wad");
+    config.settings.skill = Some(4);
+    config.settings.warp = "7".into();
+    config.save_profile("speedrun");
+
+    let enabled: Vec<&str> = ADDONS.iter().filter(|(_, on)| *on).map(|(rel, _)| *rel).collect();
+    enable(&mut config, &enabled);
+    config.settings.iwad = iwad("doom2.wad");
+    config.settings.warp = String::new();
+    config.save_profile("coop");
+
+    let config_file = home.join(".config/uzdoom-loader/config.json");
+    let mut app = App::new(config, config_file, "uzdoom", false);
+
+    // Cursor on an addon a few rows down.
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Down);
+    }
+    shot(&mut app, &out, "addons");
+
+    press(&mut app, KeyCode::Char('e'));
+    shot(&mut app, &out, "launch-options");
+    press(&mut app, KeyCode::Esc);
+
+    press(&mut app, KeyCode::Char('o'));
+    shot(&mut app, &out, "profiles");
+    press(&mut app, KeyCode::Esc);
+
+    press(&mut app, KeyCode::Char('r'));
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(50));
+        app.check_console_output();
+    }
+    shot(&mut app, &out, "console");
+    press(&mut app, KeyCode::Char('t'));
+    std::thread::sleep(Duration::from_millis(300));
+    app.check_console_output();
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// A fake `$HOME` with the demo mods, two IWADs and a stub game executable in `PATH`.
+fn setup_demo_home(home: &Path) -> PathBuf {
+    let mods = home.join("games/doom/mods");
+    for (rel, _) in ADDONS {
+        let path = mods.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"PWAD\0\0\0\0\0\0\0\0").unwrap();
+    }
+    let iwads = home.join(".local/share/games/doom");
+    fs::create_dir_all(&iwads).unwrap();
+    for name in ["doom2.wad", "freedoom2.wad", "plutonia.wad"] {
+        fs::write(iwads.join(name), b"IWAD\0\0\0\0\0\0\0\0").unwrap();
+    }
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let game = bin.join("uzdoom");
+    fs::write(&game, STUB_GAME).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&game, fs::Permissions::from_mode(0o755)).unwrap();
+    // `gamemoderun` in pre args: a stub that just runs its arguments.
+    let wrapper = bin.join("gamemoderun");
+    fs::write(&wrapper, "#!/bin/sh\nexec \"$@\"\n").unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    std::env::set_var("PATH", path);
+    std::env::set_var("HOME", home);
+    std::env::set_var("XDG_CONFIG_HOME", home.join(".config"));
+    std::env::set_var("XDG_STATE_HOME", home.join(".local/state"));
+    std::env::remove_var("DOOMWADDIR");
+    std::env::remove_var("DOOMWADPATH");
+    mods
+}
+
+fn press(app: &mut App, code: KeyCode) {
+    app.handle_key(code, KeyModifiers::NONE);
+}
+
+fn shot(app: &mut App, out: &Path, name: &str) {
+    let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+    terminal
+        .draw(|f| {
+            let items = app.get_tree_items();
+            app.draw(f, &items);
+        })
+        .unwrap();
+    let svg = to_svg(terminal.backend().buffer());
+    fs::write(out.join(format!("{}.svg", name)), svg).unwrap();
+}
+
+fn color(c: Color, default: &str) -> String {
+    match c {
+        Color::Reset => default,
+        Color::Black => "#1d1f21",
+        Color::Red => "#e06c75",
+        Color::Green => "#98c379",
+        Color::Yellow => "#e5c07b",
+        Color::Blue => "#61afef",
+        Color::Magenta => "#c678dd",
+        Color::Cyan => "#56b6c2",
+        Color::Gray => "#abb2bf",
+        Color::DarkGray => "#6b717d",
+        Color::LightRed => "#be5046",
+        Color::LightGreen => "#b5e890",
+        Color::LightYellow => "#f0d197",
+        Color::LightBlue => "#8cc8ff",
+        Color::LightMagenta => "#de9ef0",
+        Color::LightCyan => "#7fd8e3",
+        Color::White => "#ffffff",
+        Color::Rgb(r, g, b) => return format!("#{:02x}{:02x}{:02x}", r, g, b),
+        Color::Indexed(_) => default,
+    }
+    .to_string()
+}
+
+/// Line weights (0 none, 1 single, 2 double) towards up, down, left, right for box-drawing characters.
+fn box_lines(c: char) -> Option<[u8; 4]> {
+    Some(match c {
+        '─' => [0, 0, 1, 1],
+        '│' => [1, 1, 0, 0],
+        '┌' | '╭' => [0, 1, 0, 1],
+        '┐' | '╮' => [0, 1, 1, 0],
+        '└' | '╰' => [1, 0, 0, 1],
+        '┘' | '╯' => [1, 0, 1, 0],
+        '├' => [1, 1, 0, 1],
+        '┤' => [1, 1, 1, 0],
+        '┬' => [0, 1, 1, 1],
+        '┴' => [1, 0, 1, 1],
+        '┼' => [1, 1, 1, 1],
+        '═' => [0, 0, 2, 2],
+        '║' => [2, 2, 0, 0],
+        '╔' => [0, 2, 0, 2],
+        '╗' => [0, 2, 2, 0],
+        '╚' => [2, 0, 0, 2],
+        '╝' => [2, 0, 2, 0],
+        _ => return None,
+    })
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+fn to_svg(buf: &Buffer) -> String {
+    let (w, h) = (buf.area.width, buf.area.height);
+    let total_w = w as f64 * CELL_W + 2.0 * PAD;
+    let total_h = h as f64 * CELL_H + 2.0 * PAD;
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{total_w}" height="{total_h}" viewBox="0 0 {total_w} {total_h}">"#
+    );
+    let _ = writeln!(s, r#"<rect width="100%" height="100%" rx="10" fill="{BG}"/>"#);
+    let _ = writeln!(
+        s,
+        r#"<g font-family="DejaVu Sans Mono, Noto Sans Mono, monospace" font-size="{FONT_SIZE}" transform="translate({PAD} {PAD})">"#
+    );
+
+    for y in 0..h {
+        let top = y as f64 * CELL_H;
+        let mut x = 0;
+        while x < w {
+            let cell = &buf[(x, y)];
+            let reversed = cell.modifier.contains(Modifier::REVERSED);
+            let (fg, bg) = (color(cell.fg, FG), color(cell.bg, BG));
+            let (fg, bg) = if reversed { (bg, fg) } else { (fg, bg) };
+            let symbol = cell.symbol();
+            let ch = symbol.chars().next().unwrap_or(' ');
+            let left = x as f64 * CELL_W;
+            let wide = symbol.chars().any(|c| c as u32 >= 0x1F000);
+
+            if bg != BG {
+                let cells = if wide { 2.0 } else { 1.0 };
+                let _ = writeln!(
+                    s,
+                    r#"<rect x="{left}" y="{top}" width="{}" height="{CELL_H}" fill="{bg}" shape-rendering="crispEdges"/>"#,
+                    CELL_W * cells + 0.5
+                );
+            }
+            if let Some(lines) = box_lines(ch) {
+                draw_box(&mut s, left, top, lines, &fg);
+            } else if ch == '█' {
+                let _ = writeln!(s, r#"<rect x="{left}" y="{top}" width="{CELL_W}" height="{CELL_H}" fill="{fg}" shape-rendering="crispEdges"/>"#);
+            } else if ch != ' ' {
+                let mut attrs = String::new();
+                if cell.modifier.contains(Modifier::BOLD) {
+                    attrs.push_str(r#" font-weight="bold""#);
+                }
+                if cell.modifier.contains(Modifier::ITALIC) {
+                    attrs.push_str(r#" font-style="italic""#);
+                }
+                if cell.modifier.contains(Modifier::DIM) {
+                    attrs.push_str(r#" opacity="0.6""#);
+                }
+                if cell.modifier.contains(Modifier::UNDERLINED) {
+                    attrs.push_str(r#" text-decoration="underline""#);
+                }
+                let font = if wide { r#" font-family="Noto Color Emoji""# } else { "" };
+                let _ = writeln!(
+                    s,
+                    r#"<text x="{}" y="{}" fill="{fg}"{attrs}{font}>{}</text>"#,
+                    left,
+                    top + CELL_H * 0.76,
+                    esc(symbol)
+                );
+            }
+            x += if wide { 2 } else { 1 };
+        }
+    }
+    s.push_str("</g>\n</svg>\n");
+    s
+}
+
+/// Draw a box-drawing character as lines, so borders join up between cells.
+fn draw_box(s: &mut String, left: f64, top: f64, [up, down, l, r]: [u8; 4], fg: &str) {
+    let (cx, cy) = (left + CELL_W / 2.0, top + CELL_H / 2.0);
+    let double = up == 2 || down == 2 || l == 2 || r == 2;
+    let offsets: &[f64] = if double { &[-2.0, 2.0] } else { &[0.0] };
+    // Direction of the perpendicular arm (+1 right/down, -1 left/up, 0 none), to close corners.
+    let side = |a: u8, b: u8| if b > 0 && a == 0 { 1.0 } else if a > 0 && b == 0 { -1.0 } else { 0.0 };
+    let (h, v) = (side(l, r), side(up, down));
+    let mut line = |x1: f64, y1: f64, x2: f64, y2: f64| {
+        let _ = writeln!(
+            s,
+            r#"<line x1="{x1:.1}" y1="{y1:.1}" x2="{x2:.1}" y2="{y2:.1}" stroke="{fg}" stroke-width="1.2" stroke-linecap="square" shape-rendering="crispEdges"/>"#
+        );
+    };
+    for &o in offsets {
+        if up > 0 {
+            line(cx + o, top, cx + o, cy - h * o);
+        }
+        if down > 0 {
+            line(cx + o, cy + h * o, cx + o, top + CELL_H);
+        }
+        if l > 0 {
+            line(left, cy + o, cx - v * o, cy + o);
+        }
+        if r > 0 {
+            line(cx + v * o, cy + o, left + CELL_W, cy + o);
+        }
+    }
+}

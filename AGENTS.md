@@ -18,6 +18,7 @@ cargo test                          # all tests (tests/*.rs, run against the lib
 cargo clippy --all-targets          # lint (keep it warning-free)
 ./scripts/check.sh                  # clippy with -D warnings + all tests; run before committing
 ./coverage.sh                       # cargo-llvm-cov → target/coverage/{lcov.info,html/}
+./scripts/screenshots.sh            # README screenshots → docs/screenshots/*.png (examples/screenshots.rs + rsvg-convert)
 ```
 
 Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-tools`.
@@ -75,6 +76,8 @@ tests/
   cli_tests.rs     the real binary: --launch (exec via a sh wrapper, --fake-launch printing), non-TTY output
   render_tests.rs  App::draw into ratatui's TestBackend: screen content per tab/popup, no panic at any size
   utils_tests.rs   is_command_available, resolve_game_exec
+examples/
+  screenshots.rs   draws App into a TestBackend with demo data (temp $HOME, stub `uzdoom`) and writes SVGs
 ```
 
 ## Data model
@@ -314,6 +317,8 @@ returned an error.
   sizes come from `types.rs` constants (add a constant rather than a literal).
 - Use `tracing` for logging, never `println!`/`eprintln!` while the TUI is running. The stderr
   subscriber writes through `log::StderrUnlessTui`, which drops output while `log::TUI_ACTIVE` is set.
+- When a change alters what the Addons tab, Launch Options, Profiles or Console look like, rerun
+  `./scripts/screenshots.sh` so the README screenshots stay current.
 - UI changes get a check in `tests/render_tests.rs` (render with `TestBackend`, assert on the text),
   and new popups go into `test_no_panic_at_any_size`. New clickable elements register a region while
   drawing (`add_click` / `add_hint_clicks`); test them with `click_text` in `render_tests.rs`.

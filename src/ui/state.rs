@@ -131,7 +131,8 @@ impl App {
         self.scan_cancel.store(false, Ordering::SeqCst);
     }
 
-    pub(super) fn check_console_output(&mut self) {
+    /// Drain the running game's output into the Console (the event loop calls this every frame).
+    pub fn check_console_output(&mut self) {
         let Some(game) = &self.game else {
             return;
         };

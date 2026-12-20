@@ -7,9 +7,21 @@ A terminal UI for managing Doom addons (WAD/PK3) and launching **UZDoom** or **G
 - Save setups as **profiles** and launch them from the TUI or straight from a desktop shortcut.
 - The game's output is shown in a **Console** tab; errors open a scrollable popup.
 
-Linux only. Needs `uzdoom` or `gzdoom` in `PATH`.
+![Addons tab: mod folders as a tree in load order, with enabled addons ticked](docs/screenshots/addons.png)
+
+Linux only. Needs a GZDoom-family engine: `uzdoom`, `gzdoom`, `vkdoom` or `lzdoom` in `PATH`
+(or any executable chosen in Launch Options or with `--exec`).
+
+## Screenshots
+
+| Launch Options | Profiles | Console |
+| :---: | :---: | :---: |
+| [![Launch Options popup: executable, IWAD, skill, warp, pre/post args](docs/screenshots/launch-options.png)](docs/screenshots/launch-options.png) | [![Profiles popup listing saved setups](docs/screenshots/profiles.png)](docs/screenshots/profiles.png) | [![Console tab showing the game's output](docs/screenshots/console.png)](docs/screenshots/console.png) |
+| Engine, IWAD, skill, warp and wrapper commands | Named setups: load order, addons, options | The game's output, live |
 
 ## Install
+
+Needs a Rust toolchain ([rustup](https://rustup.rs)).
 
 ```bash
 cargo install --path .          # installs ~/.cargo/bin/uzdoom-loader
@@ -97,3 +109,6 @@ IWADs are looked up in `$DOOMWADDIR`, `$DOOMWADPATH`, `~/.config/uzdoom`, `~/.co
 
 See [AGENTS.md](AGENTS.md) for the architecture, data model and conventions, and [CHANGELOG.md](CHANGELOG.md)
 for changes. Run `./scripts/check.sh` (clippy + tests) before committing.
+
+The screenshots are drawn from the real UI with demo data: `./scripts/screenshots.sh` regenerates
+`docs/screenshots/` (needs `rsvg-convert` and the DejaVu Sans Mono font).
