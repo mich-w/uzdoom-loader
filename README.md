@@ -79,6 +79,20 @@ press `Enter` to get that setup back through the same preview as Import.
 
 ![Launch History: past launches with their saves, and the details of the selected one](docs/screenshots/history.png)
 
+### Which addons does a save need?
+
+For saves made before the history existed (or by a game started some other way), the **Saves** tab
+(`Tab` in the Launch History) lists every savegame; `Enter` reads what it needs from the save itself.
+A save records its IWAD, its map's file and every ACS module that was loaded, by name and size, in
+order. The inspector finds each module in your addons (`✓`), in another version of an addon (`≠`, the
+size differs) or nowhere (`✗`), and lists the files to load, in order. **Search nearby folders** looks
+through the folders your scan paths are in for other versions that have the missing modules (often
+an older release of a mod sitting next to the new one). **Use these addons** takes the list to the
+Import preview; **Restore its launch** does the same with the recorded launch, when there is one.
+Addons without ACS (most weapon, sound and HUD mods) don't affect loading a save.
+
+![Save inspector: the save's ACS modules, where each one is, and the files to load](docs/screenshots/savegame.png)
+
 ## Keys
 
 | Where           | Keys                                                                                     |

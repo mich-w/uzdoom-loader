@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Save inspector (Launch History → Saves tab → `Enter`): reads a savegame's IWAD, map file and ACS
+  modules and finds each module in your addons, in another version of one, or nowhere; lists the files
+  to load in order, searches the folders next to your scan paths for missing versions, and takes the
+  result to the Import preview. Works for saves made before the launch history existed.
 - Launch history (`L`): every launch with its engine, launch options, addons in load order and
   profile, and the savegames written during it (found in the engines' save folders, native and
   Flatpak, and `-savedir`). `Enter` restores a launch's setup through the Import preview, to load a

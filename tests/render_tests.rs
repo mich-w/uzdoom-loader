@@ -2,6 +2,8 @@
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{backend::TestBackend, Terminal};
+mod common;
+
 use uzdoom_loader::config::{AddonInfo, Config};
 use uzdoom_loader::ui::App;
 
@@ -212,6 +214,13 @@ fn test_no_panic_at_any_size() {
         ("history", |a| {
             press(a, KeyCode::Char('r'));
             press(a, KeyCode::Char('l'));
+        }),
+        ("save inspector", |a| {
+            let (app, _) = app_with_history("no-panic");
+            *a = app;
+            press(a, KeyCode::Char('l'));
+            press(a, KeyCode::Tab);
+            press(a, KeyCode::Enter);
         }),
         ("history restore", |a| {
             press(a, KeyCode::Char('r'));
@@ -818,11 +827,20 @@ fn app_with_history(name: &str) -> (App, std::path::PathBuf) {
     let second = Launch { started: t0 + 3600, ended: Some(t0 + 4000), executable: "uzdoom".into(), ..Default::default() };
     let file = dir.join("launches.json");
     save(&file, &[first, second]).unwrap();
+    // The save needs LIB1 (in core.pk3, an addon) and LIB9 (only in an older file next to the scan path).
     let save01 = saves.join("save01.zds");
-    std::fs::write(&save01, b"PK").unwrap();
+    common::write_save(&save01, "MAP07", "core.pk3", &[("LIB1", 100), ("LIB9", 5)]);
+    let current = dir.join("mods/current");
+    let old = dir.join("mods/old");
+    std::fs::create_dir_all(&current).unwrap();
+    std::fs::create_dir_all(&old).unwrap();
+    common::write_zip(&current.join("core.pk3"), &[("acs/Lib1.o", &[0; 116], true)]);
+    common::write_zip(&old.join("lib9-v1.pk3"), &[("acs/LIB9.o", &[0; 21], false)]);
     let mtime = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t0 + 600);
     std::fs::File::options().write(true).open(&save01).unwrap().set_modified(mtime).unwrap();
-    let app = app(config()).with_history(Some(file), vec![dir.clone()]);
+    let mut config = config();
+    config.add_folders(std::slice::from_ref(&current));
+    let app = app(config).with_history(Some(file), vec![saves.parent().unwrap().to_path_buf()]);
     (app, dir)
 }
 
@@ -878,4 +896,55 @@ fn test_launch_is_recorded_in_the_history() {
     let launches = app.launches();
     assert_eq!(launches.len(), 1);
     assert!(launches[0].ended.is_some(), "the exit is recorded: {:?}", launches[0]);
+}
+
+#[test]
+fn test_saves_tab_and_save_inspector() {
+    let (mut app, dir) = app_with_history("inspector");
+    press(&mut app, KeyCode::Char('l'));
+    click_text(&mut app, 130, 34, "Saves (1)");
+    assert_shows(&render(&mut app, 130, 34), &["save01.zds", "doom.id.doom2", "launch ", "Made during the launch on"]);
+    press(&mut app, KeyCode::Enter);
+    let screen = render(&mut app, 130, 40);
+    assert_shows(
+        &screen,
+        &[
+            "save01.zds: \"test\" - MAP07 - Test · Time: 00:01:00",
+            "IWAD DOOM2.WAD",
+            "Map WAD: core.pk3",
+            "✓ LIB1  core.pk3",
+            "✗ LIB9  in none of your addons",
+            "1. core.pk3",
+            "Search nearby folders looks for the files with them in",
+            "[Use these addons]",
+            "[Restore its launch]",
+        ],
+    );
+
+    // The older file next to the scan path has LIB9.
+    click_text(&mut app, 130, 40, "[Search nearby folders]");
+    let start = std::time::Instant::now();
+    while !render(&mut app, 130, 40).contains("Found 1 file(s)") && start.elapsed().as_secs() < 5 {
+        app.check_save_search();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let screen = render(&mut app, 130, 40);
+    assert_shows(&screen, &["Found 1 file(s): 1 of 1 unresolved modules now matched", "✓ LIB9", "lib9-v1.pk3 (not an addon yet)"]);
+    assert!(!screen.contains("[Search nearby folders]"), "nothing left to search for");
+
+    // Use these addons: the Import preview adds the new file; Esc comes back here, then to the Saves tab.
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, 130, 40), &["Read from a savegame save01.zds", "✓ ", "core.pk3", "+ ", "lib9-v1.pk3 (new, will be added)"]);
+    press(&mut app, KeyCode::Esc);
+    assert_shows(&render(&mut app, 130, 40), &["✓ LIB9"]);
+    press(&mut app, KeyCode::Esc);
+    assert_shows(&render(&mut app, 130, 34), &["Saves (1)", "[Tab]Launches"]);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter); // Use these addons
+    press(&mut app, KeyCode::Tab); // Save & load -> Apply now
+    press(&mut app, KeyCode::Enter);
+    let config = app.config();
+    let enabled: Vec<String> = config.get_ordered_enabled().into_iter().map(|(_, p)| p.file_name().unwrap().to_string_lossy().into()).collect();
+    assert_eq!(enabled, ["core.pk3"], "reopened: the earlier search result is not kept");
+    let _ = std::fs::remove_dir_all(&dir);
 }

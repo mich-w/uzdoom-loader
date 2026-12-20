@@ -56,6 +56,7 @@ src/
   ansi.rs    game output with ANSI escape codes → styled runs (SGR colors kept, other escapes dropped)
   config.rs  Config / Settings / AddonInfo / FolderInfo, JSON load/save, scanning, ordering, missing-file logic
   history.rs launch history (`launches.json`), savegame search, matching saves to launches
+  savegame.rs savegame inspector: zip/WAD readers (miniz_oxide inflate), ACS modules of a save vs. addons
   import.rs  parse a launch command / script / engine log (`adding …, N lumps`) into `Imported`
   engine.rs  engine installs (PATH, Flatpak, Snap), Launcher, file forwarding, sandbox access warnings
   run.rs     config_path(), launch command building, real + fake game process spawning
@@ -83,6 +84,8 @@ tests/
   utils_tests.rs   is_command_available, resolve_game_exec
   import_tests.rs  command/script/log parsing, Config::import_setup
   history_tests.rs recording, save matching, finding saves, launch → import
+  savegame_tests.rs zip/WAD reading, ACS libraries, module matching, nearby search
+  common/mod.rs    test helpers: write_zip, write_wad, write_save (also used by examples/screenshots.rs)
   ansi_tests.rs    SGR colors (named, 256, truecolor), modifiers, dropped escapes, carriage returns
   engine_tests.rs  Flatpak ids / Snap paths, flatpak launch with @@ forwarding, permission parsing, snap access
 examples/
@@ -267,7 +270,19 @@ it, and its end, else the next launch's start, plus `SAVE_MATCH_GRACE_SECS` not 
 `.zds` files under `history::save_dirs()` (`~/.config/<engine>`, `~/.local/share/games/<engine>`, the
 Flatpak apps' folders) and any `-savedir` in post args. `Popup::History` (`l`) lists launches newest
 first; Enter turns the selected one into an `Imported` (`to_imported`) and opens the Import preview with
-`history_row` set, so Esc there goes back to the list. Tests pass `App::with_history(file, save_dirs)`.
+`back` set, so Esc there goes back to the list. Tests pass `App::with_history(file, save_dirs)`.
+
+**Save inspector** (`savegame.rs`, `Popup::Save`, from the History's Saves tab). `read_save()` reads
+`info.json` and the current map's `<map>.map.json` (`acsmodules`: `modname`, `modsize`) from the `.zds`
+zip. `acs_libraries()` lists an addon's compiled ACS: pk3 files in an `acs` folder (any depth, sources
+skipped) or WAD lumps between `A_START`/`A_END`; the format comes from the first bytes, not the
+extension. Names are 8-character lump names (`lump_name`), and a library file is `ACS_SIZE_OFFSET` (16)
+bytes bigger than the save's `modsize`. `inspect()` matches by name and size (`ModuleMatch::Found` /
+`OtherVersion` / `Missing`), picks per module the file with most of the save's modules, and builds
+`needed` (Map WAD first, then files in module order) and `extra` (enabled addons with modules the save
+lacks). The Search button runs `search_libraries()` in a thread over `search_roots()` (each scan path's
+parent folder, unless that is `/`, home or a drive root) and re-inspects with what it found.
+`ImportPopup::back` holds the popup to return to (History or Save) when the preview is left with Esc.
 
 ## TUI (`src/ui/`)
 
@@ -362,7 +377,8 @@ returned an error.
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (both cancel a running scan first) · `←→` · `Enter` |
-| Launch History (`l`)          | `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` restore (Import preview) · `Esc`/`q`/`l` close · double-click restores |
+| Launch History (`l`)          | `Tab` Launches/Saves · `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` restore launch / inspect save · `Esc`/`q`/`l` close · double-click = Enter |
+| Save inspector                | `Tab`/`←→` button · `Enter` run · `↑↓` `PgUp/PgDn` `g` scroll · `Esc` stop search / back      |
 | Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: type profile name · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |
 | Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · double-click toggles / loads a profile · click outside menu/help closes it |
 
@@ -381,7 +397,8 @@ returned an error.
   (`uzdoom_loader::...`), so new items must be `pub`.
 - `uzdoom-loader.json` is git-ignored user data. Don't commit it or rely on its contents in tests.
 - Dependencies: ratatui 0.29, crossterm 0.28, clap 4 (derive), serde/serde_json, walkdir, shlex,
-  tracing/tracing-subscriber, libc (`killpg` for stopping the game). Prefer std over new crates (e.g. `std::io::IsTerminal`).
+  tracing/tracing-subscriber, libc (`killpg` for stopping the game, `localtime_r`), miniz_oxide (inflate
+  for savegames and pk3s; the zip format itself is read in `savegame.rs`). Prefer std over new crates (e.g. `std::io::IsTerminal`).
 - User-visible changes get a line in `CHANGELOG.md` (under an "Unreleased" heading until a version bump);
   keep `README.md` in sync when keys, flags or file locations change.
 - Commit messages: no `Co-Authored-By:` trailers or other AI/tool attribution lines (e.g.

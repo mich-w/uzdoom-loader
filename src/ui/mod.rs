@@ -41,7 +41,7 @@ use crate::types::{
     FOLDER_MENU_HEIGHT_PERCENT, MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS, POPUP_HEIGHT_PERCENT,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, WIDGET_PADDING, LAUNCH_ERROR_TAIL_LINES, HISTORY_PAGE_ROWS,
-    HISTORY_DETAILS_HEIGHT,
+    HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS,
 };
 
 use tracing::info;
@@ -110,6 +110,8 @@ pub struct App {
     report_view: ScrollText,
     /// Import preview.
     import_view: ScrollText,
+    /// Save inspector report.
+    save_view: ScrollText,
     /// Launch history file; `None` with `--fake-launch` (kept in `history` only, never written).
     history_file: Option<PathBuf>,
     /// Launches of this session when there's no history file.
@@ -168,6 +170,74 @@ pub enum Popup {
     Import(ImportPopup),
     /// Past launches and the saves made during them.
     History(HistoryPopup),
+    /// A savegame checked against the addons (opened from the History's Saves tab).
+    Save(Box<SavePopup>),
+}
+
+/// Save inspector: what a savegame needs (its ACS modules and the files that have them).
+#[derive(Debug)]
+pub struct SavePopup {
+    pub report: crate::savegame::SaveReport,
+    /// The launch the save was made during (index into `history.launches`).
+    pub launch: Option<usize>,
+    /// The Launch History it was opened from, shown again on Esc.
+    pub history: HistoryPopup,
+    /// Files found by a search that aren't addons.
+    pub found: Vec<PathBuf>,
+    /// A search for the unresolved modules, running.
+    pub search: Option<SaveSearch>,
+    /// The selected button (`SavePopup::buttons`).
+    pub button: usize,
+    /// Result of the last search or action.
+    pub status: Option<String>,
+}
+
+/// Save inspector buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveButton {
+    /// Import preview with the files the save needs.
+    UseAddons,
+    /// Import preview with the launch the save was made during.
+    RestoreLaunch,
+    /// Look for files with the unresolved modules near the scan paths.
+    Search,
+    Back,
+}
+
+impl SaveButton {
+    pub fn label(self) -> &'static str {
+        match self {
+            SaveButton::UseAddons => "Use these addons",
+            SaveButton::RestoreLaunch => "Restore its launch",
+            SaveButton::Search => "Search nearby folders",
+            SaveButton::Back => "Back",
+        }
+    }
+}
+
+impl SavePopup {
+    /// The buttons that apply: restoring needs a recorded launch, searching unresolved modules.
+    pub fn buttons(&self) -> Vec<SaveButton> {
+        let mut buttons = vec![SaveButton::UseAddons];
+        if self.launch.is_some() {
+            buttons.push(SaveButton::RestoreLaunch);
+        }
+        if !self.report.unresolved().is_empty() || self.report.map_wad_missing() {
+            buttons.push(SaveButton::Search);
+        }
+        buttons.push(SaveButton::Back);
+        buttons
+    }
+}
+
+/// A running `savegame::search_libraries` (in a thread).
+#[derive(Debug)]
+pub struct SaveSearch {
+    pub events: mpsc::Receiver<crate::savegame::SearchEvent>,
+    pub cancel: Arc<AtomicBool>,
+    pub roots: Vec<PathBuf>,
+    pub checked: usize,
+    pub folder: PathBuf,
 }
 
 /// Launch History popup: the launches (oldest first, listed newest first) and the savegames found,
@@ -175,6 +245,10 @@ pub enum Popup {
 #[derive(Debug, Default)]
 pub struct HistoryPopup {
     pub list_state: ListState,
+    /// The Saves tab is shown instead of the launches.
+    pub saves_tab: bool,
+    /// Selected row of the Saves tab (newest first).
+    pub save_state: ListState,
     pub launches: Vec<crate::history::Launch>,
     pub saves: Vec<crate::history::Save>,
 }
@@ -210,8 +284,8 @@ pub struct ImportPopup {
     pub name_cursor: usize,
     /// The selected button (`IMPORT_BUTTONS`).
     pub button: usize,
-    /// Opened from the Launch History at this row: Esc in the preview goes back there.
-    pub history_row: Option<usize>,
+    /// The popup it was opened from (Launch History, save inspector): Esc in the preview goes back.
+    pub back: Option<Box<Popup>>,
 }
 
 /// Import preview buttons: save as a profile, save and load it, apply without a profile, cancel.
@@ -307,6 +381,10 @@ pub enum ClickTarget {
     HelpList,
     ProfileList,
     HistoryList,
+    /// Launch History tab: `true` = Saves.
+    HistoryTab(bool),
+    /// Save inspector button (index into `SavePopup::buttons`).
+    SaveButton(usize),
     SuggestionList,
     LaunchField(usize),
     /// ◀ / ▶ of a Launch Options selector: focus field, then press Left/Right.
@@ -338,6 +416,7 @@ pub enum ScrollTarget {
     LaunchError,
     Import,
     History,
+    Save,
 }
 
 /// Key for a `[label]` hint, or `None` for hints that aren't a single key (e.g. `[←→]`, `[PgUp/PgDn]`).
@@ -662,6 +741,7 @@ fn event_loop(
 ) -> io::Result<()> {
     loop {
         app.check_scan_complete();
+        app.check_save_search();
         app.check_console_output();
         app.autosave();
 

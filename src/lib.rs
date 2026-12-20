@@ -8,6 +8,7 @@ pub mod input;
 pub mod iwad;
 pub mod log;
 pub mod run;
+pub mod savegame;
 pub mod types;
 pub mod ui;
 pub mod utils;

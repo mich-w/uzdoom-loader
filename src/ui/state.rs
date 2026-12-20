@@ -54,6 +54,7 @@ impl App {
             launch_error_view: ScrollText::following(),
             report_view: ScrollText::default(),
             import_view: ScrollText::default(),
+            save_view: ScrollText::default(),
             history_file: (!fake_launch).then(crate::history::default_path),
             history: Vec::new(),
             save_dirs: crate::history::save_dirs(),
@@ -64,9 +65,14 @@ impl App {
     /// Use `exec` (from `--exec`) for this run instead of the configured executable.
     /// Use `file` for the launch history (`None`: in memory only) and look for saves in `save_dirs`.
     pub fn with_history(mut self, file: Option<PathBuf>, save_dirs: Vec<PathBuf>) -> Self {
+        self.set_history(file, save_dirs);
+        self
+    }
+
+    /// `with_history` on an existing app.
+    pub fn set_history(&mut self, file: Option<PathBuf>, save_dirs: Vec<PathBuf>) {
         self.history_file = file;
         self.save_dirs = save_dirs;
-        self
     }
 
     /// The launch history, oldest first.

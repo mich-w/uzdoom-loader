@@ -16,6 +16,9 @@ use ratatui::{backend::TestBackend, Terminal};
 use uzdoom_loader::config::Config;
 use uzdoom_loader::ui::App;
 
+#[path = "../tests/common/mod.rs"]
+mod common;
+
 const WIDTH: u16 = 132;
 const HEIGHT: u16 = 32;
 const CELL_W: f64 = 9.0;
@@ -137,6 +140,11 @@ fn main() {
     press(&mut app, KeyCode::Char('l'));
     press(&mut app, KeyCode::Down);
     shot(&mut app, &out, "history");
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    shot(&mut app, &out, "savegame");
+    press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Esc);
 
     press(&mut app, KeyCode::Char('r'));
@@ -160,6 +168,18 @@ fn setup_demo_home(home: &Path) -> PathBuf {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, b"PWAD\0\0\0\0\0\0\0\0").unwrap();
     }
+    // ACS libraries for the save inspector (sizes are the save's + 16).
+    for (rel, libs) in [
+        ("gameplay/smooth-weapons.pk3", &[("acs/SmoothWeapons.o", 1216)][..]),
+        ("gameplay/gameplay-tweaks.pk3", &[("acs/Tweaks.o", 2064), ("acs/cvars.o", 9000)][..]),
+        ("music/metal-soundtrack.pk3", &[("acs/RANDMUS.o", 10540)][..]),
+        ("hud/widescreen-hud.pk3", &[("acs/WSHud.o", 400)][..]),
+    ] {
+        let bodies: Vec<(&str, Vec<u8>)> = libs.iter().map(|(n, s)| (*n, vec![0; *s])).collect();
+        let files: Vec<(&str, &[u8], bool)> = bodies.iter().map(|(n, b)| (*n, b.as_slice(), true)).collect();
+        common::write_zip(&mods.join(rel), &files);
+    }
+    common::write_wad(&mods.join("maps/speedmaps-vol1.wad"), &[("MAP01", 64), ("MAP02", 64), ("acs:SPDMAPS", 3416)]);
     let downloads = home.join("Downloads");
     fs::create_dir_all(&downloads).unwrap();
     fs::write(downloads.join("new-monsters.pk3"), b"PWAD\0\0\0\0\0\0\0\0").unwrap();
@@ -386,7 +406,12 @@ fn write_history(home: &Path, config: &uzdoom_loader::config::Config) {
     fs::create_dir_all(&saves).unwrap();
     for (name, at) in [("save01.zds", day - 86400 + 45000), ("save02.zds", day - 86400 + 47400), ("auto0.zds", day + 5400)] {
         let file = saves.join(name);
-        fs::write(&file, b"PK").unwrap();
+        common::write_save(
+            &file,
+            "MAP02",
+            "speedmaps-vol1.wad",
+            &[("SPDMAPS", 3400), ("SMOOTHWE", 1200), ("TWEAKS", 2048), ("CVARS", 8120), ("RANDMUS", 10524), ("HUDSTATS", 640)],
+        );
         let mtime = std::time::UNIX_EPOCH + Duration::from_secs(at);
         fs::File::options().write(true).open(&file).unwrap().set_modified(mtime).unwrap();
     }

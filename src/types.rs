@@ -193,3 +193,6 @@ pub const HISTORY_PAGE_ROWS: usize = 10;
 
 /// Lines for the selected launch's details in the Launch History.
 pub const HISTORY_DETAILS_HEIGHT: u16 = 8;
+
+/// How often the save inspector's folder search reports progress.
+pub const SAVE_SEARCH_PROGRESS_MS: u128 = 100;

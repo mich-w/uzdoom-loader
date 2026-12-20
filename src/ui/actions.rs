@@ -384,18 +384,14 @@ impl App {
         if !popup.launches.is_empty() {
             popup.list_state.select(Some(row.min(popup.launches.len() - 1)));
         }
+        if !popup.saves.is_empty() {
+            popup.save_state.select(Some(0));
+        }
         self.popup = Some(Popup::History(popup));
     }
 
-    /// Restore the selected launch: its setup goes to the Import preview (save as profile, load, apply).
-    pub(super) fn restore_history_launch(&mut self) {
-        let Some(Popup::History(popup)) = self.popup.as_ref() else {
-            return;
-        };
-        let (Some(index), Some(row)) = (popup.selected_launch(), popup.list_state.selected()) else {
-            return;
-        };
-        let mut imported = crate::history::to_imported(&popup.launches[index]);
+    /// Open the Import preview with `imported`; Esc there shows `back` again.
+    pub(super) fn open_import_preview(&mut self, mut imported: crate::import::Imported, back: Popup) {
         self.config.locate_imported_files(&mut imported);
         let name = self.unique_profile_name(&imported);
         self.import_view = ScrollText::default();
@@ -404,9 +400,168 @@ impl App {
             name,
             imported: Some(imported),
             button: IMPORT_SAVE_LOAD,
-            history_row: Some(row),
+            back: Some(Box::new(back)),
             ..ImportPopup::default()
         }));
+    }
+
+    /// Enter in the Launch History: restore the selected launch (Import preview), or inspect the
+    /// selected save.
+    pub(super) fn history_enter(&mut self) {
+        let Some(Popup::History(popup)) = self.popup.take() else {
+            return;
+        };
+        if popup.saves_tab {
+            return self.open_save_inspector(popup);
+        }
+        match popup.selected_launch() {
+            Some(index) => {
+                let imported = crate::history::to_imported(&popup.launches[index]);
+                self.open_import_preview(imported, Popup::History(popup));
+            }
+            None => self.popup = Some(Popup::History(popup)),
+        }
+    }
+
+    fn open_save_inspector(&mut self, history: HistoryPopup) {
+        let Some(save) = history.save_state.selected().and_then(|row| history.saves.get(row)).cloned() else {
+            self.popup = Some(Popup::History(history));
+            return;
+        };
+        match crate::savegame::read_save(&save.path) {
+            Ok(game) => {
+                let report = crate::savegame::inspect(game, &self.config, &[]);
+                let launch = crate::history::launch_for_save(&history.launches, save.modified);
+                self.save_view = ScrollText::default();
+                self.popup = Some(Popup::Save(Box::new(SavePopup {
+                    report,
+                    launch,
+                    history,
+                    found: Vec::new(),
+                    search: None,
+                    button: 0,
+                    status: None,
+                })));
+            }
+            Err(e) => {
+                self.message = format!("Can't read the save: {}", e);
+                self.popup = Some(Popup::History(history));
+            }
+        }
+    }
+
+    /// Run a save inspector button.
+    pub(super) fn save_button(&mut self, button: SaveButton) {
+        let Some(Popup::Save(mut popup)) = self.popup.take() else {
+            return;
+        };
+        match button {
+            SaveButton::Back => self.popup = Some(Popup::History(popup.history)),
+            SaveButton::UseAddons => {
+                let mut iwads: Vec<PathBuf> = Vec::new();
+                if !self.config.settings.iwad.trim().is_empty() {
+                    iwads.push(PathBuf::from(self.config.settings.iwad.trim()));
+                }
+                let roots: Vec<PathBuf> = self.config.folders.keys().map(PathBuf::from).collect();
+                iwads.extend(crate::iwad::find_iwads(&roots).into_iter().map(|i| i.path));
+                let imported = crate::savegame::to_imported(&popup.report, &iwads);
+                self.open_import_preview(imported, Popup::Save(popup));
+            }
+            SaveButton::RestoreLaunch => match popup.launch {
+                Some(index) => {
+                    let imported = crate::history::to_imported(&popup.history.launches[index]);
+                    self.open_import_preview(imported, Popup::Save(popup));
+                }
+                None => self.popup = Some(Popup::Save(popup)),
+            },
+            SaveButton::Search => {
+                if popup.search.is_none() {
+                    let roots = crate::savegame::search_roots(&self.config);
+                    let wanted = popup.report.unresolved();
+                    let names: Vec<String> = if popup.report.map_wad_missing() {
+                        vec![popup.report.save.map_wad.trim().to_string()]
+                    } else {
+                        Vec::new()
+                    };
+                    let skip: std::collections::BTreeSet<PathBuf> =
+                        self.config.addons.values().map(|a| PathBuf::from(&a.path)).collect();
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    let (tx, rx) = mpsc::channel();
+                    let (thread_roots, thread_cancel) = (roots.clone(), cancel.clone());
+                    std::thread::spawn(move || {
+                        let mut last = std::time::Instant::now();
+                        let mut progress = |checked: usize, dir: &Path| {
+                            if last.elapsed().as_millis() >= SAVE_SEARCH_PROGRESS_MS {
+                                last = std::time::Instant::now();
+                                let _ = tx.send(crate::savegame::SearchEvent::Progress(checked, dir.to_path_buf()));
+                            }
+                        };
+                        let found =
+                            crate::savegame::search_libraries(
+                                &thread_roots,
+                                &wanted,
+                                &names,
+                                &skip,
+                                &thread_cancel,
+                                &mut progress,
+                            );
+                        let _ = tx.send(crate::savegame::SearchEvent::Done(found));
+                    });
+                    popup.status = None;
+                    popup.search =
+                        Some(SaveSearch { events: rx, cancel, roots, checked: 0, folder: PathBuf::new() });
+                }
+                self.popup = Some(Popup::Save(popup));
+            }
+        }
+    }
+
+    /// Follow a running save inspector search; when it's done, check the save again with what it found.
+    pub fn check_save_search(&mut self) {
+        let Some(Popup::Save(popup)) = self.popup.as_mut() else {
+            return;
+        };
+        let Some(search) = popup.search.as_mut() else {
+            return;
+        };
+        let mut done = None;
+        loop {
+            match search.events.try_recv() {
+                Ok(crate::savegame::SearchEvent::Progress(checked, folder)) => {
+                    search.checked = checked;
+                    search.folder = folder;
+                }
+                Ok(crate::savegame::SearchEvent::Done(found)) => done = Some(found),
+                Err(_) => break,
+            }
+        }
+        let Some(found) = done else {
+            return;
+        };
+        let cancelled = search.cancel.load(Ordering::SeqCst);
+        popup.search = None;
+        let before = popup.report.unresolved().len();
+        let map_was_missing = popup.report.map_wad_missing();
+        for file in &found {
+            if !popup.found.contains(file) {
+                popup.found.push(file.clone());
+            }
+        }
+        popup.report = crate::savegame::inspect(popup.report.save.clone(), &self.config, &popup.found);
+        let after = popup.report.unresolved().len();
+        let map_found = if map_was_missing && !popup.report.map_wad_missing() { ", and the Map WAD" } else { "" };
+        popup.status = Some(match (cancelled, found.len()) {
+            (true, _) => "Search stopped.".to_string(),
+            (false, 0) => "Nothing found with the missing modules.".to_string(),
+            (false, n) => format!(
+                "Found {} file(s): {} of {} unresolved modules now matched{}. Use these addons adds them.",
+                n,
+                before - after,
+                before,
+                map_found
+            ),
+        });
+        popup.button = 0;
     }
 
     pub(super) fn action_import(&mut self) {

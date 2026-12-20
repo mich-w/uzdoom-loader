@@ -157,6 +157,7 @@ impl App {
             Some(Popup::AddPath(_)) => self.render_add_mode(f, &chunks),
             Some(Popup::Import(_)) => self.render_import_popup(f),
             Some(Popup::History(_)) => self.render_history_popup(f),
+            Some(Popup::Save(_)) => self.render_save_popup(f),
             None => {}
         }
     }
@@ -977,13 +978,9 @@ impl App {
     }
 
     /// A centered popup of at most `width` x `height`, clipped to `area`.
-    /// Launch History: the launches, newest first, and the details of the selected one (engine,
-    /// options, the saves made during it, the addons).
-    pub(super) fn render_history_popup(&mut self, f: &mut Frame) {
-        let game_running = self.game.is_some();
-        let Some(Popup::History(popup)) = self.popup.as_ref() else {
-            return;
-        };
+    /// Launch History rows (newest first) and the details of the selected launch (engine, options, the
+    /// saves made during it, the addons).
+    fn history_launch_rows(popup: &HistoryPopup, game_running: bool) -> (Vec<String>, Option<String>) {
         let iwad_title = |iwad: &str| match iwad.trim() {
             "" => "default IWAD".to_string(),
             i => crate::iwad::Iwad::from_path(Path::new(i)).title,
@@ -1015,16 +1012,7 @@ impl App {
                 ]
             })
             .collect();
-        let widths: Vec<usize> =
-            (0..5).map(|c| columns.iter().map(|r| r[c].chars().count()).max().unwrap_or(0)).collect();
-        let rows: Vec<String> = columns
-            .iter()
-            .map(|r| {
-                let cells: Vec<String> =
-                    r.iter().zip(&widths).map(|(cell, w)| format!("{:<width$}", cell, width = *w)).collect();
-                format!(" {}", cells.join("   ").trim_end())
-            })
-            .collect();
+        let rows = Self::aligned_rows(&columns);
         let details = popup.selected_launch().map(|i| {
             let l = &popup.launches[i];
             let s = &l.settings;
@@ -1072,27 +1060,110 @@ impl App {
             lines.push(format!("Addons ({}): {}", names.len(), if names.is_empty() { "none".to_string() } else { names.join(", ") }));
             lines.join("\n")
         });
+        (rows, details)
+    }
+
+    /// Rows of cells, each column as wide as its longest cell.
+    fn aligned_rows<const N: usize>(columns: &[[String; N]]) -> Vec<String> {
+        let widths: Vec<usize> =
+            (0..N).map(|c| columns.iter().map(|r| r[c].chars().count()).max().unwrap_or(0)).collect();
+        columns
+            .iter()
+            .map(|r| {
+                let cells: Vec<String> =
+                    r.iter().zip(&widths).map(|(cell, w)| format!("{:<width$}", cell, width = *w)).collect();
+                format!(" {}", cells.join("   ").trim_end())
+            })
+            .collect()
+    }
+
+    /// Saves tab rows (newest first: time, file, game folder, launch) and the selected save's details.
+    fn history_save_rows(popup: &HistoryPopup) -> (Vec<String>, Option<String>) {
+        let launch_of = |s: &crate::history::Save| crate::history::launch_for_save(&popup.launches, s.modified);
+        let columns: Vec<[String; 4]> = popup
+            .saves
+            .iter()
+            .map(|s| {
+                let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let game = s.path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+                let launch = match launch_of(s) {
+                    Some(i) => format!("launch {}", crate::history::format_time(popup.launches[i].started)),
+                    None => String::new(),
+                };
+                [crate::history::format_time(s.modified), name, game.unwrap_or_default(), launch]
+            })
+            .collect();
+        let rows = Self::aligned_rows(&columns);
+        let details = popup.save_state.selected().and_then(|row| popup.saves.get(row)).map(|s| {
+            let launch = match launch_of(s) {
+                Some(i) => format!(
+                    "Made during the launch on {} ({} addons): Enter shows what it needs, and can restore that launch.",
+                    crate::history::format_time(popup.launches[i].started),
+                    popup.launches[i].addons.len()
+                ),
+                None => "No recorded launch (made before the history started, or by a game started elsewhere): \
+                         Enter reads which addons it needs from the save itself."
+                    .to_string(),
+            };
+            format!("{}\n{}", display_path(&s.path.to_string_lossy()), launch)
+        });
+        (rows, details)
+    }
+
+    /// Launch History: launches or saves (Tab) and the details of the selected one.
+    pub(super) fn render_history_popup(&mut self, f: &mut Frame) {
+        let game_running = self.game.is_some();
+        let Some(Popup::History(popup)) = self.popup.as_ref() else {
+            return;
+        };
+        let saves_tab = popup.saves_tab;
+        let counts = (popup.launches.len(), popup.saves.len());
+        let (rows, details) =
+            if saves_tab { Self::history_save_rows(popup) } else { Self::history_launch_rows(popup, game_running) };
 
         let rect = Self::centered_rect(f.area(), 124, f.area().height.saturating_sub(4).max(12));
         f.render_widget(ClearRect::new(rect), rect);
         self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
-        let title = Self::styled_title(" Launch History - [Enter]Restore setup [↑↓]Select [Esc]Close ");
+        let title = Self::styled_title(if saves_tab {
+            " Launch History - [Tab]Launches [Enter]Inspect save [↑↓]Select [Esc]Close "
+        } else {
+            " Launch History - [Tab]Saves [Enter]Restore setup [↑↓]Select [Esc]Close "
+        });
         self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
         let block = Block::default().borders(Borders::ALL).title(title);
         let inner = block.inner(rect);
         f.render_widget(block, rect);
-        let parts = Layout::vertical([Constraint::Min(2), Constraint::Length(1), Constraint::Length(HISTORY_DETAILS_HEIGHT)])
-            .split(inner);
+        let [tabs, list, separator, details_area] = Layout::vertical([
+            Constraint::Length(2),
+            Constraint::Min(2),
+            Constraint::Length(1),
+            Constraint::Length(HISTORY_DETAILS_HEIGHT),
+        ])
+        .areas(inner);
+        let parts = [list, separator, details_area];
+
+        // Tab labels, the active one reversed; clicking one switches.
+        let mut x = tabs.x + 1;
+        let mut spans = vec![Span::raw(" ")];
+        for (saves, label) in [(false, format!(" Launches ({}) ", counts.0)), (true, format!(" Saves ({}) ", counts.1))] {
+            let width = label.chars().count() as u16;
+            self.add_click(Rect { x, y: tabs.y, width, height: 1 }.intersection(tabs), ClickTarget::HistoryTab(saves));
+            let style = if saves == saves_tab { Style::reset().add_modifier(MODIFIER_REVERSED) } else { Style::reset() };
+            spans.push(Span::styled(label, style));
+            spans.push(Span::raw("  "));
+            x = x.saturating_add(width + 2);
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), tabs);
 
         if rows.is_empty() {
-            f.render_widget(
-                Paragraph::new(
-                    " No launches recorded yet. From now on every launch is listed here with the saves made\n \
-                     during it, so you can get back the addons and order a save needs (Enter).",
-                )
-                .style(Style::reset().fg(COLOR_WELCOME_TEXT)),
-                parts[0],
-            );
+            let empty = if saves_tab {
+                " No savegames found in the engines' save folders."
+            } else {
+                " No launches recorded yet. From now on every launch is listed here with the saves made\n \
+                 during it, so you can get back the addons and order a save needs (Enter). For older saves,\n \
+                 the Saves tab (Tab) reads what each one needs from the save itself."
+            };
+            f.render_widget(Paragraph::new(empty).style(Style::reset().fg(COLOR_WELCOME_TEXT)), parts[0]);
             return;
         }
         let list_area = Rect { width: parts[0].width.saturating_sub(1), ..parts[0] };
@@ -1104,9 +1175,10 @@ impl App {
         let Some(Popup::History(popup)) = self.popup.as_mut() else {
             return;
         };
+        let state = if saves_tab { &mut popup.save_state } else { &mut popup.list_state };
         let list = List::new(items).highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED));
-        f.render_stateful_widget(list, list_area, &mut popup.list_state);
-        let mut scrollbar_state = ScrollbarState::new(count).position(popup.list_state.selected().unwrap_or(0));
+        f.render_stateful_widget(list, list_area, state);
+        let mut scrollbar_state = ScrollbarState::new(count).position(state.selected().unwrap_or(0));
         f.render_stateful_widget(
             Scrollbar::new(ScrollbarOrientation::VerticalRight).begin_symbol(Some("↑")).end_symbol(Some("↓")),
             scrollbar_area,
@@ -1122,6 +1194,171 @@ impl App {
                 Rect { x: parts[2].x + 1, width: parts[2].width.saturating_sub(2), ..parts[2] },
             );
         }
+    }
+
+    /// The save inspector's report: the save, its ACS modules and where they are, the files to load.
+    fn save_report_text(&self, popup: &SavePopup) -> String {
+        use crate::savegame::{ModuleMatch, ACS_SIZE_OFFSET};
+        let r = &popup.report;
+        let s = &r.save;
+        // An addon by its file name; another file by its path, marked.
+        let label = |path: &Path| -> String {
+            let name = path.file_name().map_or(path.to_string_lossy(), |n| n.to_string_lossy()).into_owned();
+            if self.config.key_for_path(&path.to_string_lossy()).is_some() {
+                name
+            } else {
+                format!("{} (not an addon yet)", display_path(&path.to_string_lossy()))
+            }
+        };
+        let file = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let comment = s.comment.replace('\n', " · ");
+        let mut lines = vec![
+            format!("{}: \"{}\"{}", file, s.title, if comment.is_empty() { String::new() } else { format!(" - {}", comment) }),
+            format!(
+                "Saved by {} at {}  ·  IWAD {}  ·  map {} from {}",
+                s.software, s.creation_time, s.game_wad, s.current_map, s.map_wad
+            ),
+        ];
+        if let Some(i) = popup.launch {
+            let l = &popup.history.launches[i];
+            lines.push(format!(
+                "Made during the launch on {} ({} addons): Restore its launch brings back that exact setup.",
+                crate::history::format_time(l.started),
+                l.addons.len()
+            ));
+        }
+        if let Some(map) = &r.map_wad {
+            lines.push(format!("Map WAD: {}", label(map)));
+        } else if r.map_in_iwad() {
+            lines.push(format!("Map WAD: {} (the IWAD)", s.map_wad));
+        } else if !s.map_wad.is_empty() {
+            lines.push(format!("Map WAD: {} - not among your addons (Search nearby folders looks for it)", s.map_wad));
+        }
+        lines.push(String::new());
+        if s.modules.is_empty() {
+            lines.push("The save has no ACS modules: any addons load it (only the map has to match).".to_string());
+        } else {
+            lines.push(format!(
+                "ACS modules, in load order ({}). The engine loads the save only with exactly these, in this order:",
+                s.modules.len()
+            ));
+            let width = s.modules.iter().map(|m| m.name.len()).max().unwrap_or(8);
+            for (module, found) in &r.modules {
+                let line = match found {
+                    ModuleMatch::Found(files) => {
+                        let more = match files.len() {
+                            1 => String::new(),
+                            n => format!("  (also in {} other file{})", n - 1, if n == 2 { "" } else { "s" }),
+                        };
+                        format!("  ✓ {:<width$}  {}{}", module.name, label(&files[0]), more, width = width)
+                    }
+                    ModuleMatch::OtherVersion(files) => {
+                        let (path, size) = &files[0];
+                        format!(
+                            "  ≠ {:<width$}  another version in {} ({} bytes; the save's is {})",
+                            module.name,
+                            label(path),
+                            size,
+                            module.size + ACS_SIZE_OFFSET,
+                            width = width
+                        )
+                    }
+                    ModuleMatch::Missing => format!("  ✗ {:<width$}  in none of your addons", module.name, width = width),
+                };
+                lines.push(line);
+            }
+        }
+        lines.push(String::new());
+        lines.push("Load these, in this order (Use these addons; everything else gets disabled):".to_string());
+        for (i, path) in r.needed.iter().enumerate() {
+            lines.push(format!("  {}. {}", i + 1, label(path)));
+        }
+        if r.needed.is_empty() {
+            lines.push("  (nothing found)".to_string());
+        }
+        lines.push(
+            "Addons without ACS (weapons, sounds, HUDs) don't matter to the save: enable them afterwards if you like."
+                .to_string(),
+        );
+        let unresolved = r.unresolved();
+        if !unresolved.is_empty() {
+            let roots: Vec<String> = crate::savegame::search_roots(&self.config)
+                .iter()
+                .map(|r| display_path(&r.to_string_lossy()))
+                .collect();
+            lines.push(String::new());
+            lines.push(format!(
+                "{} module(s) aren't in your addons at the right version: Search nearby folders looks for the files \
+                 with them in {}.",
+                unresolved.len(),
+                if roots.is_empty() { "(no scan paths)".to_string() } else { roots.join(", ") }
+            ));
+        }
+        if !r.extra.is_empty() {
+            lines.push(String::new());
+            lines.push("Enabled now, with modules the save doesn't have (it won't load with them):".to_string());
+            for (path, modules) in &r.extra {
+                lines.push(format!("  {} ({})", label(path), modules.join(", ")));
+            }
+        }
+        if !r.unreadable.is_empty() {
+            lines.push(String::new());
+            lines.push(format!("Couldn't read: {}", r.unreadable.join("; ")));
+        }
+        lines.join("\n")
+    }
+
+    /// Save inspector: the report, a status line and the buttons.
+    pub(super) fn render_save_popup(&mut self, f: &mut Frame) {
+        let Some(Popup::Save(popup)) = self.popup.as_ref() else {
+            return;
+        };
+        let text = self.save_report_text(popup);
+        let status = match &popup.search {
+            Some(search) => Some(format!(
+                "Searching {} files checked, now in {} (Esc stops)",
+                search.checked,
+                display_path(&search.folder.to_string_lossy())
+            )),
+            None => popup.status.clone(),
+        };
+        let buttons = popup.buttons();
+        let selected = popup.button.min(buttons.len() - 1);
+        let searching = popup.search.is_some();
+
+        let rect = Self::centered_rect(f.area(), 124, f.area().height.saturating_sub(4).max(12));
+        f.render_widget(ClearRect::new(rect), rect);
+        self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
+        let title = Self::styled_title(" Savegame - [Tab]Button [Enter]Run [↑↓]Scroll [Esc]Back ");
+        self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
+        let block = Block::default().borders(Borders::ALL).title(title);
+        let inner = block.inner(rect);
+        f.render_widget(block, rect);
+        let [body, _, status_area, buttons_area] =
+            Layout::vertical([Constraint::Min(1), Constraint::Length(1), Constraint::Length(1), Constraint::Length(1)])
+                .areas(inner);
+        let text_area = Rect { x: body.x.saturating_add(1), width: body.width.saturating_sub(3), ..body };
+        let scrollbar_area = Rect { x: body.right().saturating_sub(1), width: 1, ..body };
+        self.save_view.render(f, text.lines(), text_area, scrollbar_area, Style::reset());
+        self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Save));
+        if let Some(status) = status {
+            f.render_widget(Paragraph::new(format!(" {}", status)).style(Style::reset().fg(COLOR_MESSAGE_TEXT)), status_area);
+        }
+
+        let mut spans = vec![Span::raw(" ")];
+        let mut x = buttons_area.x + 1;
+        for (i, button) in buttons.iter().enumerate() {
+            let text = format!("[{}]", button.label());
+            let width = text.chars().count() as u16;
+            if !(searching && *button == SaveButton::Search) {
+                self.add_click(Rect { x, y: buttons_area.y, width, height: 1 }.intersection(buttons_area), ClickTarget::SaveButton(i));
+            }
+            let style = if i == selected { Style::reset().add_modifier(MODIFIER_REVERSED) } else { Style::reset() };
+            spans.push(Span::styled(text, style));
+            spans.push(Span::raw("   "));
+            x = x.saturating_add(width + 3);
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), buttons_area);
     }
 
     /// Import popup: the source input, or the preview of what it imports with the profile name and
