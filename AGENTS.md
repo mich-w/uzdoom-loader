@@ -177,7 +177,10 @@ Things that are easy to get wrong:
   the message bar). If that copy fails too, `protected_path` is set: `save()` to that path returns an
   error and the TUI skips autosave and the exit save, so the original file is never replaced.
 - **Importing.** `import::parse_source()` reads a command (or a script's last engine line) or an engine
-  log into `Imported` (`None` fields = not in the source, kept). `Config::import_setup()` adds files that
+  log into `Imported` (`None` fields = not in the source, kept). Relative command paths are resolved
+  from `base_dir`; `Config::locate_imported_files()` replaces missing ones with an addon (load order
+  first) or a file under a scan path whose path ends with the relative path, noted in `located`.
+  `Config::import_setup()` adds files that
   aren't addons yet (disabled, via `add_files`) and returns a `Profile` (imported addons enabled, in order,
   ahead of the rest) without changing the current setup; the Import popup (`Popup::Import`) then saves it
   (`profiles.insert`), loads it (`apply_profile`), or applies it unnamed (`apply_profile_data`).

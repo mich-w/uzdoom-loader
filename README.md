@@ -55,6 +55,10 @@ skip that check. If you still have the command you launched it with, or its outp
 - **a launch command**, typed or pasted: `flatpak run org.zdoom.UZDoom -iwad … -file a.pk3 b.pk3 +map MAP07`
   (executable, wrappers, IWAD, skill, warp, addons in order, other arguments as post args);
 - **a script** that runs the engine (its last line that does);
+
+  relative paths are read from the script's folder (or, for a typed command, the current directory);
+  a file that isn't there is looked up among your addons and in the scan paths, matching the whole
+  relative path (`Lexicon/base.pk3` finds `…/mods/Lexicon/base.pk3`);
 - **an engine log**: the input starts with the last game's log
   (`~/.local/state/uzdoom-loader/game.log`), so `I` then `Enter` imports the session you just played.
   A log lists the IWAD and every addon in load order (`adding …, N lumps`), not the launch options.

@@ -419,6 +419,74 @@ impl Config {
     /// aren't addons yet are added (disabled, through `add_files`), and the profile enables exactly its
     /// files, in its order, ahead of everything else. Settings it doesn't name are taken from the current
     /// ones. Files that can't be added (missing, IWADs, ...) are listed in `ImportResult::problems`.
+    /// Find the files of a command import that were given as relative paths and aren't in the folder
+    /// they were resolved from (`imported.base_dir`): among the addons (in load order), then under the
+    /// scan paths. A match ends with the whole relative path (`Lexicon/base.pk3` matches
+    /// `.../mods/Lexicon/base.pk3`, not `.../other/base.pk3`). Found files replace the missing ones and
+    /// are listed in `imported.located`.
+    pub fn locate_imported_files(&self, imported: &mut crate::import::Imported) {
+        use std::path::Component;
+        let Some(base) = imported.base_dir.clone() else {
+            return;
+        };
+        // (index in files, the relative path without leading `..`/`.`, what the command said)
+        let missing: Vec<(usize, PathBuf, String)> = imported
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(_, file)| !file.exists())
+            .filter_map(|(i, file)| {
+                let given = file.strip_prefix(&base).ok()?;
+                let tail: PathBuf = given
+                    .components()
+                    .rev()
+                    .take_while(|c| matches!(c, Component::Normal(_)))
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                (!tail.as_os_str().is_empty()).then(|| (i, tail, given.to_string_lossy().into_owned()))
+            })
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let mut found: Vec<Vec<PathBuf>> = vec![Vec::new(); missing.len()];
+        let add = |path: &Path, found: &mut Vec<Vec<PathBuf>>| {
+            for (j, (_, tail, _)) in missing.iter().enumerate() {
+                if path.ends_with(tail) && !found[j].iter().any(|p| p == path) {
+                    found[j].push(path.to_path_buf());
+                }
+            }
+        };
+        for key in &self.addon_order {
+            if let Some(addon) = self.addons.get(key) {
+                add(Path::new(&addon.path), &mut found);
+            }
+        }
+        let wanted: std::collections::HashSet<std::ffi::OsString> = missing
+            .iter()
+            .zip(&found)
+            .filter(|(_, f)| f.is_empty())
+            .filter_map(|((_, tail, _), _)| tail.file_name().map(|n| n.to_os_string()))
+            .collect();
+        if !wanted.is_empty() {
+            for root in self.folders.keys() {
+                for entry in crate::utils::walk_visible(walkdir::WalkDir::new(root).sort_by_file_name()) {
+                    if wanted.contains(entry.file_name()) && entry.path().is_file() {
+                        add(entry.path(), &mut found);
+                    }
+                }
+            }
+        }
+        for ((i, _, given), paths) in missing.into_iter().zip(found) {
+            if let Some(path) = paths.first() {
+                imported.files[i] = path.clone();
+                imported.located.push(crate::import::Located { given, path: path.clone(), matches: paths.len() });
+            }
+        }
+    }
+
     pub fn import_setup(&mut self, imported: &crate::import::Imported) -> ImportResult {
         let mut result = ImportResult::default();
         let enabled_before: Vec<(String, bool)> = self.addons.iter().map(|(k, a)| (k.clone(), a.enabled)).collect();

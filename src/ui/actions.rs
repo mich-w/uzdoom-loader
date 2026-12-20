@@ -398,7 +398,10 @@ impl App {
             return;
         };
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
-        let parsed = crate::import::parse_source(&popup.input, &cwd);
+        let mut parsed = crate::import::parse_source(&popup.input, &cwd);
+        if let Ok(imported) = parsed.as_mut() {
+            self.config.locate_imported_files(imported);
+        }
         let name = parsed.as_ref().map(|imported| self.unique_profile_name(imported)).unwrap_or_default();
         let Some(Popup::Import(popup)) = self.popup.as_mut() else {
             return;
@@ -465,6 +468,11 @@ impl App {
         for file in &imported.files {
             let path = crate::config::Config::resolve_addon_path(file);
             let label = display_path(&path.to_string_lossy());
+            let label = match imported.located.iter().find(|l| &l.path == file) {
+                Some(l) if l.matches > 1 => format!("{} (for '{}', 1 of {} matches)", label, l.given, l.matches),
+                Some(l) => format!("{} (for '{}')", label, l.given),
+                None => label,
+            };
             let line = if self.config.key_for_path(&path.to_string_lossy()).is_some() {
                 format!("  ✓ {}", label)
             } else if let Some(problem) = crate::config::Config::addon_file_problem(file) {
@@ -476,6 +484,13 @@ impl App {
         }
         if imported.files.is_empty() {
             lines.push("  (none)".to_string());
+        }
+        if let Some(base) = &imported.base_dir {
+            lines.push(String::new());
+            lines.push(format!(
+                "Relative paths are read from {}, then looked up among the addons and in the scan paths.",
+                display_path(&base.to_string_lossy())
+            ));
         }
         lines.join("\n")
     }

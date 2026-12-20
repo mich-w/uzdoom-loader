@@ -741,6 +741,7 @@ fn test_import_command_apply_now() {
             "Addons in load order (3)",
             "✓ /doom/mods/maps.wad",
             "✗ /nope/x.pk3",
+            "Relative paths are read from",
             "Profile name: ",
             "[Save & load]",
         ],

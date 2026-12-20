@@ -6,7 +6,8 @@
 - Import a setup (`I`, menu *Import Command or Log…*, or `--import`) from a launch command, a script
   that runs the engine, or an engine log (the last game's `game.log` is prefilled): the IWAD, addons in
   load order and launch options, previewed, then saved as a profile, saved and loaded, or applied. Gets
-  back the exact addon set a savegame needs.
+  back the exact addon set a savegame needs. A command's relative paths that aren't found where it ran
+  are looked up among the addons and in the scan paths.
 - Pasting into text fields works (bracketed paste), including multi-line commands.
 - Flatpak and Snap installs of UZDoom / GZDoom / VKDoom / LZDoom are detected (Auto prefers native, then
   Flatpak, then Snap) and listed in Launch Options. A Flatpak is started with `flatpak run

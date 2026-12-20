@@ -23,6 +23,23 @@ pub struct Imported {
     pub warp: Option<String>,
     /// Addon files in load order.
     pub files: Vec<PathBuf>,
+    /// The folder a command's relative paths were resolved from (the script's folder or the current
+    /// directory); `None` for a log, which has absolute paths.
+    pub base_dir: Option<PathBuf>,
+    /// Relative paths that weren't in `base_dir` and were found elsewhere
+    /// (`Config::locate_imported_files`).
+    pub located: Vec<Located>,
+}
+
+/// A relative path of a command found among the addons or under the scan paths.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Located {
+    /// The path as the command gave it.
+    pub given: String,
+    /// The file used: a known addon first, else the first file found.
+    pub path: PathBuf,
+    /// How many files matched.
+    pub matches: usize,
 }
 
 /// Read `input`: an existing file (a script with a launch command, or an engine log) or a command.
@@ -116,6 +133,7 @@ pub fn parse_command(text: &str, cwd: &Path) -> Result<Imported, String> {
         iwad: Some(String::new()),
         skill: Some(None),
         warp: Some(String::new()),
+        base_dir: Some(cwd.to_path_buf()),
         ..Imported::default()
     };
     // `~` and absolute paths as they are; relative ones from `cwd` (the script's folder).

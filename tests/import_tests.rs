@@ -33,6 +33,8 @@ fn test_flatpak_command_with_wrapper_forwarding_and_post_args() {
             skill: Some(Some(4)),
             warp: Some("1 3".into()),
             files: paths(&["/mods/a.pk3", "/mods/b c.pk3"]),
+            base_dir: Some("/cwd".into()),
+            located: vec![],
         }
     );
 }
@@ -155,4 +157,61 @@ fn test_import_setup_builds_a_profile_without_changing_the_current_setup() {
     let enabled: Vec<String> = config.get_ordered_enabled().into_iter().map(|(k, _)| k).collect();
     assert_eq!(enabled, [key("new.pk3"), key("known.pk3")]);
     assert_eq!(config.settings.skill, Some(2));
+}
+
+#[test]
+fn test_relative_paths_are_found_among_addons_and_in_scan_paths() {
+    let dir = temp_dir("locate");
+    let mods = dir.join("mods");
+    for f in ["Lexicon/base.pk3", "Other/base.pk3", "hud/hud.pk3"] {
+        std::fs::create_dir_all(mods.join(f).parent().unwrap()).unwrap();
+        std::fs::write(mods.join(f), b"PWAD").unwrap();
+    }
+    let mut config = Config::default();
+    config.add_folders(std::slice::from_ref(&mods));
+    // Not an addon yet: only a scan path walk finds it.
+    std::fs::create_dir_all(mods.join("new")).unwrap();
+    std::fs::write(mods.join("new/monsters.wad"), b"PWAD").unwrap();
+    let here = dir.join("scripts");
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::write(here.join("local.pk3"), b"PWAD").unwrap();
+
+    let mut imported = parse_command(
+        "uzdoom -file Lexicon/base.pk3 ../hud.pk3 local.pk3 monsters.wad base.pk3 gone.pk3",
+        &here,
+    )
+    .unwrap();
+    config.locate_imported_files(&mut imported);
+    let mods_s = mods.to_string_lossy();
+    assert_eq!(
+        imported.files,
+        vec![
+            mods.join("Lexicon/base.pk3"),
+            mods.join("hud/hud.pk3"),
+            here.join("local.pk3"),       // exists where the command ran: kept
+            mods.join("new/monsters.wad"), // under a scan path
+            mods.join("Lexicon/base.pk3"), // ambiguous: the first addon in load order
+            here.join("gone.pk3"),
+        ],
+        "in {}",
+        mods_s
+    );
+    let given: Vec<(&str, usize)> = imported.located.iter().map(|l| (l.given.as_str(), l.matches)).collect();
+    assert_eq!(given, [("Lexicon/base.pk3", 1), ("../hud.pk3", 1), ("monsters.wad", 1), ("base.pk3", 2)]);
+
+    let result = config.import_setup(&imported);
+    let added: Vec<PathBuf> = result.added.iter().map(PathBuf::from).collect();
+    assert_eq!(added, [here.join("local.pk3"), mods.join("new/monsters.wad")]);
+    assert_eq!(result.profile.enabled.len(), 4, "base.pk3 twice counts once: {:?}", result.profile.enabled);
+    assert_eq!(result.problems.len(), 1, "gone.pk3: {:?}", result.problems);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_log_paths_are_not_relocated() {
+    let config = Config::default();
+    let mut imported = parse_log("adding /e/uzdoom.pk3, 3 lumps\nadding /x/DOOM2.WAD, 2 lumps\nadding /gone/a.pk3, 1 lumps").unwrap();
+    config.locate_imported_files(&mut imported);
+    assert_eq!(imported.files, paths(&["/gone/a.pk3"]));
+    assert!(imported.located.is_empty());
 }
