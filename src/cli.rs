@@ -38,6 +38,12 @@ pub struct AppArgs {
     #[arg(long)]
     pub launch: bool,
 
+    /// Import a setup from a launch command, a script containing one, or an engine log (e.g. the last
+    /// game's ~/.local/state/uzdoom-loader/game.log): opens the TUI with a preview to save it as a
+    /// profile or apply it
+    #[arg(long, value_name = "COMMAND|FILE")]
+    pub import: Option<String>,
+
     /// Debug logging (e.g. every key event); same as --logging: written to the log file, since
     /// nothing can be printed while the TUI runs
     #[arg(long)]

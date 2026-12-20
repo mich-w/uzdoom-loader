@@ -30,6 +30,12 @@ const KNOWN_IWADS: &[(&str, &str)] = &[
     ("square1.pk3", "The Adventures of Square"),
 ];
 
+/// Whether the file name is a known IWAD (no need for the file to exist).
+pub fn is_known_iwad_name(path: &Path) -> bool {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    KNOWN_IWADS.iter().any(|(known, _)| *known == name)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Iwad {
     pub path: PathBuf,

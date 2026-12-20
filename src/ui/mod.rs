@@ -2,7 +2,8 @@
 
 use crossterm::{
     event::{
-        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind,
+        self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
+        KeyCode, KeyEvent, KeyEventKind,
         KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
     },
     execute,
@@ -106,6 +107,8 @@ pub struct App {
     console_view: ScrollText,
     launch_error_view: ScrollText,
     report_view: ScrollText,
+    /// Import preview.
+    import_view: ScrollText,
     /// Clickable areas recorded while drawing the last frame; the last one under the pointer wins.
     click_regions: Vec<(Rect, ClickTarget)>,
     /// Scrollbar being dragged (and its area) between mouse down and up.
@@ -152,7 +155,33 @@ pub enum Popup {
     LaunchOptions(LaunchOptionsEdit),
     /// Add Addon/Folder (Addons tab) or Add Folder (Scan Paths, `folders_only`).
     AddPath(AddMode),
+    /// Import a setup from a launch command, script or engine log.
+    Import(ImportPopup),
 }
+
+/// Import popup: the source is typed first; once read, `imported` holds the setup for the preview and
+/// the buttons decide what to do with it.
+#[derive(Debug, Default)]
+pub struct ImportPopup {
+    pub input: String,
+    pub input_cursor: usize,
+    /// Why the source couldn't be read (or a button can't be used), shown in the popup.
+    pub error: Option<String>,
+    /// The setup read from the source: the preview step.
+    pub imported: Option<crate::import::Imported>,
+    /// Profile name for the Save buttons.
+    pub name: String,
+    pub name_cursor: usize,
+    /// The selected button (`IMPORT_BUTTONS`).
+    pub button: usize,
+}
+
+/// Import preview buttons: save as a profile, save and load it, apply without a profile, cancel.
+pub const IMPORT_BUTTONS: [&str; 4] = ["Save as profile", "Save & load", "Apply now", "Cancel"];
+pub const IMPORT_SAVE: usize = 0;
+pub const IMPORT_SAVE_LOAD: usize = 1;
+pub const IMPORT_APPLY: usize = 2;
+pub const IMPORT_CANCEL: usize = 3;
 
 /// Launch Options popup state. Edits apply to `config.settings` directly; `backup` restores them on
 /// cancel.
@@ -245,6 +274,7 @@ pub enum ClickTarget {
     LaunchArrow(usize, KeyCode),
     LaunchButton(usize),
     ClearOption(usize),
+    ImportButton(usize),
     Scrollbar(ScrollTarget),
 }
 
@@ -267,6 +297,7 @@ pub enum ScrollTarget {
     Help,
     Report,
     LaunchError,
+    Import,
 }
 
 /// Key for a `[label]` hint, or `None` for hints that aren't a single key (e.g. `[←→]`, `[PgUp/PgDn]`).
@@ -503,6 +534,7 @@ pub enum MenuAction {
     StopGame,
     Profiles,
     ClearConfig,
+    Import,
     ToggleConsoleAutoscroll,
     Quit,
 }
@@ -512,12 +544,15 @@ pub fn run_tui(
     config_file: &Path,
     exec_override: Option<&str>,
     fake_launch: bool,
+    import: Option<&str>,
 ) -> io::Result<()> {
     let default_exec = crate::utils::auto_detect_game_exec();
     let mut app = App::new(config, config_file.to_path_buf(), &default_exec, fake_launch)
         .with_exec_override(exec_override);
 
-    if !app.config.missing_addons.is_empty() || !app.config.missing_scan_paths.is_empty() {
+    if let Some(source) = import {
+        app.open_import(Some(source));
+    } else if !app.config.missing_addons.is_empty() || !app.config.missing_scan_paths.is_empty() {
         app.open_missing_report();
     }
 
@@ -556,7 +591,7 @@ impl TerminalGuard {
     fn enter() -> io::Result<Self> {
         enable_raw_mode()?;
         let guard = TerminalGuard;
-        execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture)?;
+        execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste)?;
         crate::log::TUI_ACTIVE.store(true, Ordering::SeqCst);
 
         let previous_hook = std::panic::take_hook();
@@ -570,7 +605,7 @@ impl TerminalGuard {
     fn restore() {
         crate::log::TUI_ACTIVE.store(false, Ordering::SeqCst);
         let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
+        let _ = execute!(io::stdout(), LeaveAlternateScreen, DisableMouseCapture, DisableBracketedPaste);
     }
 }
 
@@ -617,6 +652,7 @@ fn event_loop(
                 app.handle_key(key.code, key.modifiers);
             }
             Event::Mouse(mouse) => app.handle_mouse_event(mouse),
+            Event::Paste(text) => app.handle_paste(&text),
             _ => {}
         }
 

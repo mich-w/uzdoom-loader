@@ -155,6 +155,7 @@ impl App {
             Some(Popup::Profiles(_)) => self.render_profiles_popup(f),
             Some(Popup::LaunchOptions(_)) => self.render_launch_config_popup(f),
             Some(Popup::AddPath(_)) => self.render_add_mode(f, &chunks),
+            Some(Popup::Import(_)) => self.render_import_popup(f),
             None => {}
         }
     }
@@ -975,6 +976,99 @@ impl App {
     }
 
     /// A centered popup of at most `width` x `height`, clipped to `area`.
+    /// Import popup: the source input, or the preview of what it imports with the profile name and
+    /// buttons.
+    pub(super) fn render_import_popup(&mut self, f: &mut Frame) {
+        let preview = match &self.popup {
+            Some(Popup::Import(ImportPopup { imported: Some(imported), .. })) => Some(self.import_preview(imported)),
+            _ => None,
+        };
+        let height = if preview.is_some() { f.area().height.saturating_sub(4).max(14) } else { 14 };
+        let rect = Self::centered_rect(f.area(), 110, height);
+        f.render_widget(ClearRect::new(rect), rect);
+        self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
+        let title = Self::styled_title(if preview.is_some() {
+            " Import Setup - [Tab]Button [Enter]Run [↑↓]Scroll [Esc]Back "
+        } else {
+            " Import Setup - [Enter]Read [Esc]Cancel "
+        });
+        self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
+        let block = Block::default().borders(Borders::ALL).title(title);
+        let inner = block.inner(rect);
+        f.render_widget(block, rect);
+        let error_style = Style::reset().fg(COLOR_WELCOME_ERROR);
+
+        let Some(preview) = preview else {
+            let rows = Layout::vertical([
+                Constraint::Length(1),
+                Constraint::Length(3),
+                Constraint::Length(1),
+                Constraint::Min(0),
+            ])
+            .split(inner);
+            let Some(Popup::Import(popup)) = self.popup.as_ref() else {
+                return;
+            };
+            f.render_widget(Paragraph::new(" Launch command, or the path of a script or an engine log:"), rows[0]);
+            Self::render_text_field(f, rows[1], "", &popup.input, popup.input_cursor, true);
+            if let Some(error) = &popup.error {
+                f.render_widget(Paragraph::new(format!(" {}", error)).style(error_style), rows[2]);
+            }
+            let help = " Examples:\n   flatpak run org.zdoom.UZDoom -iwad ~/doom/DOOM2.WAD -file mod.pk3 maps.wad +map MAP01\n   \
+                ~/bin/play-lexicon.sh   (a script: its last line that runs an engine)\n   \
+                ~/.local/state/uzdoom-loader/game.log   (the last game's output: IWAD and addons, in load order)\n\n \
+                The addons get enabled in that order, everything else disabled. A log doesn't show the\n \
+                executable or launch options, so those stay as they are.";
+            f.render_widget(Paragraph::new(help).style(Style::reset().fg(COLOR_WELCOME_TEXT)), rows[3]);
+            return;
+        };
+
+        let rows = Layout::vertical([
+            Constraint::Min(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+        let text_area = Rect { x: rows[0].x.saturating_add(1), width: rows[0].width.saturating_sub(3), ..rows[0] };
+        let scrollbar_area = Rect { x: rows[0].right().saturating_sub(1), width: 1, ..rows[0] };
+        self.import_view.render(f, preview.lines(), text_area, scrollbar_area, Style::reset());
+        self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Import));
+
+        let Some(Popup::Import(popup)) = self.popup.as_ref() else {
+            return;
+        };
+        let replaces = if self.config.profiles.contains_key(popup.name.trim()) { " (replaces it)" } else { "" };
+        let label = " Profile name: ";
+        let mut spans = vec![Span::styled(label, Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED))];
+        let room = rows[2].width.saturating_sub((label.chars().count() + replaces.chars().count()) as u16) as usize;
+        spans.extend(Self::windowed_spans(&popup.name, popup.name_cursor, room, true));
+        spans.push(Span::styled(replaces, Style::reset().fg(COLOR_MESSAGE_TEXT)));
+        f.render_widget(Paragraph::new(Line::from(spans)), rows[2]);
+        if let Some(error) = &popup.error {
+            f.render_widget(Paragraph::new(format!(" {}", error)).style(error_style), rows[3]);
+        }
+
+        let mut spans = Vec::new();
+        let mut clicks = Vec::new();
+        let mut x = rows[4].x + 1;
+        spans.push(Span::raw(" "));
+        for (i, label) in IMPORT_BUTTONS.iter().enumerate() {
+            let text = format!("[{}]", label);
+            let width = text.chars().count() as u16;
+            clicks.push((Rect { x, y: rows[4].y, width, height: 1 }.intersection(rows[4]), i));
+            let style = if i == popup.button { Style::reset().add_modifier(MODIFIER_REVERSED) } else { Style::reset() };
+            spans.push(Span::styled(text, style));
+            spans.push(Span::raw("   "));
+            x = x.saturating_add(width + 3);
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), rows[4]);
+        for (area, i) in clicks {
+            self.add_click(area, ClickTarget::ImportButton(i));
+        }
+    }
+
     pub(super) fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
         let width = width.min(area.width);
         let height = height.min(area.height);

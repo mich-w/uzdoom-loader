@@ -146,6 +146,10 @@ fn main() -> std::io::Result<()> {
         warn!("No addons configured, starting in empty mode");
     }
 
+    if !is_tty() && args.import.is_some() {
+        eprintln!("--import needs a terminal: it shows a preview to choose what to do with the setup");
+        std::process::exit(2);
+    }
     if !is_tty() {
         warn!("Not running in a TTY, printing config instead of starting TUI");
         // stdout is what was redirected here, so the list is usable from scripts.
@@ -163,7 +167,7 @@ fn main() -> std::io::Result<()> {
         resolve_game_exec(args.exec.as_deref(), &config.settings.executable),
         args.fake_launch
     );
-    let result = run_tui(config, &config_file, args.exec.as_deref(), args.fake_launch);
+    let result = run_tui(config, &config_file, args.exec.as_deref(), args.fake_launch, args.import.as_deref());
     if let Err(e) = &result {
         error!("TUI error: {}", e);
     } else {

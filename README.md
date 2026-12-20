@@ -45,11 +45,31 @@ You can also add folders or single files from inside the TUI with `P`.
 3. Press `R` to launch. Output appears in the Console tab; `T` stops the game.
 4. Press `O` for **Profiles**, then `N` to save this setup under a name.
 
+### Importing a setup (e.g. to load an old save)
+
+UZDoom/GZDoom refuse a savegame unless the same ACS-carrying addons are loaded in the same order
+("Level was saved with a different set or order of ACS modules"), and the engine has no switch to
+skip that check. If you still have the command you launched it with, or its output, press `I` (or
+`--import`) to get that exact setup back:
+
+- **a launch command**, typed or pasted: `flatpak run org.zdoom.UZDoom -iwad … -file a.pk3 b.pk3 +map MAP07`
+  (executable, wrappers, IWAD, skill, warp, addons in order, other arguments as post args);
+- **a script** that runs the engine (its last line that does);
+- **an engine log**: the input starts with the last game's log
+  (`~/.local/state/uzdoom-loader/game.log`), so `I` then `Enter` imports the session you just played.
+  A log lists the IWAD and every addon in load order (`adding …, N lumps`), not the launch options.
+
+![Import preview: executable, IWAD, launch options and the addons in load order](docs/screenshots/import.png)
+
+The preview marks each addon as known (✓), new (+, will be added) or unusable (✗). Then choose
+**Save as profile**, **Save & load**, or **Apply now** (no profile); the imported addons are enabled in
+that order and everything else is disabled.
+
 ## Keys
 
 | Where           | Keys                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------- |
-| Everywhere      | `Tab` switch tab · `R` launch · `T` stop · `E` launch options · `O` profiles · `M` menu · `H` help · `Q` quit |
+| Everywhere      | `Tab` switch tab · `R` launch · `T` stop · `E` launch options · `O` profiles · `I` import · `M` menu · `H` help · `Q` quit |
 | Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove · `P` add path |
 | Scan Paths      | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current             |
 | Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |
@@ -94,6 +114,7 @@ uzdoom-loader --profile coop --launch        # start the game directly, no TUI
 uzdoom-loader --profile coop --launch --fake-launch   # just print the command it would run
 uzdoom-loader --exec gzdoom                  # use gzdoom for this run (name in PATH or a full path)
 uzdoom-loader --exec flatpak:org.zdoom.UZDoom   # use a Flatpak app for this run
+uzdoom-loader --import ~/bin/play.sh         # import a setup from a launch command, script or game log
 uzdoom-loader -c other.json                  # use another config file
 uzdoom-loader | cat                          # not a terminal: print the load order and exit
 ```

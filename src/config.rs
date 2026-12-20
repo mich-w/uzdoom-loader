@@ -88,7 +88,18 @@ impl Settings {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+/// What `Config::import_setup` produced.
+#[derive(Debug, Clone, Default)]
+pub struct ImportResult {
+    /// The imported setup as a profile (not saved or applied yet).
+    pub profile: Profile,
+    /// Files that weren't addons yet and were added (disabled).
+    pub added: Vec<String>,
+    /// Files that couldn't be added, with the reason.
+    pub problems: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profile {
     /// Full load order (addon keys) when the profile was saved.
     pub addon_order: Vec<String>,
@@ -404,17 +415,68 @@ impl Config {
         self.active_profile = Some(name.to_string());
     }
 
-    /// Restore a profile: its order first (addons added since then keep their relative order at the
-    /// end), exactly its enabled addons, and its launch options. Returns how many of its addons no
-    /// longer exist.
-    pub fn apply_profile(&mut self, name: &str) -> Option<usize> {
-        let profile = self.profiles.get(name)?.clone();
-        let mut order: Vec<String> = profile
-            .addon_order
-            .iter()
-            .filter(|k| self.addons.contains_key(*k))
-            .cloned()
-            .collect();
+    /// Turn an imported setup into a profile without changing the current one: files it names that
+    /// aren't addons yet are added (disabled, through `add_files`), and the profile enables exactly its
+    /// files, in its order, ahead of everything else. Settings it doesn't name are taken from the current
+    /// ones. Files that can't be added (missing, IWADs, ...) are listed in `ImportResult::problems`.
+    pub fn import_setup(&mut self, imported: &crate::import::Imported) -> ImportResult {
+        let mut result = ImportResult::default();
+        let enabled_before: Vec<(String, bool)> = self.addons.iter().map(|(k, a)| (k.clone(), a.enabled)).collect();
+        let mut keys: Vec<String> = Vec::new();
+        for file in &imported.files {
+            let path = Self::resolve_addon_path(file).to_string_lossy().to_string();
+            let key = match self.key_for_path(&path) {
+                Some(key) => Some(key),
+                None => match self.add_files(std::slice::from_ref(file)) {
+                    Ok(_) => {
+                        result.added.push(path.clone());
+                        self.key_for_path(&path)
+                    }
+                    Err(problems) => {
+                        result.problems.extend(problems);
+                        None
+                    }
+                },
+            };
+            if let Some(key) = key.filter(|k| !keys.contains(k)) {
+                keys.push(key);
+            }
+        }
+        // add_files enabled what it added; the current setup stays as it was.
+        for (key, addon) in self.addons.iter_mut() {
+            addon.enabled = enabled_before.iter().find(|(k, _)| k == key).is_some_and(|(_, e)| *e);
+        }
+
+        let mut settings = self.settings.clone();
+        if let Some(v) = &imported.executable {
+            settings.executable = v.clone();
+        }
+        if let Some(v) = &imported.pre_args {
+            settings.pre_args = v.clone();
+        }
+        if let Some(v) = &imported.post_args {
+            settings.post_args = v.clone();
+        }
+        if let Some(v) = &imported.iwad {
+            settings.iwad = v.clone();
+        }
+        if let Some(v) = imported.skill {
+            settings.skill = v;
+        }
+        if let Some(v) = &imported.warp {
+            settings.warp = v.clone();
+        }
+        let mut addon_order = keys.clone();
+        addon_order.extend(self.addon_order.iter().filter(|k| !keys.contains(k)).cloned());
+        result.profile = Profile { addon_order, enabled: keys, settings };
+        result
+    }
+
+    /// Make `profile` the current setup (load order, enabled addons, launch options except
+    /// `show_suggestions`) without naming it; returns how many of its addons no longer exist.
+    pub fn apply_profile_data(&mut self, profile: &Profile) -> usize {
+        let mut order: Vec<String> =
+            profile.addon_order.iter().filter(|k| self.addons.contains_key(*k)).cloned().collect();
         for key in &self.addon_order {
             if !order.contains(key) {
                 order.push(key.clone());
@@ -426,8 +488,17 @@ impl Config {
         }
         let show_suggestions = self.settings.show_suggestions;
         self.settings = Settings { show_suggestions, ..profile.settings.clone() };
+        profile.enabled.iter().filter(|k| !self.addons.contains_key(*k)).count()
+    }
+
+    /// Restore a profile: its order first (addons added since then keep their relative order at the
+    /// end), exactly its enabled addons, and its launch options. Returns how many of its addons no
+    /// longer exist.
+    pub fn apply_profile(&mut self, name: &str) -> Option<usize> {
+        let profile = self.profiles.get(name)?.clone();
+        let missing = self.apply_profile_data(&profile);
         self.active_profile = Some(name.to_string());
-        Some(profile.enabled.iter().filter(|k| !self.addons.contains_key(*k)).count())
+        Some(missing)
     }
 
     pub fn delete_profile(&mut self, name: &str) {

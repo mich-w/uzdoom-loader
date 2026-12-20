@@ -35,6 +35,7 @@ Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-too
 | `--logging`              | Log at debug level to `uzdoom-loader.log` next to the executable        |
 | `--profile <NAME>`       | Apply a saved profile at startup                                        |
 | `--launch`               | Start the game without the TUI (`exec`s it); with `--fake-launch`, print the command |
+| `--import <CMD\|FILE>`   | Open the TUI with the Import popup reading this command, script or engine log |
 | `--debug`                | Same as `--logging` (debug level, e.g. every key event, to the log file) |
 
 `--launch` (`main::launch_without_tui`) runs before the non-TTY check, because desktop launchers have no TTY.
@@ -54,6 +55,7 @@ src/
   cli.rs     clap `AppArgs`
   ansi.rs    game output with ANSI escape codes → styled runs (SGR colors kept, other escapes dropped)
   config.rs  Config / Settings / AddonInfo / FolderInfo, JSON load/save, scanning, ordering, missing-file logic
+  import.rs  parse a launch command / script / engine log (`adding …, N lumps`) into `Imported`
   engine.rs  engine installs (PATH, Flatpak, Snap), Launcher, file forwarding, sandbox access warnings
   run.rs     config_path(), launch command building, real + fake game process spawning
   iwad.rs    IWAD detection (header check, standard dirs, scan paths) and game titles
@@ -78,6 +80,7 @@ tests/
   cli_tests.rs     the real binary: --launch (exec via a sh wrapper, --fake-launch printing), non-TTY output
   render_tests.rs  App::draw into ratatui's TestBackend: screen content per tab/popup, no panic at any size
   utils_tests.rs   is_command_available, resolve_game_exec
+  import_tests.rs  command/script/log parsing, Config::import_setup
   ansi_tests.rs    SGR colors (named, 256, truecolor), modifiers, dropped escapes, carriage returns
   engine_tests.rs  Flatpak ids / Snap paths, flatpak launch with @@ forwarding, permission parsing, snap access
 examples/
@@ -173,6 +176,11 @@ Things that are easy to get wrong:
   `<name>.invalid-<unix time>` and an empty default is returned with `load_warning` set (shown in
   the message bar). If that copy fails too, `protected_path` is set: `save()` to that path returns an
   error and the TUI skips autosave and the exit save, so the original file is never replaced.
+- **Importing.** `import::parse_source()` reads a command (or a script's last engine line) or an engine
+  log into `Imported` (`None` fields = not in the source, kept). `Config::import_setup()` adds files that
+  aren't addons yet (disabled, via `add_files`) and returns a `Profile` (imported addons enabled, in order,
+  ahead of the rest) without changing the current setup; the Import popup (`Popup::Import`) then saves it
+  (`profiles.insert`), loads it (`apply_profile`), or applies it unnamed (`apply_profile_data`).
 - **Clearing.** `Config::clear_addons()` empties addons, order, scan paths, tree state, exclusions and
   the missing lists but keeps `settings` and `profiles`; `reset()` returns to defaults (keeps only
   `show_suggestions`). The UI (`App::clear_config`, menu-only via `MenuAction::ClearConfig` /
@@ -317,7 +325,7 @@ returned an error.
 | Context                       | Keys                                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------- |
 | Everywhere (no popup)         | `Tab` / `Shift+Tab` cycle Addons → Scan Paths → Console · `Enter`/`Esc` dismiss message · `Ctrl+C` quit |
-| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `t` stop game · `h` help · `e` launch options · `o` profiles · `m` menu |
+| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `t` stop game · `h` help · `e` launch options · `o` profiles · `i` import · `m` menu |
 | Addons                        | `↑↓`/`k j` move · `PgUp/PgDn` ±10 · `Home/End`/`g G` first/last · `←/→` collapse/expand · `p` add path |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |
@@ -332,6 +340,7 @@ returned an error.
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (both cancel a running scan first) · `←→` · `Enter` |
+| Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: type profile name · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |
 | Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · double-click toggles / loads a profile · click outside menu/help closes it |
 
 ## Conventions

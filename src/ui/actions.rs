@@ -71,6 +71,7 @@ impl App {
             MenuAction::StopGame => self.action_stop_game(),
             MenuAction::Profiles => self.action_profiles(),
             MenuAction::ClearConfig => self.popup = Some(Popup::ClearConfirm(CLEAR_CANCEL)),
+            MenuAction::Import => self.action_import(),
             MenuAction::ToggleConsoleAutoscroll => self.console_view.follow = !self.console_view.follow,
             MenuAction::Quit => self.action_quit(),
         }
@@ -369,6 +370,164 @@ impl App {
         self.popup = Some(Popup::Profiles(popup));
     }
 
+    pub(super) fn action_import(&mut self) {
+        self.open_import(None);
+    }
+
+    /// Open the Import popup. With `source` (from `--import`) it is read right away; otherwise the input
+    /// starts with the last game's log, so Enter imports the setup of the last session.
+    pub fn open_import(&mut self, source: Option<&str>) {
+        let input = source
+            .map(str::to_string)
+            .unwrap_or_else(|| display_path(&crate::log::game_log_path().to_string_lossy()));
+        self.import_view = ScrollText::default();
+        self.popup = Some(Popup::Import(ImportPopup {
+            input_cursor: input.chars().count(),
+            input,
+            button: IMPORT_SAVE_LOAD,
+            ..ImportPopup::default()
+        }));
+        if source.is_some() {
+            self.read_import();
+        }
+    }
+
+    /// Read the typed source; on success the popup shows the preview.
+    pub(super) fn read_import(&mut self) {
+        let Some(Popup::Import(popup)) = self.popup.as_ref() else {
+            return;
+        };
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+        let parsed = crate::import::parse_source(&popup.input, &cwd);
+        let name = parsed.as_ref().map(|imported| self.unique_profile_name(imported)).unwrap_or_default();
+        let Some(Popup::Import(popup)) = self.popup.as_mut() else {
+            return;
+        };
+        match parsed {
+            Ok(imported) => {
+                popup.name_cursor = name.chars().count();
+                popup.name = name;
+                popup.error = None;
+                popup.imported = Some(imported);
+                self.import_view = ScrollText::default();
+            }
+            Err(e) => popup.error = Some(e),
+        }
+    }
+
+    /// A profile name for an import: the first addon's file name (or "Imported"), made unique.
+    fn unique_profile_name(&self, imported: &crate::import::Imported) -> String {
+        let base = imported
+            .files
+            .first()
+            .and_then(|f| f.file_stem())
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Imported".to_string());
+        let mut name = base.clone();
+        let mut n = 2;
+        while self.config.profiles.contains_key(&name) {
+            name = format!("{} ({})", base, n);
+            n += 1;
+        }
+        name
+    }
+
+    /// What an import would do, line by line, for the preview.
+    pub(super) fn import_preview(&self, imported: &crate::import::Imported) -> String {
+        let mut lines = vec![format!("Read from a {}.", imported.source), String::new()];
+        let unchanged = "(unchanged)".to_string();
+        let show = |v: &Option<String>| match v {
+            Some(v) if v.is_empty() => "(none)".to_string(),
+            Some(v) => v.clone(),
+            None => unchanged.clone(),
+        };
+        let exec = match &imported.executable {
+            Some(e) => format!("{} ({})", e, crate::engine::engine_label(e)),
+            None => unchanged.clone(),
+        };
+        lines.push(format!("Executable: {}", exec));
+        let iwad = match imported.iwad.as_deref() {
+            Some("") => "(engine default)".to_string(),
+            Some(i) => format!("{} - {}", crate::iwad::Iwad::from_path(Path::new(i)).title, display_path(i)),
+            None => unchanged.clone(),
+        };
+        lines.push(format!("IWAD: {}", iwad));
+        let skill = match imported.skill {
+            Some(Some(s)) => s.to_string(),
+            Some(None) => "(engine default)".to_string(),
+            None => unchanged.clone(),
+        };
+        lines.push(format!("Skill: {}   Warp: {}", skill, show(&imported.warp)));
+        lines.push(format!("Pre args: {}", show(&imported.pre_args)));
+        lines.push(format!("Post args: {}", show(&imported.post_args)));
+        lines.push(String::new());
+        lines.push(format!("Addons in load order ({}), all others disabled:", imported.files.len()));
+        for file in &imported.files {
+            let path = crate::config::Config::resolve_addon_path(file);
+            let label = display_path(&path.to_string_lossy());
+            let line = if self.config.key_for_path(&path.to_string_lossy()).is_some() {
+                format!("  ✓ {}", label)
+            } else if let Some(problem) = crate::config::Config::addon_file_problem(file) {
+                format!("  ✗ {} ({}, skipped)", label, problem)
+            } else {
+                format!("  + {} (new, will be added)", label)
+            };
+            lines.push(line);
+        }
+        if imported.files.is_empty() {
+            lines.push("  (none)".to_string());
+        }
+        lines.join("\n")
+    }
+
+    /// Run an Import preview button (`IMPORT_BUTTONS`).
+    pub(super) fn confirm_import(&mut self, button: usize) {
+        let Some(Popup::Import(popup)) = self.popup.as_mut() else {
+            return;
+        };
+        let Some(imported) = popup.imported.clone() else {
+            return;
+        };
+        if button == IMPORT_CANCEL {
+            self.popup = None;
+            return;
+        }
+        let name = popup.name.trim().to_string();
+        if button != IMPORT_APPLY && name.is_empty() {
+            popup.error = Some("Type a name for the profile.".to_string());
+            return;
+        }
+        self.popup = None;
+        let anchor = self.cursor_anchor();
+        let result = self.config.import_setup(&imported);
+        let count = result.profile.enabled.len();
+        let mut message = match button {
+            IMPORT_SAVE => {
+                self.config.profiles.insert(name.clone(), result.profile);
+                format!("Saved profile '{}' with {} addons (load it with O)", name, count)
+            }
+            IMPORT_SAVE_LOAD => {
+                self.config.profiles.insert(name.clone(), result.profile);
+                self.config.apply_profile(&name);
+                format!("Imported and loaded profile '{}' with {} addons", name, count)
+            }
+            _ => {
+                self.config.apply_profile_data(&result.profile);
+                self.config.active_profile = None;
+                format!("Imported {} addons into the current setup", count)
+            }
+        };
+        if !result.added.is_empty() {
+            message.push_str(&format!("; {} new file(s) added", result.added.len()));
+        }
+        if !result.problems.is_empty() {
+            message.push_str(&format!("; skipped {}", result.problems.join(", ")));
+        }
+        self.message = message;
+        self.config.check_addon_paths();
+        self.reselect(anchor);
+    }
+
     pub(super) fn load_profile(&mut self, name: &str) {
         let anchor = self.cursor_anchor();
         self.message = match self.config.apply_profile(name) {
@@ -469,6 +628,7 @@ impl App {
                 ("Clear Config…", "    ", MenuAction::ClearConfig),
                 ("Launch Options", "E   ", MenuAction::LaunchConfig),
                 ("Profiles", "O   ", MenuAction::Profiles),
+                ("Import Command or Log…", "I   ", MenuAction::Import),
             ]
         };
         if self.game.is_some() {
@@ -498,6 +658,7 @@ impl App {
             ("Add Addon/Folder", "P"),
             ("Launch Options (engine, IWAD, skill, args)", "E"),
             ("Profiles (save/load setups)", "O"),
+            ("Import Launch Command / Script / Game Log", "I"),
             ("Toggle Menu", "M"),
             ("Toggle Help", "H"),
             ("Switch Tabs", "Tab / Shift+Tab"),

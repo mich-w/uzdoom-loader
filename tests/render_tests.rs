@@ -206,6 +206,8 @@ fn test_no_panic_at_any_size() {
         }),
         ("missing report", |a| open_menu_entry(a, "Check Missing Files")),
         ("launch error", |a| a.show_launch_error("UZDoom exited with exit status: 1".to_string())),
+        ("import input", |a| press(a, KeyCode::Char('i'))),
+        ("import preview", |a| a.open_import(Some("gzdoom -iwad /x/doom2.wad -file /doom/mods/maps.wad /nope/x.pk3"))),
     ];
     let sizes = [(1, 1), (5, 3), (10, 5), (20, 8), (40, 12), (60, 15), (80, 24), (200, 60)];
     for (name, setup) in setups {
@@ -680,7 +682,12 @@ fn test_custom_executable_in_launch_options() {
 fn test_console_renders_ansi_colors_without_escape_codes() {
     let mut app = app(config());
     press(&mut app, KeyCode::Char('r')); // the fake game prints its first line in color
-    app.check_console_output();
+    // The fake game's thread prints it right away, but not necessarily before we look.
+    let start = std::time::Instant::now();
+    while !render(&mut app, 100, 24).contains("(fake mode)") && start.elapsed().as_secs() < 2 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        app.check_console_output();
+    }
     let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
     terminal
         .draw(|f| {
@@ -698,4 +705,81 @@ fn test_console_renders_ansi_colors_without_escape_codes() {
     assert_eq!(cell.fg, ratatui::style::Color::Rgb(255, 85, 85));
     assert!(cell.modifier.contains(ratatui::style::Modifier::BOLD));
     press(&mut app, KeyCode::Char('t'));
+}
+
+/// Open Import and replace the prefilled source with `command`.
+fn import_command(app: &mut App, command: &str) {
+    press(app, KeyCode::Char('i'));
+    app.handle_key(KeyCode::Char('u'), KeyModifiers::CONTROL); // clear the prefilled game.log path
+    type_text(app, command);
+    press(app, KeyCode::Enter);
+}
+
+#[test]
+fn test_import_input_starts_with_the_game_log() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('i'));
+    assert_shows(&render(&mut app, 120, 30), &["Import Setup", "uzdoom-loader/game.log", "engine log"]);
+    app.handle_key(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    type_text(&mut app, "-file nothing.pk3");
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, 120, 30), &["No game executable found"]);
+}
+
+#[test]
+fn test_import_command_apply_now() {
+    let mut app = app(config());
+    import_command(&mut app, "gzdoom -skill 2 -file /doom/mods/maps.wad /doom/mods/brutal.pk3 /nope/x.pk3 +map MAP07");
+    let screen = render(&mut app, 120, 34);
+    assert_shows(
+        &screen,
+        &[
+            "Read from a launch command.",
+            "Executable: gzdoom (GZDoom)",
+            "Skill: 2",
+            "Post args: +map MAP07",
+            "Addons in load order (3)",
+            "✓ /doom/mods/maps.wad",
+            "✗ /nope/x.pk3",
+            "Profile name: ",
+            "[Save & load]",
+        ],
+    );
+    press(&mut app, KeyCode::Tab); // Save & load -> Apply now
+    press(&mut app, KeyCode::Enter);
+    let config = app.config();
+    let enabled: Vec<String> = config.get_ordered_enabled().into_iter().map(|(k, _)| k).collect();
+    assert_eq!(enabled, ["/doom/mods/maps.wad", "/doom/mods/brutal.pk3"]);
+    assert_eq!(config.settings.skill, Some(2));
+    assert_eq!(config.settings.post_args, "+map MAP07");
+    assert_eq!(config.active_profile, None);
+    assert_shows(&render(&mut app, 120, 24), &["Imported 2 addons into the current setup", "skipped /nope/x.pk3"]);
+}
+
+#[test]
+fn test_import_saves_profile_with_mouse_and_esc_goes_back() {
+    let mut app = app(config());
+    import_command(&mut app, "uzdoom -file /doom/mods/hud.pk3");
+    press(&mut app, KeyCode::Esc); // back to the source
+    assert_shows(&render(&mut app, 120, 30), &["[Enter]Read"]);
+    press(&mut app, KeyCode::Enter);
+    app.handle_key(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    type_text(&mut app, "hud only");
+    click_text(&mut app, 120, 30, "[Save as profile]");
+    let config = app.config();
+    assert_eq!(config.profiles["hud only"].enabled, ["/doom/mods/hud.pk3"]);
+    assert_eq!(config.active_profile, None, "saved, not loaded");
+    assert!(config.addons["/doom/mods/brutal.pk3"].enabled, "the current setup is unchanged");
+}
+
+#[test]
+fn test_paste_goes_into_text_fields_only() {
+    let mut app = app(config());
+    app.handle_paste("q"); // no text field: not a quit command
+    assert_shows(&render(&mut app, 100, 24), &["Addons (in load order)"]);
+    press(&mut app, KeyCode::Char('i'));
+    app.handle_key(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    app.handle_paste("gzdoom \\\n  -file /doom/mods/hud.pk3\n");
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, 120, 30), &["✓ /doom/mods/hud.pk3"]);
 }

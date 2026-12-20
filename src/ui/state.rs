@@ -53,6 +53,7 @@ impl App {
             console_view: ScrollText::following(),
             launch_error_view: ScrollText::following(),
             report_view: ScrollText::default(),
+            import_view: ScrollText::default(),
         }
     }
 

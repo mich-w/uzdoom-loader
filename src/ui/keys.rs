@@ -48,6 +48,7 @@ impl App {
             Some(Popup::Profiles(_)) => return self.handle_profiles_key(event),
             Some(Popup::Help) => return self.handle_help_key(key),
             Some(Popup::MissingReport) => return self.handle_missing_report_key(key),
+            Some(Popup::Import(_)) => return self.handle_import_key(event),
             None => {}
         }
         if self.filter_cursor.is_some() && self.current_tab == Tab::Addons {
@@ -335,7 +336,68 @@ impl App {
             KeyCode::Char('t') | KeyCode::Char('T') => self.action_stop_game(),
             KeyCode::Char('e') => self.action_launch_config(),
             KeyCode::Char('o') | KeyCode::Char('O') => self.action_profiles(),
+            KeyCode::Char('i') | KeyCode::Char('I') => self.action_import(),
             _ => {}
+        }
+    }
+
+    /// Pasted text goes into the text field being edited, as typed characters on one line (`\`
+    /// continuations joined, line breaks as spaces); it is ignored where keys are commands.
+    pub fn handle_paste(&mut self, text: &str) {
+        let accepts_text = self.is_add_mode()
+            || self.filter_cursor.is_some()
+            || matches!(&self.popup, Some(Popup::LaunchOptions(_) | Popup::Import(_)))
+            || matches!(&self.popup, Some(Popup::Profiles(p)) if p.name_input.is_some());
+        if !accepts_text {
+            return;
+        }
+        let text = text.replace("\\\r\n", " ").replace("\\\n", " ");
+        for c in text.trim_end().chars() {
+            let c = if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c };
+            self.handle_key(KeyCode::Char(c), KeyModifiers::NONE);
+        }
+    }
+
+    /// Import popup: type the source and press Enter; in the preview, type the profile name, `Tab`
+    /// picks a button, `Enter` runs it, `↑↓`/`PgUp`/`PgDn` scroll, `Esc` goes back to the source.
+    pub(super) fn handle_import_key(&mut self, key: KeyEvent) {
+        let page = self.import_view.page() as isize;
+        let Some(Popup::Import(popup)) = self.popup.as_mut() else {
+            return;
+        };
+        if popup.imported.is_none() {
+            match key.code {
+                KeyCode::Esc => self.popup = None,
+                KeyCode::Enter => self.read_import(),
+                _ => {
+                    if crate::input::edit_text(&mut popup.input, &mut popup.input_cursor, key) == Edit::Changed {
+                        popup.error = None;
+                    }
+                }
+            }
+            return;
+        }
+        let buttons = IMPORT_BUTTONS.len();
+        match key.code {
+            KeyCode::Esc => {
+                popup.imported = None;
+                popup.error = None;
+            }
+            KeyCode::Enter => {
+                let button = popup.button;
+                self.confirm_import(button);
+            }
+            KeyCode::Tab => popup.button = (popup.button + 1) % buttons,
+            KeyCode::BackTab => popup.button = (popup.button + buttons - 1) % buttons,
+            KeyCode::Up => self.import_view.scroll_by(-1),
+            KeyCode::Down => self.import_view.scroll_by(1),
+            KeyCode::PageUp => self.import_view.scroll_by(-page),
+            KeyCode::PageDown => self.import_view.scroll_by(page),
+            _ => {
+                if crate::input::edit_text(&mut popup.name, &mut popup.name_cursor, key) == Edit::Changed {
+                    popup.error = None;
+                }
+            }
         }
     }
 
@@ -582,6 +644,7 @@ impl App {
             Some(Popup::Menu) => self.scroll_by(ScrollTarget::Menu, direction),
             Some(Popup::FolderMenu) => self.scroll_by(ScrollTarget::FolderMenu, direction),
             Some(Popup::MissingReport) => self.report_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
+            Some(Popup::Import(_)) => self.import_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
             Some(_) => {}
             None => match self.current_tab {
                 Tab::Console => self.console_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
@@ -692,6 +755,12 @@ impl App {
                 self.close_launch_config(button == 0);
             }
             ClickTarget::ClearOption(option) => self.clear_config(option),
+            ClickTarget::ImportButton(button) => {
+                if let Some(Popup::Import(popup)) = self.popup.as_mut() {
+                    popup.button = button;
+                }
+                self.confirm_import(button);
+            }
             ClickTarget::Scrollbar(target) => {
                 self.scrollbar_drag = Some((target, area));
                 // The end cells are the ↑ / ↓ arrows: step by one; the track jumps.
@@ -750,6 +819,7 @@ impl App {
                 Self::scroll_list_state(&mut self.help_list_state, count, down);
             }
             ScrollTarget::Report => self.report_view.scroll_by(delta),
+            ScrollTarget::Import => self.import_view.scroll_by(delta),
             ScrollTarget::LaunchError => self.launch_error_view.scroll_by(delta),
         }
     }
@@ -777,6 +847,7 @@ impl App {
                 self.help_list_state.select(Some(at(last)));
             }
             ScrollTarget::Report => self.report_view.scroll_to(fraction),
+            ScrollTarget::Import => self.import_view.scroll_to(fraction),
             ScrollTarget::LaunchError => self.launch_error_view.scroll_to(fraction),
         }
     }

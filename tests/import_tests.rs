@@ -1,0 +1,158 @@
+//! Importing a setup from a launch command, a script or an engine log.
+
+use std::path::{Path, PathBuf};
+
+use uzdoom_loader::config::{AddonInfo, Config};
+use uzdoom_loader::import::{parse_command, parse_log, parse_source, Imported};
+
+fn temp_dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("uzdoom-loader-import-{}-{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn paths(v: &[&str]) -> Vec<PathBuf> {
+    v.iter().map(PathBuf::from).collect()
+}
+
+#[test]
+fn test_flatpak_command_with_wrapper_forwarding_and_post_args() {
+    let cmd = "DXVK_HUD=1 prime-run flatpak run --branch=stable --file-forwarding org.zdoom.UZDoom \
+               -iwad @@ /games/DOOM2.WAD @@ -skill 4 -warp 1 3 -file @@ /mods/a.pk3 '/mods/b c.pk3' @@ \
+               +map MAP01 -deh /mods/x.deh";
+    let imported = parse_command(cmd, Path::new("/cwd")).unwrap();
+    assert_eq!(
+        imported,
+        Imported {
+            source: "launch command".into(),
+            executable: Some("flatpak:org.zdoom.UZDoom".into()),
+            pre_args: Some("DXVK_HUD=1 prime-run".into()),
+            post_args: Some("+map MAP01 -deh /mods/x.deh".into()),
+            iwad: Some("/games/DOOM2.WAD".into()),
+            skill: Some(Some(4)),
+            warp: Some("1 3".into()),
+            files: paths(&["/mods/a.pk3", "/mods/b c.pk3"]),
+        }
+    );
+}
+
+#[test]
+fn test_plain_command_with_bare_files_and_relative_paths() {
+    // From a real shell history: files without -file, one relative to the current folder.
+    let cmd = r"gzdoom Pobrane/EDAY\ VANILLA\ .pk3 /usr/share/games/pb/Project_Brutality-master.pk3";
+    let imported = parse_command(cmd, Path::new("/home/u")).unwrap();
+    assert_eq!(imported.executable.as_deref(), Some("gzdoom"));
+    assert_eq!(imported.pre_args.as_deref(), Some(""));
+    assert_eq!(imported.iwad.as_deref(), Some(""), "no -iwad: engine default");
+    assert_eq!(imported.skill, Some(None));
+    assert_eq!(imported.files, paths(&["/home/u/Pobrane/EDAY VANILLA .pk3", "/usr/share/games/pb/Project_Brutality-master.pk3"]));
+}
+
+#[test]
+fn test_several_file_groups_and_custom_engine_path() {
+    let imported = parse_command("/opt/doom/uzdoom -file a.pk3 -skill 3 -file b.wad c.pk3", Path::new("/m")).unwrap();
+    assert_eq!(imported.executable.as_deref(), Some("/opt/doom/uzdoom"));
+    assert_eq!(imported.files, paths(&["/m/a.pk3", "/m/b.wad", "/m/c.pk3"]));
+    assert_eq!(imported.skill, Some(Some(3)));
+}
+
+#[test]
+fn test_console_line_and_unknown_engine() {
+    let imported = parse_command("$ [FAKE] gamemoderun gzdoom -file /m/a.pk3", Path::new("/")).unwrap();
+    assert_eq!(imported.executable.as_deref(), Some("gzdoom"));
+    assert_eq!(imported.pre_args.as_deref(), Some("gamemoderun"));
+    // An engine the loader doesn't know: the program before the first option.
+    let other = parse_command("prime-run /opt/x/mydoom -file /m/a.pk3", Path::new("/")).unwrap();
+    assert_eq!(other.executable.as_deref(), Some("/opt/x/mydoom"));
+    assert_eq!(other.pre_args.as_deref(), Some("prime-run"));
+    assert!(parse_command("-file a.pk3", Path::new("/")).is_err());
+    assert!(parse_command("gzdoom -file 'unterminated", Path::new("/")).is_err());
+}
+
+#[test]
+fn test_script_uses_last_engine_line_and_its_folder() {
+    let d = temp_dir("script");
+    let script = d.join("play.sh");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\n# old: gzdoom -file old.pk3\ncd somewhere\nexec flatpak run org.zdoom.UZDoom \\\n  -file mods/a.pk3 \\\n  +map E1M1\n",
+    )
+    .unwrap();
+    let imported = parse_source(&script.to_string_lossy(), Path::new("/elsewhere")).unwrap();
+    assert_eq!(imported.executable.as_deref(), Some("flatpak:org.zdoom.UZDoom"));
+    assert_eq!(imported.files, vec![d.join("mods/a.pk3")], "relative to the script's folder");
+    assert_eq!(imported.post_args.as_deref(), Some("+map E1M1"));
+}
+
+#[test]
+fn test_engine_log_lists_addons_after_the_iwad() {
+    // Shaped like UZDoom's own output (game.log): engine files, a resource it loads for the IWAD,
+    // the IWAD, more engine files, then the addons.
+    let log = "UZDoom version 5.0.4\n\
+        W_Init: Init WADfiles.\n\
+        adding /app/share/games/uzdoom/uzdoom.pk3, 734 lumps\n\
+        adding /app/share/games/uzdoom/game_support.pk3, 3310 lumps\n\
+        adding /steam/Ultimate Doom/rerelease/id24res.wad, 530 lumps\n\
+        adding /steam/Doom 2/base/DOOM2.WAD, 2919 lumps\n\
+        adding /app/share/games/uzdoom/lights.pk3, 7 lumps\n\
+        adding /app/share/games/uzdoom/brightmaps.pk3, 500 lumps\n\
+        adding /media/DOOM Pack/Lexicon 1.1/lexicon-base-v1.1.pk3, 65087 lumps\n\
+        adding /media/DOOM Pack/KETX, BUILD/pb_staging.pk3, 60866 lumps\n\
+        I_Init: Setting up machine state.\n";
+    let imported = parse_log(log).unwrap();
+    assert_eq!(imported.source, "engine log");
+    assert_eq!(imported.iwad.as_deref(), Some("/steam/Doom 2/base/DOOM2.WAD"));
+    assert_eq!(
+        imported.files,
+        paths(&["/media/DOOM Pack/Lexicon 1.1/lexicon-base-v1.1.pk3", "/media/DOOM Pack/KETX, BUILD/pb_staging.pk3"])
+    );
+    assert_eq!(imported.executable, None, "a log doesn't say how the engine was started");
+    assert!(parse_log("just some text\n").is_none());
+}
+
+#[test]
+fn test_import_setup_builds_a_profile_without_changing_the_current_setup() {
+    let d = temp_dir("setup");
+    let mods = d.join("mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    for name in ["known.pk3", "other.pk3", "new.pk3"] {
+        std::fs::write(mods.join(name), b"PWAD").unwrap();
+    }
+    let mut config = Config::default();
+    for (name, enabled) in [("other.pk3", true), ("known.pk3", false)] {
+        let path = mods.join(name).to_string_lossy().to_string();
+        config.addons.insert(path.clone(), AddonInfo { path: path.clone(), enabled });
+        config.addon_order.push(path);
+    }
+    config.settings.post_args = "+old".into();
+    let key = |name: &str| mods.join(name).to_string_lossy().to_string();
+
+    let imported = parse_command(
+        &format!("gzdoom -skill 2 -file {} {} {}", mods.join("new.pk3").display(), key("known.pk3"), d.join("gone.pk3").display()),
+        &d,
+    )
+    .unwrap();
+    let result = config.import_setup(&imported);
+
+    assert_eq!(result.added, [key("new.pk3")]);
+    assert_eq!(result.problems.len(), 1, "{:?}", result.problems);
+    assert!(result.problems[0].contains("gone.pk3"));
+    assert_eq!(result.profile.enabled, [key("new.pk3"), key("known.pk3")], "in the command's order");
+    assert_eq!(result.profile.addon_order[..2], [key("new.pk3"), key("known.pk3")]);
+    assert!(result.profile.addon_order.contains(&key("other.pk3")));
+    assert_eq!(result.profile.settings.executable, "gzdoom");
+    assert_eq!(result.profile.settings.skill, Some(2));
+    assert_eq!(result.profile.settings.post_args, "", "the command had no post args");
+
+    // The current setup is unchanged: the new file is there but disabled.
+    assert!(config.addons[&key("other.pk3")].enabled);
+    assert!(!config.addons[&key("known.pk3")].enabled);
+    assert!(!config.addons[&key("new.pk3")].enabled);
+    assert_eq!(config.settings.post_args, "+old");
+
+    config.apply_profile_data(&result.profile);
+    let enabled: Vec<String> = config.get_ordered_enabled().into_iter().map(|(k, _)| k).collect();
+    assert_eq!(enabled, [key("new.pk3"), key("known.pk3")]);
+    assert_eq!(config.settings.skill, Some(2));
+}

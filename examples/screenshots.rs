@@ -121,6 +121,17 @@ fn main() {
     shot(&mut app, &out, "profiles");
     press(&mut app, KeyCode::Esc);
 
+    let mods_dir = mods.display();
+    app.open_import(Some(&format!(
+        "gamemoderun flatpak run org.zdoom.UZDoom -iwad {home}/.local/share/games/doom/plutonia.wad -skill 4 \
+         -file {mods_dir}/maps/hell-gate.wad {mods_dir}/gameplay/smooth-weapons.pk3 {mods_dir}/hud/minimap.pk3 \
+         {home}/Downloads/new-monsters.pk3 +map MAP07",
+        home = home.display()
+    )));
+    shot(&mut app, &out, "import");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Esc);
+
     press(&mut app, KeyCode::Char('r'));
     for _ in 0..30 {
         std::thread::sleep(Duration::from_millis(50));
@@ -142,6 +153,9 @@ fn setup_demo_home(home: &Path) -> PathBuf {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, b"PWAD\0\0\0\0\0\0\0\0").unwrap();
     }
+    let downloads = home.join("Downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    fs::write(downloads.join("new-monsters.pk3"), b"PWAD\0\0\0\0\0\0\0\0").unwrap();
     let iwads = home.join(".local/share/games/doom");
     fs::create_dir_all(&iwads).unwrap();
     for name in ["doom2.wad", "freedoom2.wad", "plutonia.wad"] {
