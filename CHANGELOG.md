@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- The path inputs (`P`) start in the home folder (`~/`) and list its contents right away; typing or
+  pasting an absolute path replaces the `~/`, and an empty input lists `/`. The suggestions scroll with
+  the wheel and a scrollbar.
 - Save inspector (Launch History → Saves tab → `Enter`): reads a savegame's IWAD, map file and ACS
   modules and finds each module in your addons, in another version of one, or nowhere; lists the files
   to load in order, searches the folders next to your scan paths for missing versions, and takes the
@@ -36,6 +39,8 @@
   options and profiles) or reset everything, after saving a `config.json.before-clear-<time>` backup.
 
 ### Fixed
+- Path suggestions were empty in a folder with 50 or more hidden files, such as most home folders:
+  hidden and other files no longer count towards the limit (now 500).
 - The path input (`P`) is a closed box with the suggestions in their own box below it; the suggestions
   used to cover its bottom border.
 - Small terminals: the footer leaves out its least important key hints instead of cutting off

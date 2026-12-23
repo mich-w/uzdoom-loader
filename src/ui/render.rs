@@ -89,6 +89,8 @@ impl App {
         list_state.select(selected);
         let list = List::new(Self::render_suggestions_list(suggestions, selected)).block(block);
         f.render_stateful_widget(list, area, list_state);
+        let scrollbar_area = Rect { x: inner.right(), width: 1, ..inner };
+        draw_scrollbar(f, scrollbar_area, suggestions.len(), inner.height as usize, list_state.offset());
         Some(inner)
     }
 
@@ -1613,6 +1615,7 @@ impl App {
         f.render_widget(input_para, add_chunk);
 
         let mut suggestions_area = None;
+        let count = mode.suggestions.len();
         if mode.show_suggestions && !mode.suggestions.is_empty() {
             suggestions_area = Self::render_suggestions(
                 f,
@@ -1626,6 +1629,10 @@ impl App {
         self.add_hint_clicks(&title_clicks, add_chunk.x + 1, add_chunk.y, add_chunk.right().saturating_sub(1));
         if let Some(area) = suggestions_area {
             self.add_click(area, ClickTarget::SuggestionList);
+            if count > area.height as usize {
+                let scrollbar_area = Rect { x: area.right(), width: 1, ..area };
+                self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Suggestions));
+            }
         }
     }
 

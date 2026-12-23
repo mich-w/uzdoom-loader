@@ -91,7 +91,10 @@ pub const GAME_OUTPUT_POLL_MS: u64 = 50;
 pub const GAME_STOP_GRACE_MS: u64 = 3000;
 
 /// Maximum number of path suggestions listed in the add inputs
-pub const MAX_PATH_SUGGESTIONS: usize = 50;
+pub const MAX_PATH_SUGGESTIONS: usize = 500;
+
+/// What the path inputs start with, so the home folder is listed right away
+pub const PATH_INPUT_START: &str = "~/";
 
 /// File extensions to recognize as game addons
 pub const ADDON_EXTENSIONS: &[&str] = &["wad", "pk3"];

@@ -45,7 +45,7 @@ pub fn is_command_available(command: &str) -> bool {
 
 /// List entries of `search_base` (not recursive) whose names start with `pattern`, ignoring case.
 /// Directories (including symlinks to directories) get a trailing `/`.
-pub fn list_files(search_base: &std::path::Path, pattern: &str, max_results: usize) -> Vec<String> {
+pub fn list_files(search_base: &std::path::Path, pattern: &str) -> Vec<String> {
     let mut result = Vec::new();
     let pattern_lower = pattern.to_lowercase();
 
@@ -64,10 +64,6 @@ pub fn list_files(search_base: &std::path::Path, pattern: &str, max_results: usi
             result.push(format!("{}/", file_name));
         } else {
             result.push(file_name.to_string());
-        }
-
-        if result.len() >= max_results {
-            break;
         }
     }
     result

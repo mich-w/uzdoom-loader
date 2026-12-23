@@ -36,7 +36,7 @@ use crate::types::{
     COLOR_MESSAGE_TEXT, COLOR_MISSING_ADDON_NAME, COLOR_SELECTED_ADDON, COLOR_SELECTED_FOLDER,
     COLOR_SELECTION, COLOR_SUGGESTION_FILE, COLOR_SUGGESTION_FOLDER, COLOR_TEXT_FIELD_FOCUSED,
     COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT,
-    CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, MAX_PATH_SUGGESTIONS, FOOTER_HEIGHT,
+    CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, MAX_PATH_SUGGESTIONS, PATH_INPUT_START, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
     IMPORT_POPUP_WIDTH, MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
@@ -417,6 +417,7 @@ pub enum ScrollTarget {
     Import,
     History,
     Save,
+    Suggestions,
 }
 
 /// Key for a `[label]` hint, or `None` for hints that aren't a single key (e.g. `[←→]`, `[PgUp/PgDn]`).
@@ -469,30 +470,45 @@ pub struct AddMode {
 }
 
 impl AddMode {
+    /// An input starting in the home folder (`PATH_INPUT_START`), its contents suggested.
     pub fn new(show_suggestions: bool, folders_only: bool) -> Self {
-        AddMode {
-            input: String::new(),
-            cursor: 0,
+        let mut mode = AddMode {
+            input: PATH_INPUT_START.to_string(),
+            cursor: PATH_INPUT_START.chars().count(),
             suggestions: Vec::new(),
             selected_suggestion: None,
             show_suggestions,
             folders_only,
             error: None,
+        };
+        mode.refresh_suggestions();
+        mode
+    }
+
+    /// After a typed `/`: an absolute or `~/` path typed (or pasted) right after the starting `~/`
+    /// replaces it (`~//run` → `/run`, `~/~/doom` → `~/doom`).
+    pub fn restart_path(&mut self) {
+        if (self.cursor == 3 && self.input.starts_with("~//")) || (self.cursor == 4 && self.input.starts_with("~/~/")) {
+            self.input.drain(..2);
+            self.cursor -= 2;
         }
     }
 
-    /// Recompute suggestions for the current input and clear the highlight.
+    /// Recompute suggestions for the current input (empty: the root folder) and clear the highlight.
     pub fn refresh_suggestions(&mut self) {
         self.suggestions.clear();
         self.selected_suggestion = None;
-        let input = self.input.trim();
-        if !self.show_suggestions || input.is_empty() {
+        if !self.show_suggestions {
             return;
         }
+        let input = match self.input.trim() {
+            "" => "/",
+            input => input,
+        };
 
         let (search_base, pattern) = App::parse_path_parts(input);
         let show_hidden = pattern.starts_with('.');
-        for line in crate::utils::list_files(&search_base, &pattern, MAX_PATH_SUGGESTIONS) {
+        for line in crate::utils::list_files(&search_base, &pattern) {
             let is_folder = line.ends_with('/');
             let name = line.trim_end_matches('/');
             if (!show_hidden && name.starts_with('.'))
@@ -508,6 +524,8 @@ impl AddMode {
         }
         self.suggestions
             .sort_by(|a, b| b.is_folder.cmp(&a.is_folder).then_with(|| a.path.cmp(&b.path)));
+        // Only now: hidden and other files must not use up the limit.
+        self.suggestions.truncate(MAX_PATH_SUGGESTIONS);
     }
 
     /// Move the highlight; entering the list from the input picks the first (↓) or last (↑) entry.
@@ -524,7 +542,8 @@ impl AddMode {
         });
     }
 
-    /// Put the highlighted suggestion into the input. Returns false when nothing is highlighted.
+    /// Put the highlighted suggestion into the input (a `~/...` input stays one). Returns false when
+    /// nothing is highlighted.
     pub fn fill_selected(&mut self) -> bool {
         let Some(path) = self
             .selected_suggestion
@@ -533,7 +552,7 @@ impl AddMode {
         else {
             return false;
         };
-        self.input = path;
+        self.input = if self.input.trim_start().starts_with('~') { display_path(&path) } else { path };
         self.cursor = self.input.chars().count();
         self.error = None;
         self.refresh_suggestions();

@@ -381,6 +381,11 @@ impl App {
         if typed.is_empty() {
             return;
         }
+        if typed == PATH_INPUT_START {
+            // Only the starting text: don't scan the whole home folder because of a stray Enter.
+            mode.error = Some("type or pick a path (~ adds the whole home folder)".to_string());
+            return;
+        }
         let path = crate::input::expand_path(&typed);
         let folders_only = mode.folders_only;
 

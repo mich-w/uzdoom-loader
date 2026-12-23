@@ -82,6 +82,7 @@ tests/
   cli_tests.rs     the real binary: --launch (exec via a sh wrapper, --fake-launch printing), non-TTY output
   render_tests.rs  App::draw into ratatui's TestBackend: screen content per tab/popup, no panic at any size
   utils_tests.rs   is_command_available, resolve_game_exec
+  path_input_tests.rs path input start, suggestions and scrolling, with a fake $HOME
   import_tests.rs  command/script/log parsing, Config::import_setup
   history_tests.rs recording, save matching, finding saves, launch → import
   savegame_tests.rs zip/WAD reading, ACS libraries, module matching, nearby search
@@ -300,7 +301,10 @@ with Enter/Esc first. `Ctrl+C` quits from anywhere.
 
 All text fields (path inputs and Launch Options) go through `input::edit_text()`. In those modes, only
 `Esc`, `Tab`, `↑↓`, `Enter` (and ←→ on Launch Options selectors) are commands; every other key is text. Both path
-inputs are `Popup::AddPath(AddMode)` (`folders_only` tells them apart). Suggestions are refreshed on every edit, and
+inputs are `Popup::AddPath(AddMode)` (`folders_only` tells them apart). They start with `PATH_INPUT_START` (`~/`): a `/`
+typed right after it starts over at the root (`AddMode::restart_path`, so absolute paths can be typed or pasted), and
+Enter on the untouched start is refused, so a stray Enter doesn't scan the home folder. An empty input lists `/`.
+Suggestions are refreshed on every edit (filtered first, then cut to `MAX_PATH_SUGGESTIONS`), and
 nothing is highlighted until ↑/↓ is pressed, so Enter confirms the typed path by default. An invalid path
 keeps the input open and shows `AddMode::error` in its title. Launch Options (`Popup::LaunchOptions(LaunchOptionsEdit)`)
 edits `config.settings` in place, keeps a snapshot in `backup`, and restores

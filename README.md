@@ -36,7 +36,8 @@ uzdoom-loader --folder ~/games/doom/mods    # register a mod folder (scanned rec
 uzdoom-loader                               # later: just open the TUI
 ```
 
-You can also add folders or single files from inside the TUI with `P`.
+You can also add folders or single files from inside the TUI with `P`: it lists your home folder to pick
+from, or type or paste any path.
 
 1. Tick addons with `Space`, reorder with `W` / `S` (on a folder header this moves the whole group).
 2. Press `E` for **Launch Options**: pick the executable (Auto, each detected install, or *Custom* to

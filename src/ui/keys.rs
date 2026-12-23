@@ -26,6 +26,9 @@ impl App {
             _ => {
                 if crate::input::edit_text(&mut mode.input, &mut mode.cursor, key) == Edit::Changed {
                     mode.error = None;
+                    if key.code == KeyCode::Char('/') {
+                        mode.restart_path();
+                    }
                     mode.refresh_suggestions();
                 }
             }
@@ -425,7 +428,9 @@ impl App {
         if matches!(&self.popup, Some(Popup::Import(p)) if p.imported.is_none()) {
             text = crate::import::script_to_line(&text);
         }
-        for c in text.trim_end().chars() {
+        // A path pasted after the starting `~/` replaces it, also with spaces before it.
+        let text = if self.is_add_mode() { text.trim() } else { text.trim_end() };
+        for c in text.chars() {
             let c = if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c };
             self.handle_key(KeyCode::Char(c), KeyModifiers::NONE);
         }
@@ -699,7 +704,7 @@ impl App {
             }
             return;
         }
-        if matches!(self.popup, Some(Popup::LaunchOptions(_) | Popup::AddPath(_))) {
+        if matches!(self.popup, Some(Popup::LaunchOptions(_))) {
             return;
         }
         let direction: isize = match mouse.kind {
@@ -723,6 +728,7 @@ impl App {
             Some(Popup::Import(_)) => self.import_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
             Some(Popup::History(_)) => self.scroll_by(ScrollTarget::History, direction),
             Some(Popup::Save(_)) => self.save_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
+            Some(Popup::AddPath(_)) => self.scroll_by(ScrollTarget::Suggestions, direction),
             Some(_) => {}
             None => match self.current_tab {
                 Tab::Console => self.console_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
@@ -942,6 +948,11 @@ impl App {
                 }
             }
             ScrollTarget::Save => self.save_view.scroll_by(delta),
+            ScrollTarget::Suggestions => {
+                if let Some(mode) = self.active_path_input() {
+                    mode.select_suggestion(if down { 1 } else { -1 });
+                }
+            }
         }
     }
 
@@ -980,6 +991,11 @@ impl App {
                 }
             }
             ScrollTarget::Save => self.save_view.scroll_to(fraction),
+            ScrollTarget::Suggestions => {
+                if let Some(mode) = self.active_path_input().filter(|m| !m.suggestions.is_empty()) {
+                    mode.selected_suggestion = Some(at(mode.suggestions.len() - 1));
+                }
+            }
         }
     }
 
