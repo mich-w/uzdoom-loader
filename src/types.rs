@@ -127,9 +127,6 @@ pub const FOOTER_HEIGHT: u16 = 3;
 /// Height of the add mode input field
 pub const ADD_MODE_INPUT_HEIGHT: u16 = 3;
 
-/// Padding used when calculating suggestion and scrollbar areas
-pub const WIDGET_PADDING: u16 = 2;
-
 /// Whitespace padding around the title text in the header bar
 pub const TITLE_PADDING: &str = "   ";
 

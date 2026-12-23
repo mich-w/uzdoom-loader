@@ -401,6 +401,11 @@ fn test_click_suggestion_fills_input() {
     let mut app = app(config());
     press(&mut app, KeyCode::Char('p'));
     type_text(&mut app, &format!("{}/", dir.display()));
+    let screen = render(&mut app, 200, 24);
+    let rows: Vec<&str> = screen.lines().collect();
+    let input = rows.iter().position(|r| r.starts_with("│> ")).expect("the input row");
+    assert!(rows[input + 1].starts_with("└──") && rows[input + 1].ends_with("──┘"), "the input box is closed:\n{}", screen);
+    assert!(rows[input + 2].starts_with("┌ Suggestions"), "the suggestions have their own box:\n{}", screen);
     click_text(&mut app, 200, 24, "picked.pk3");
     assert_shows(&render(&mut app, 200, 24), &[&format!("{}/picked.pk3", dir.display())]);
 }

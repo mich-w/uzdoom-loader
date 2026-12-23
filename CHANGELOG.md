@@ -36,6 +36,8 @@
   options and profiles) or reset everything, after saving a `config.json.before-clear-<time>` backup.
 
 ### Fixed
+- The path input (`P`) is a closed box with the suggestions in their own box below it; the suggestions
+  used to cover its bottom border.
 - Small terminals: the footer leaves out its least important key hints instead of cutting off
   `[m]Menu`, `[H]elp` and `[Q]uit`; the header drops the counts before the engine status; the Import box
   and the welcome text wrap instead of being cut off.

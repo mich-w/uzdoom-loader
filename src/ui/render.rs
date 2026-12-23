@@ -75,31 +75,21 @@ impl App {
 
     pub(super) fn render_suggestions(
         f: &mut Frame,
-        add_chunk: ratatui::layout::Rect,
+        area: Rect,
         suggestions: &[AddSuggestion],
         selected: Option<usize>,
         title: &str,
         list_state: &mut ListState,
     ) -> Option<Rect> {
-        let sug_height = add_chunk.height.saturating_sub(WIDGET_PADDING);
-        if sug_height > 0 {
-            let sug_rect = ratatui::layout::Rect {
-                x: add_chunk.x,
-                y: add_chunk.y + WIDGET_PADDING,
-                width: add_chunk.width,
-                height: sug_height,
-            };
-
-            let sug_items = Self::render_suggestions_list(suggestions, selected);
-
-            list_state.select(selected);
-            let sug_block = Block::default().borders(Borders::ALL).title(title);
-            let inner = sug_block.inner(sug_rect);
-            let sug_list = List::new(sug_items).block(sug_block);
-            f.render_stateful_widget(sug_list, sug_rect, list_state);
-            return Some(inner);
+        let block = Block::default().borders(Borders::ALL).title(title);
+        let inner = block.inner(area);
+        if inner.is_empty() {
+            return None; // no room for a row between the borders
         }
-        None
+        list_state.select(selected);
+        let list = List::new(Self::render_suggestions_list(suggestions, selected)).block(block);
+        f.render_stateful_widget(list, area, list_state);
+        Some(inner)
     }
 
     pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
@@ -169,7 +159,7 @@ impl App {
 
         if is_add_mode {
             Layout::vertical([
-                Constraint::Length(ADD_MODE_INPUT_HEIGHT),
+                Constraint::Length(HEADER_HEIGHT),
                 Constraint::Length(tab_bar_height),
                 Constraint::Min(0),
             ])
@@ -1595,10 +1585,12 @@ impl App {
     }
 
     pub(super) fn render_add_mode(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
-        let add_chunk = chunks[2];
         if !self.is_add_mode() {
             return;
         }
+        // The input in its own box, the suggestions in another one below it.
+        let rows = Layout::vertical([Constraint::Length(ADD_MODE_INPUT_HEIGHT), Constraint::Min(0)]).split(chunks[2]);
+        let add_chunk = rows[0];
         self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
         let Some(Popup::AddPath(mode)) = self.popup.as_ref() else {
             return;
@@ -1624,7 +1616,7 @@ impl App {
         if mode.show_suggestions && !mode.suggestions.is_empty() {
             suggestions_area = Self::render_suggestions(
                 f,
-                add_chunk,
+                rows[1],
                 &mode.suggestions,
                 mode.selected_suggestion,
                 " Suggestions (↑↓ Pick, Enter Use, Tab Hide, Esc Cancel) ",
