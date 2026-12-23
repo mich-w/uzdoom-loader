@@ -199,20 +199,20 @@ impl App {
         let (exec_available, exec) = self.exec_available();
         let exec = exec.to_ascii_uppercase();
 
-        let mut spans = Vec::new();
-        spans.push(Span::raw(format!(
-            "  {} folder(s)  |  {} addon(s)  |  ",
-            folders, addons
-        )));
+        // Facts left out when the header is too narrow: highest number first.
+        let plural = |n: usize, one: &str, many: &str| format!("{} {}", n, if n == 1 { one } else { many });
+        let mut facts: Vec<(String, u8)> =
+            vec![(plural(folders, "folder", "folders"), 4), (plural(addons, "addon", "addons"), 3)];
         if let Some(profile) = &self.config.active_profile {
             let modified = if self.config.active_profile_modified() { "*" } else { "" };
-            spans.push(Span::raw(format!("Profile: {}{}  |  ", profile, modified)));
+            facts.push((format!("Profile: {}{}", profile, modified), 1));
         }
         let iwad = self.config.settings.iwad.trim();
         if !iwad.is_empty() {
             let title = crate::iwad::Iwad::from_path(Path::new(iwad)).title;
-            spans.push(Span::raw(format!("IWAD: {}  |  ", title)));
+            facts.push((format!("IWAD: {}", title), 2));
         }
+        let mut spans = Vec::new();
         if exec_available {
             spans.push(Span::styled(
                 format!("[{} DETECTED]", exec),
@@ -239,6 +239,26 @@ impl App {
         if let Some(mode) = mode {
             spans.push(Span::styled(mode, Style::reset().fg(COLOR_ADD_MODE_TEXT).add_modifier(MODIFIER_BOLD)));
         }
+        let fixed: usize = spans.iter().map(|s| s.width()).sum();
+        let width = chunks[0].width.saturating_sub(2) as usize;
+        let mut kept = vec![true; facts.len()];
+        let mut separator = "  |  ";
+        loop {
+            let used: usize = facts.iter().zip(&kept).filter(|(_, k)| **k).map(|((t, _), _)| t.chars().count() + separator.len()).sum();
+            if 2 + used + fixed <= width {
+                break;
+            }
+            if separator.len() > 3 {
+                separator = " | ";
+                continue;
+            }
+            match (0..facts.len()).filter(|&i| kept[i]).max_by_key(|&i| facts[i].1) {
+                Some(i) => kept[i] = false,
+                None => break,
+            }
+        }
+        let text: String = facts.iter().zip(&kept).filter(|(_, k)| **k).map(|((t, _), _)| format!("{}{}", t, separator)).collect();
+        spans.insert(0, Span::raw(format!("  {}", text)));
 
         let title_line = Line::from(vec![
             Span::styled(
@@ -338,24 +358,37 @@ impl App {
         let list_content_area = Rect {
             x: list_area.x.saturating_add(1),
             y: list_area.y.saturating_add(1),
-            width: list_area.width.saturating_sub(1),
+            width: list_area.width.saturating_sub(2),
             height: list_area.height.saturating_sub(2),
         };
 
-        let mut scrollbar_state = ScrollbarState::new(items.len()).position(self.selected_item);
-        self.add_click(list_scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Tree));
+        let visible = list_content_area.height as usize;
+        if items.len() > visible {
+            self.add_click(list_scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Tree));
+        }
 
         let list = List::new(list_items).style(Style::reset());
         f.render_widget(tree_block, list_area);
         f.render_stateful_widget(list, list_content_area, &mut self.list_state);
-        f.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                .begin_symbol(Some("↑"))
-                .end_symbol(Some("↓"))
-                .style(Style::reset()),
-            list_scrollbar_area,
-            &mut scrollbar_state,
-        );
+        draw_scrollbar(f, list_scrollbar_area, items.len(), visible, self.list_state.offset());
+        if self.is_welcome() && items.is_empty() {
+            let text = Style::reset().fg(COLOR_WELCOME_TEXT);
+            let welcome = vec![
+                Line::styled("No addons yet. Press [P] and type a folder (scanned recursively) or a .wad/.pk3 file.", text),
+                Line::default(),
+                Line::styled("Or import from the command line:", text),
+                Line::styled(
+                    "uzdoom-loader --folder ~/doom/mods  /path/to/addon.pk3",
+                    Style::reset().fg(COLOR_WELCOME_ERROR),
+                ),
+            ];
+            let area = Rect {
+                x: list_content_area.x + 1,
+                width: list_content_area.width.saturating_sub(2),
+                ..list_content_area
+            };
+            f.render_widget(Paragraph::new(welcome).wrap(ratatui::widgets::Wrap { trim: false }), area);
+        }
     }
 
     pub(super) fn build_list_items_owned(
@@ -366,21 +399,7 @@ impl App {
         missing_scan_paths: Vec<String>,
     ) -> Vec<ListItem<'static>> {
         if welcome && items.is_empty() {
-            return vec![
-                ListItem::new(Span::styled(
-                    " No addons yet. Press [P] and type a folder (scanned recursively) or a .wad/.pk3 file.",
-                    Style::reset().fg(COLOR_WELCOME_TEXT),
-                )),
-                ListItem::new(Span::styled("", Style::reset())),
-                ListItem::new(Span::styled(
-                    " Or import from the command line:",
-                    Style::reset().fg(COLOR_WELCOME_TEXT),
-                )),
-                ListItem::new(Span::styled(
-                    " uzdoom-loader --folder ~/doom/mods  /path/to/addon.pk3",
-                    Style::reset().fg(COLOR_WELCOME_ERROR),
-                )),
-            ];
+            return Vec::new(); // render_addons_content draws the welcome text instead
         }
 
         items
@@ -467,35 +486,37 @@ impl App {
         let rows = self
             .get_menu_commands()
             .iter()
-            .map(|(cmd, shortcut, _)| format!("{:<25} {}", cmd, shortcut))
+            .map(|(cmd, shortcut, _)| (*cmd, *shortcut))
             .collect();
-        let size = (ACTION_MENU_WIDTH, POPUP_HEIGHT_PERCENT);
-        self.render_list_popup(f, ListPopup::Menu, " Commands - [M] to close ", size, rows);
+        self.render_list_popup(f, ListPopup::Menu, " Commands - [M] to close ", ACTION_MENU_WIDTH, rows);
     }
 
     pub(super) fn render_help_popup(&mut self, f: &mut Frame) {
         let rows = Self::get_help_items()
             .iter()
-            .map(|(cmd, shortcut)| format!("{:<25} {}", cmd, shortcut))
+            .map(|(cmd, shortcut)| (*cmd, *shortcut))
             .collect();
-        let size = (HELP_MENU_WIDTH, POPUP_HEIGHT_PERCENT);
-        self.render_list_popup(f, ListPopup::Help, " Help - [H] to close ", size, rows);
+        self.render_list_popup(f, ListPopup::Help, " Help - [H] to close ", HELP_MENU_WIDTH, rows);
     }
 
     pub(super) fn render_folder_menu(&mut self, f: &mut Frame) {
         let rows = Self::get_folder_menu_commands()
             .iter()
-            .map(|(cmd, shortcut, _)| format!("{:<25} {}", cmd, shortcut))
+            .map(|(cmd, shortcut, _)| (*cmd, *shortcut))
             .collect();
-        let size = (ACTION_MENU_WIDTH, FOLDER_MENU_HEIGHT_PERCENT);
-        self.render_list_popup(f, ListPopup::FolderMenu, " Folder Commands - [M] to close ", size, rows);
+        self.render_list_popup(f, ListPopup::FolderMenu, " Folder Commands - [M] to close ", ACTION_MENU_WIDTH, rows);
     }
 
-    /// A centered list popup (`size` = width, fraction of the screen height) with the selection
-    /// highlighted, a scrollbar, and click regions. Clicking outside it closes it.
-    fn render_list_popup(&mut self, f: &mut Frame, which: ListPopup, title: &str, size: (u16, f64), rows: Vec<String>) {
+    /// A centered list popup of (label, key) rows in two columns, at least `width` wide (wider for long
+    /// rows) and as tall as its rows (a scrollbar when the screen is too short), with the selection
+    /// highlighted and click regions. Clicking outside it closes it.
+    fn render_list_popup(&mut self, f: &mut Frame, which: ListPopup, title: &str, width: u16, rows: Vec<(&str, &str)>) {
         let area = f.area();
-        let rect = Self::centered_rect(area, size.0, (area.height as f64 * size.1) as u16);
+        let label_width = rows.iter().map(|(label, _)| label.chars().count()).max().unwrap_or(0) + 2;
+        let key_width = rows.iter().map(|(_, key)| key.chars().count()).max().unwrap_or(0);
+        let rows: Vec<String> = rows.iter().map(|(label, key)| format!("{:<label_width$}{}", label, key)).collect();
+        let width = width.max((label_width + key_width + 3) as u16);
+        let rect = Self::centered_rect(area, width, (rows.len() as u16).saturating_add(2));
         f.render_widget(ClearRect::new(rect), rect);
 
         let (list_target, scroll_target) = match which {
@@ -511,9 +532,10 @@ impl App {
         self.add_click(rect, ClickTarget::Backdrop { closes: false });
         self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
         self.add_click(inner, list_target);
-        self.add_click(scrollbar_area, ClickTarget::Scrollbar(scroll_target));
-
         let count = rows.len();
+        if count > inner.height as usize {
+            self.add_click(scrollbar_area, ClickTarget::Scrollbar(scroll_target));
+        }
         let state = match which {
             ListPopup::Menu => &mut self.menu_list_state,
             ListPopup::Help => &mut self.help_list_state,
@@ -536,14 +558,7 @@ impl App {
 
         f.render_widget(block, rect);
         f.render_stateful_widget(List::new(items), inner, state);
-        let mut scrollbar_state = ScrollbarState::new(count).position(selected);
-        f.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                .begin_symbol(Some("↑"))
-                .end_symbol(Some("↓")),
-            scrollbar_area,
-            &mut scrollbar_state,
-        );
+        draw_scrollbar(f, scrollbar_area, count, inner.height as usize, state.offset());
     }
 
     pub(super) fn render_missing_report_popup(&mut self, f: &mut Frame) {
@@ -1169,8 +1184,10 @@ impl App {
         let list_area = Rect { width: parts[0].width.saturating_sub(1), ..parts[0] };
         let scrollbar_area = Rect { x: parts[0].right().saturating_sub(1), width: 1, ..parts[0] };
         self.add_click(list_area, ClickTarget::HistoryList);
-        self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::History));
         let count = rows.len();
+        if count > list_area.height as usize {
+            self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::History));
+        }
         let items: Vec<ListItem> = rows.into_iter().map(ListItem::new).collect();
         let Some(Popup::History(popup)) = self.popup.as_mut() else {
             return;
@@ -1178,12 +1195,7 @@ impl App {
         let state = if saves_tab { &mut popup.save_state } else { &mut popup.list_state };
         let list = List::new(items).highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED));
         f.render_stateful_widget(list, list_area, state);
-        let mut scrollbar_state = ScrollbarState::new(count).position(state.selected().unwrap_or(0));
-        f.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalRight).begin_symbol(Some("↑")).end_symbol(Some("↓")),
-            scrollbar_area,
-            &mut scrollbar_state,
-        );
+        draw_scrollbar(f, scrollbar_area, count, list_area.height as usize, state.offset());
         f.render_widget(
             Paragraph::new(std::iter::repeat_n('─', parts[1].width as usize).collect::<String>()),
             parts[1],
@@ -1368,8 +1380,20 @@ impl App {
             Some(Popup::Import(ImportPopup { imported: Some(imported), .. })) => Some(self.import_preview(imported)),
             _ => None,
         };
-        let height = if preview.is_some() { f.area().height.saturating_sub(4).max(14) } else { 14 };
-        let rect = Self::centered_rect(f.area(), 110, height);
+        // The input screen is as tall as its help text, wrapped to the popup's width.
+        let width = f.area().width.min(IMPORT_POPUP_WIDTH);
+        let help = "Examples:\n  flatpak run org.zdoom.UZDoom -iwad ~/doom/DOOM2.WAD -file mod.pk3 maps.wad +map MAP01\n  \
+            ~/bin/play-lexicon.sh   (a script: its last line that runs an engine)\n  \
+            ~/.local/state/uzdoom-loader/game.log   (the last game's output: IWAD and addons, in load order)\n\n\
+            The addons get enabled in that order, everything else disabled. A log doesn't show the \
+            executable or launch options, so those stay as they are.";
+        let help_rows = super::scroll_text::wrap_rows(help.lines(), width.saturating_sub(4) as usize);
+        let height = if preview.is_some() {
+            f.area().height.saturating_sub(4).max(14)
+        } else {
+            help_rows.len() as u16 + 7
+        };
+        let rect = Self::centered_rect(f.area(), width, height);
         f.render_widget(ClearRect::new(rect), rect);
         self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
         let title = Self::styled_title(if preview.is_some() {
@@ -1399,12 +1423,8 @@ impl App {
             if let Some(error) = &popup.error {
                 f.render_widget(Paragraph::new(format!(" {}", error)).style(error_style), rows[2]);
             }
-            let help = " Examples:\n   flatpak run org.zdoom.UZDoom -iwad ~/doom/DOOM2.WAD -file mod.pk3 maps.wad +map MAP01\n   \
-                ~/bin/play-lexicon.sh   (a script: its last line that runs an engine)\n   \
-                ~/.local/state/uzdoom-loader/game.log   (the last game's output: IWAD and addons, in load order)\n\n \
-                The addons get enabled in that order, everything else disabled. A log doesn't show the\n \
-                executable or launch options, so those stay as they are.";
-            f.render_widget(Paragraph::new(help).style(Style::reset().fg(COLOR_WELCOME_TEXT)), rows[3]);
+            let help_area = Rect { x: rows[3].x + 1, width: rows[3].width.saturating_sub(2), ..rows[3] };
+            f.render_widget(Paragraph::new(help_rows).style(Style::reset().fg(COLOR_WELCOME_TEXT)), help_area);
             return;
         };
 
@@ -1618,25 +1638,17 @@ impl App {
     }
 
     pub(super) fn render_footer(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
-        let footer_line = if self.is_welcome() && self.current_tab == Tab::Addons {
-            Self::styled_title(crate::types::FOOTER_WELCOME)
+        let footer = if self.is_welcome() && self.current_tab == Tab::Addons {
+            crate::types::footer_welcome()
         } else if self.current_tab == Tab::ScanPaths {
-            Self::styled_title(&crate::types::footer_scan_paths(
-                self.config.folders.len(),
-                self.config.selected_folder_count(),
-            ))
+            crate::types::footer_scan_paths(self.config.folders.len(), self.config.selected_folder_count())
         } else if self.current_tab == Tab::Console {
-            Self::styled_title(&crate::types::footer_console(
-                self.game.is_some(),
-                self.console_view.follow,
-            ))
+            crate::types::footer_console(self.game.is_some(), self.console_view.follow)
         } else {
-            Self::styled_title(&crate::types::footer_addons(
-                self.config.selected_count(),
-                self.config.total_count(),
-            ))
+            crate::types::footer_addons(self.config.selected_count(), self.config.total_count())
         };
         let area = chunks[4];
+        let footer_line = Self::styled_title(&footer.fit(area.width.saturating_sub(2) as usize));
         self.add_hint_clicks(&footer_line, area.x + 1, area.y + 1, area.right().saturating_sub(1));
         let footer = Paragraph::new(footer_line).block(Block::default().borders(Borders::ALL));
         f.render_widget(footer, area);
@@ -1732,10 +1744,11 @@ impl App {
                 .collect()
         };
 
-        let mut scrollbar_state =
-            ScrollbarState::new(folder_keys.len().max(1)).position(self.scan_selected);
+        let visible = folder_inner.height as usize;
         self.add_click(folder_inner, ClickTarget::ScanList);
-        self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::ScanPaths));
+        if folder_keys.len() > visible {
+            self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::ScanPaths));
+        }
 
         f.render_widget(folder_block, area);
         f.render_stateful_widget(
@@ -1743,12 +1756,6 @@ impl App {
             folder_inner,
             &mut self.folder_list_state,
         );
-        f.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                .begin_symbol(Some("↑"))
-                .end_symbol(Some("↓")),
-            scrollbar_area,
-            &mut scrollbar_state,
-        );
+        draw_scrollbar(f, scrollbar_area, folder_keys.len(), visible, self.folder_list_state.offset());
     }
 }

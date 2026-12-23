@@ -36,6 +36,14 @@
   options and profiles) or reset everything, after saving a `config.json.before-clear-<time>` backup.
 
 ### Fixed
+- Small terminals: the footer leaves out its least important key hints instead of cutting off
+  `[m]Menu`, `[H]elp` and `[Q]uit`; the header drops the counts before the engine status; the Import box
+  and the welcome text wrap instead of being cut off.
+- Text in the Save inspector, Import preview, launch error and Console wraps between words (it used to
+  break mid-word), and wrapped rows keep the line's indentation.
+- Scrollbars appear only when there is something to scroll, and their thumb shows the visible part.
+- The command menu and help are as tall as their contents (they used to need scrolling even on a big
+  screen), and the help's key column no longer shifts after long labels.
 - A Flatpak engine starts when the IWAD is a bare name (`doom2.wad`) or a file that's missing (e.g. on
   an unmounted drive): only existing files are forwarded, the rest is passed for the engine to find.
 - IWADs in the GZDoom Flatpak's `~/.var/app/org.zdoom.GZDoom/.config/gzdoom` are listed again.

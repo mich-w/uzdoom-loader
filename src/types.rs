@@ -76,11 +76,6 @@ pub const MODIFIER_BOLD: Modifier = Modifier::BOLD;
 pub const REPORT_WIDTH_PERCENT: f64 = 0.8;
 pub const REPORT_HEIGHT_PERCENT: f64 = 0.5;
 
-/// Menu and help popup height (as fraction of terminal height)
-pub const POPUP_HEIGHT_PERCENT: f64 = 0.6;
-
-/// Folder commands popup height (as fraction of terminal height)
-pub const FOLDER_MENU_HEIGHT_PERCENT: f64 = 0.4;
 
 /// Menu dimensions
 pub const ACTION_MENU_WIDTH: u16 = 70;
@@ -160,33 +155,110 @@ pub const MOUSE_SCROLL_LINES: usize = 3;
 /// Duration in milliseconds for double-click detection
 pub const MOUSE_DOUBLE_CLICK_MS: u64 = 500;
 
-pub const FOOTER_LEGEND_COMMON: &str = "[R]un | [Space]Toggle | [P]Add Path/Addon | [m]Menu | [Tab]Switch | [H]elp | [Q]uit ";
-
-/// Footer legend for the Addons tab
-pub fn footer_addons(selected: usize, total: usize) -> String {
-    format!(" Selected: {}/{} addons  |  [/]Filter | {} ", selected, total, FOOTER_LEGEND_COMMON)
+/// A footer: a status, then key hints, each with an importance: 0 always stays, higher numbers are left
+/// out first when the footer is too narrow.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Footer {
+    pub status: String,
+    pub hints: Vec<(&'static str, u8)>,
 }
 
-/// Footer legend for the Scan Paths tab
-pub fn footer_scan_paths(folders: usize, selected: usize) -> String {
-    format!(
-        " {} folder(s), {} checked  |  [Space]Check | [P]Add Folder | [R]escan | [Del]Remove | [m]Menu | [Tab]Switch | [H]elp | [Q]uit ",
-        folders, selected
-    )
+impl Footer {
+    /// The footer text for `width` columns: the least important hints (rightmost first among equals)
+    /// are left out until it fits.
+    pub fn fit(&self, width: usize) -> String {
+        let mut kept: Vec<bool> = vec![true; self.hints.len()];
+        loop {
+            let hints: Vec<&str> = self.hints.iter().zip(&kept).filter(|(_, k)| **k).map(|((h, _), _)| *h).collect();
+            let text = format!(" {}  |  {} ", self.status, hints.join(" | "));
+            if text.chars().count() <= width {
+                return text;
+            }
+            let drop = (0..self.hints.len())
+                .filter(|&i| kept[i] && self.hints[i].1 > 0)
+                .max_by_key(|&i| (self.hints[i].1, i));
+            match drop {
+                Some(i) => kept[i] = false,
+                None => return text,
+            }
+        }
+    }
 }
 
-/// Footer text for the Console tab with status indicators
-pub fn footer_console(running: bool, autoscroll: bool) -> String {
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{} {}", n, if n == 1 { one } else { many })
+}
+
+/// Footer for the Addons tab
+pub fn footer_addons(selected: usize, total: usize) -> Footer {
+    Footer {
+        status: format!("Selected: {}/{} addons", selected, total),
+        hints: vec![
+            ("[/]Filter", 3),
+            ("[R]un", 1),
+            ("[Space]Toggle", 2),
+            ("[P]Add Path/Addon", 2),
+            ("[m]Menu", 0),
+            ("[Tab]Switch", 3),
+            ("[H]elp", 0),
+            ("[Q]uit", 0),
+        ],
+    }
+}
+
+/// Footer for the Scan Paths tab
+pub fn footer_scan_paths(folders: usize, selected: usize) -> Footer {
+    Footer {
+        status: format!("{}, {} checked", plural(folders, "folder", "folders"), selected),
+        hints: vec![
+            ("[Space]Check", 2),
+            ("[P]Add Folder", 2),
+            ("[R]escan", 1),
+            ("[Del]Remove", 3),
+            ("[m]Menu", 0),
+            ("[Tab]Switch", 3),
+            ("[H]elp", 0),
+            ("[Q]uit", 0),
+        ],
+    }
+}
+
+/// Footer for the Console tab, with the game and autoscroll state
+pub fn footer_console(running: bool, autoscroll: bool) -> Footer {
     let status = if running { "●" } else { "○" };
     let scroll = if autoscroll { "ON" } else { "OFF" };
-    format!(
-        " Console {} | Autoscroll: {}  |  [R]un | [T]Stop | [↑↓/PgUp/PgDn]Scroll | [G]End | [A]utoscroll | [m]Menu | [H]elp | [Q]uit ",
-        status, scroll
-    )
+    Footer {
+        status: format!("Console {} | Autoscroll: {}", status, scroll),
+        hints: vec![
+            ("[R]un", 1),
+            ("[T]Stop", 1),
+            ("[↑↓/PgUp/PgDn]Scroll", 3),
+            ("[G]End", 2),
+            ("[A]utoscroll", 2),
+            ("[m]Menu", 0),
+            ("[H]elp", 0),
+            ("[Q]uit", 0),
+        ],
+    }
 }
 
-/// Footer legend for welcome/empty state
-pub const FOOTER_WELCOME: &str = " No addons yet  |  [P]Add Path/Addon | [R]un | [m]Menu | [Tab]Switch | [H]elp | [Q]uit ";
+/// Footer for the welcome screen (no addons yet)
+pub fn footer_welcome() -> Footer {
+    Footer {
+        status: "No addons yet".to_string(),
+        hints: vec![
+            ("[P]Add Path/Addon", 0),
+            ("[R]un", 2),
+            ("[m]Menu", 0),
+            ("[Tab]Switch", 3),
+            ("[H]elp", 0),
+            ("[Q]uit", 0),
+        ],
+    }
+}
+
+/// Width of the Import popup (narrower terminals: their width).
+pub const IMPORT_POPUP_WIDTH: u16 = 110;
 
 /// Rows PageUp/PageDown move in the Launch History.
 pub const HISTORY_PAGE_ROWS: usize = 10;

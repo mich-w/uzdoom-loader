@@ -205,6 +205,7 @@ fn setup_demo_home(home: &Path) -> PathBuf {
     std::env::set_var("XDG_CONFIG_HOME", home.join(".config"));
     std::env::set_var("XDG_STATE_HOME", home.join(".local/state"));
     std::env::set_var("TZ", "UTC"); // launch history times come out the same everywhere
+    std::env::set_current_dir(home).unwrap(); // the Import preview names it (relative paths)
     std::env::remove_var("DOOMWADDIR");
     std::env::remove_var("DOOMWADPATH");
     mods

@@ -69,7 +69,7 @@ src/
     keys.rs    keyboard + mouse dispatch per tab and popup
     render.rs  all drawing
     scroll_text.rs ScrollText: wrapped, row-scrolled text box (Console, launch error, missing report)
-  types.rs   colors, modifiers, layout sizes, timings, footer strings, ADDON_EXTENSIONS
+  types.rs   colors, modifiers, layout sizes, timings, footers (`Footer::fit`), ADDON_EXTENSIONS
   utils.rs   is_command_available(), list_files() (path suggestions), resolve_game_exec()
   log.rs     log file path + opening
 tests/
@@ -314,9 +314,15 @@ hit-testing uses `ListState::offset()`. Tree operations use `cursor_anchor()` / 
 the cursor back on the same addon or the header of the same run (a folder can have several headers)
 after the tree changes; an addon hidden by a collapse lands on its run's header. The Console, the launch error
 popup and the missing report each scroll through a `ScrollText` (`ui/scroll_text.rs`: `console_view`,
-`launch_error_view`, `report_view`). It wraps the text to the box width when drawn (`wrap_rows`, which renders ANSI colors through
-`ansi::styled_runs` and drops other escapes, so game output never reaches the terminal raw), scrolls
+`launch_error_view`, `report_view`). It wraps the text to the box width when drawn (`wrap_rows`: at the last
+space that fits, continuation rows indented like the line; ANSI colors go through
+`ansi::styled_runs` and other escapes are dropped, so game output never reaches the terminal raw), scrolls
 in display rows, and with `follow` set stays at the bottom (scrolling to the bottom turns it back on).
+Every scrollbar is drawn by `draw_scrollbar` (thumb = the visible part, nothing when everything fits;
+lists register their scrollbar click region only then). The footer is a `types::Footer` (status + hints
+with an importance) and `Footer::fit` leaves out the least important hints for narrow terminals; the
+header likewise drops the folder/addon counts, then the IWAD. The command menu, folder menu and help
+(`render_list_popup`) are as tall as their rows, with the key column after the longest label.
 `get_menu_commands()` depends on the tab, and the Console gets a short menu.
 
 The tree filter (`App::filter`, edited while `filter_cursor` is `Some`) is applied in

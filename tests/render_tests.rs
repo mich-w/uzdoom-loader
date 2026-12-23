@@ -65,7 +65,7 @@ fn test_addons_tab() {
     let screen = render(&mut app(config()), 100, 24);
     assert_shows(
         &screen,
-        &["UZDOOM LOADER", "3 addon(s)", "Addons (in load order)", "[x] brutal.pk3", "[ ] maps.wad", "Selected: 2/3"],
+        &["UZDOOM LOADER", "3 addons", "Addons (in load order)", "[x] brutal.pk3", "[ ] maps.wad", "Selected: 2/3"],
     );
     assert!(!screen.contains("/doom/mods/brutal.pk3"), "addons are shown by file name");
 }
@@ -526,7 +526,7 @@ fn test_delete_folder_while_filtering_keeps_hidden_addons() {
     assert_shows(&screen, &["Deleted 2 matching addon(s) from /doom/mods"]);
     press(&mut app, KeyCode::Esc); // clear the filter
     let screen = render(&mut app, 100, 24);
-    assert_shows(&screen, &["maps.wad", "1 addon(s)"]);
+    assert_shows(&screen, &["maps.wad", "1 addon "]);
     assert!(!screen.contains("brutal.pk3") && !screen.contains("hud.pk3"), "{}", screen);
 }
 
@@ -596,9 +596,11 @@ fn test_footer_hint_click_while_typing_filter_is_a_command() {
     press(&mut app, KeyCode::Char('/'));
     type_text(&mut app, "pk");
     click_text(&mut app, 140, 24, "[H]elp");
+    assert_shows(&render(&mut app, 140, 24), &["Help - [H] to close"]);
+    press(&mut app, KeyCode::Esc);
     let screen = render(&mut app, 140, 24);
     assert!(!screen.contains("filter: pkh"), "the click was typed into the filter:\n{}", screen);
-    assert_shows(&screen, &["filter: pk", "Help"]);
+    assert_shows(&screen, &["filter: pk"]);
 }
 
 #[test]
@@ -947,4 +949,51 @@ fn test_saves_tab_and_save_inspector() {
     let enabled: Vec<String> = config.get_ordered_enabled().into_iter().map(|(_, p)| p.file_name().unwrap().to_string_lossy().into()).collect();
     assert_eq!(enabled, ["core.pk3"], "reopened: the earlier search result is not kept");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_scrollbars_only_when_the_list_overflows() {
+    let mut app = app(config());
+    let screen = render(&mut app, 100, 24);
+    assert!(!screen.contains('↑'), "3 addons fit, so no scrollbar:\n{}", screen);
+    press(&mut app, KeyCode::Char('m'));
+    assert!(!render(&mut app, 100, 40).contains('↑'), "the menu is as tall as its commands");
+    let screen = render(&mut app, 100, 12);
+    assert!(screen.contains('↑') && screen.contains('↓'), "a menu taller than the screen scrolls:\n{}", screen);
+}
+
+#[test]
+fn test_footer_and_header_fit_a_narrow_terminal() {
+    let mut wide = app(config());
+    let mut config = config();
+    config.save_profile("a-rather-long-profile-name");
+    config.settings.iwad = "/doom/plutonia.wad".to_string();
+    let mut app = app(config);
+    let screen = render(&mut app, 80, 24);
+    assert_shows(&screen, &["[m]Menu", "[H]elp", "[Q]uit", "[R]un", "Profile: a-rather-long-profile-name* | [UZDOOM"]);
+    assert!(screen.contains("UZDOOM DETECTED]") || screen.contains("UZDOOM NOT FOUND]"), "{}", screen);
+    assert!(!screen.contains("0 folders"), "the counts, then the IWAD, go first when the header is too narrow:\n{}", screen);
+    assert!(!screen.contains("[Tab]Switch"), "the least important hints go first:\n{}", screen);
+    click_text(&mut app, 80, 24, "[H]elp");
+    assert_shows(&render(&mut app, 80, 24), &["Help - [H] to close"]);
+
+    let screen = render(&mut wide, 140, 24);
+    assert_shows(&screen, &["[Tab]Switch", "[/]Filter", "0 folders  |  3 addons"]);
+}
+
+#[test]
+fn test_text_wraps_at_words_and_keeps_its_indent() {
+    let mut import = app(config());
+    let mut app = app(config());
+    let words: Vec<String> = (1..=40).map(|i| format!("word{:02}", i)).collect();
+    app.open_import(Some(&format!("uzdoom -file /doom/mods/hud.pk3 +echo {}", words.join(" "))));
+    let screen = render(&mut app, 60, 30);
+    for word in &words {
+        assert!(screen.contains(word.as_str()), "{} was split:\n{}", word, screen);
+    }
+
+    press(&mut import, KeyCode::Char('i'));
+    let screen = render(&mut import, 80, 24);
+    // The help text is wrapped to the box (nothing cut off) and continuation rows stay indented.
+    assert_shows(&screen, &["so those stay as they are.", "│   +map MAP01"]);
 }

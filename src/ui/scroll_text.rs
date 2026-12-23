@@ -68,20 +68,30 @@ impl ScrollText {
         let visible: Vec<Line> = rows.into_iter().skip(self.offset).take(self.height).collect();
         f.render_widget(Paragraph::new(visible).style(style), area);
 
-        let mut scrollbar_state = ScrollbarState::new(max + 1)
-            .viewport_content_length(self.height)
-            .position(self.offset);
-        f.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                .begin_symbol(Some("↑"))
-                .end_symbol(Some("↓")),
-            scrollbar_area,
-            &mut scrollbar_state,
-        );
+        draw_scrollbar(f, scrollbar_area, self.rows, self.height, self.offset);
     }
 }
 
-/// Split lines into display rows of at most `width` chars, keeping the colors of ANSI escape codes and
+/// Draw a vertical scrollbar in `area` for `total` rows of which `visible` are shown from `offset`, the
+/// thumb covering the visible part. Nothing is drawn when everything fits.
+pub(super) fn draw_scrollbar(f: &mut Frame, area: Rect, total: usize, visible: usize, offset: usize) {
+    if total <= visible || area.height == 0 || area.width == 0 {
+        return;
+    }
+    let max = total - visible;
+    let mut state = ScrollbarState::new(max + 1).viewport_content_length(visible).position(offset.min(max));
+    f.render_stateful_widget(
+        Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .begin_symbol(Some("↑"))
+            .end_symbol(Some("↓"))
+            .style(Style::reset()),
+        area,
+        &mut state,
+    );
+}
+
+/// Split lines into display rows of at most `width` chars, broken after the last space that fits (a
+/// word longer than the row is cut) and indented like the line, keeping the colors of ANSI escape codes and
 /// dropping other escapes and control characters (`ansi::styled_runs`; tabs become 4 spaces). Empty
 /// lines are kept.
 pub(super) fn wrap_rows<'a>(lines: impl Iterator<Item = &'a str>, width: usize) -> Vec<Line<'static>> {
@@ -95,8 +105,14 @@ pub(super) fn wrap_rows<'a>(lines: impl Iterator<Item = &'a str>, width: usize) 
         if cells.is_empty() {
             rows.push(Line::default());
         }
-        for chunk in cells.chunks(width) {
+        // Continuation rows keep the line's indentation (unless that leaves too little room).
+        let indent = cells.iter().take_while(|(c, _)| *c == ' ').count();
+        let indent = if indent * 2 < width { indent } else { 0 };
+        for (i, chunk) in word_chunks(&cells, width, width - indent).into_iter().enumerate() {
             let mut spans: Vec<Span<'static>> = Vec::new();
+            if i > 0 && indent > 0 {
+                spans.push(Span::raw(" ".repeat(indent)));
+            }
             let mut text = String::new();
             let mut style = chunk[0].1;
             for &(c, cell_style) in chunk {
@@ -109,6 +125,37 @@ pub(super) fn wrap_rows<'a>(lines: impl Iterator<Item = &'a str>, width: usize) 
             spans.push(Span::styled(text, style));
             rows.push(Line::from(spans));
         }
+    }
+    rows
+}
+
+/// `cells` cut into rows of at most `width` (the first) or `next_width` (the others; both ≥ 1): each
+/// row ends before the last space that fits (after the indentation), which is dropped; a row with no
+/// such space is cut at the width.
+fn word_chunks<T: Copy>(cells: &[(char, T)], width: usize, next_width: usize) -> Vec<&[(char, T)]> {
+    let mut rows = Vec::new();
+    let mut rest = cells;
+    loop {
+        let width = if rows.is_empty() { width } else { next_width };
+        if rest.len() <= width {
+            break;
+        }
+        // Not a space of the indentation: that would leave a blank row.
+        let indent = rest.iter().take_while(|(c, _)| *c == ' ').count();
+        let space = (indent + 1..=width).rev().find(|&i| rest[i].0 == ' ');
+        match space {
+            Some(i) => {
+                rows.push(&rest[..i]);
+                rest = &rest[i + 1..];
+            }
+            None => {
+                rows.push(&rest[..width]);
+                rest = &rest[width..];
+            }
+        }
+    }
+    if !rest.is_empty() {
+        rows.push(rest);
     }
     rows
 }
