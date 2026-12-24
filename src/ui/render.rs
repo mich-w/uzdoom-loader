@@ -1768,6 +1768,13 @@ impl App {
         f.render_widget(console_block, area);
         let lines = self.console_output.iter().map(String::as_str);
         self.console_view.render(f, lines, console_inner, scrollbar_area, Style::reset());
+        if self.console_output.is_empty() {
+            let hint = Paragraph::new("The game's output shows up here. Press [R] to launch it with the enabled addons.")
+                .style(Style::reset().fg(COLOR_WELCOME_TEXT))
+                .wrap(ratatui::widgets::Wrap { trim: false });
+            let area = Rect { x: console_inner.x + 1, width: console_inner.width.saturating_sub(2), ..console_inner };
+            f.render_widget(hint, area.intersection(console_inner));
+        }
     }
 
     pub(super) fn render_scan_paths_tab(&mut self, f: &mut Frame, area: ratatui::layout::Rect) {

@@ -1314,3 +1314,12 @@ fn test_clashing_addons_are_marked_in_the_tree() {
     assert!(!render(&mut app, 120, 30).contains(" ! "));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_empty_console_says_how_to_launch() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::BackTab);
+    assert_shows(&render(&mut app, 100, 24), &["Press [R] to launch it"]);
+    press(&mut app, KeyCode::Char('r'));
+    assert!(!render(&mut app, 100, 24).contains("Press [R] to launch it"));
+}

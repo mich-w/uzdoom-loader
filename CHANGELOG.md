@@ -5,6 +5,7 @@
 ### Added
 - Conflict check: enabled addons that have the same map, or are two versions of the same mod, are marked in the
   list with what clashes.
+- The empty Console says how to launch the game.
 - More addon types: `.pk7`, `.zip` (scans take only the ones that look like a mod) and DeHackEd patches
   (`.deh`, `.bex`), which are passed with `-deh`.
 - Addon details (`V`): path, size, date, maps, ACS libraries, number of classes and the profiles using it.
