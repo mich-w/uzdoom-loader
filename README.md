@@ -113,7 +113,7 @@ launches. **Launch anyway** goes on; it won't ask again for the same addons unti
 
 | Where           | Keys                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------- |
-| Everywhere      | `Tab` switch tab · `R` launch · `T` stop · `E` launch options · `O` profiles · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
+| Everywhere      | `Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
 | Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove · `P` add path |
 | Scan Paths      | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current             |
 | Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |

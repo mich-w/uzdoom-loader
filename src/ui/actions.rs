@@ -64,6 +64,8 @@ impl App {
             MenuAction::DeselectAll => self.action_deselect_all(),
             MenuAction::Delete => self.action_delete(),
             MenuAction::LaunchDoom => self.action_launch_doom(),
+            MenuAction::Relaunch => self.action_relaunch(),
+            MenuAction::Undo => self.action_undo(),
             MenuAction::AddAddon => self.action_add_addon(),
             MenuAction::ToggleSuggestions => self.action_toggle_suggestions(),
             MenuAction::RescanMissing => self.action_rescan_missing(),
@@ -82,12 +84,21 @@ impl App {
         match self.current_item() {
             Some(TreeItem::Folder { .. }) if self.is_filtering() => {
                 let keys = self.listed_under_cursor_header();
+                self.remember("toggle the listed addons");
                 self.config.toggle_group(&keys);
             }
-            Some(TreeItem::Folder { name, .. }) => self.config.toggle_addons_in_folder(&name),
-            Some(TreeItem::File { name, .. }) => self.config.toggle_addon(&name),
+            Some(TreeItem::Folder { name, .. }) => {
+                self.remember(format!("toggle folder {}", display_path(&name)));
+                self.config.toggle_addons_in_folder(&name);
+            }
+            Some(TreeItem::File { name, .. }) => self.toggle_addon(&name),
             None => {}
         }
+    }
+
+    pub(super) fn toggle_addon(&mut self, key: &str) {
+        self.remember(format!("toggle {}", self.config.addon_label(key)));
+        self.config.toggle_addon(key);
     }
 
     /// Addons listed right under the folder header at the cursor (with a filter: only the matching ones).
@@ -179,6 +190,7 @@ impl App {
         if self.refuse_reorder_while_filtering() {
             return;
         }
+        self.remember("change the load order");
         let items = self.get_tree_items();
         match items.get(self.selected_item) {
             Some(TreeItem::Folder { .. }) => {
@@ -223,6 +235,7 @@ impl App {
     }
 
     fn set_visible_enabled(&mut self, enabled: bool) {
+        self.remember(if enabled { "select all" } else { "deselect all" });
         if !self.is_filtering() {
             self.config.set_all_enabled(enabled);
             return;
@@ -243,6 +256,11 @@ impl App {
     }
 
     pub(super) fn action_delete(&mut self) {
+        match self.current_item() {
+            Some(TreeItem::Folder { name, .. }) => self.remember(format!("delete {}", display_path(&name))),
+            Some(TreeItem::File { label, .. }) => self.remember(format!("delete {}", label)),
+            None => {}
+        }
         self.message = match self.current_item() {
             Some(TreeItem::Folder { name, .. }) if self.is_filtering() => {
                 // Only the matching addons listed under this header, never the ones the filter hides.
@@ -251,20 +269,20 @@ impl App {
                     self.config.delete_addon(key);
                 }
                 self.sync_selection(&self.get_tree_items());
-                format!("Deleted {} matching addon(s) from {}", keys.len(), name)
+                format!("Deleted {} matching addon{} from {} (Ctrl+Z undoes)", keys.len(), plural_s(keys.len()), name)
             }
             Some(TreeItem::Folder { name, .. }) => {
                 let was_scan_path = self.config.folders.contains_key(&name);
                 self.config.delete_folder(&name);
                 if was_scan_path {
-                    format!("Removed scan path {} and its addons", name)
+                    format!("Removed scan path {} and its addons (Ctrl+Z undoes)", name)
                 } else {
-                    format!("Deleted folder {}", name)
+                    format!("Deleted folder {} (Ctrl+Z undoes)", name)
                 }
             }
             Some(TreeItem::File { name, .. }) => {
                 self.config.delete_addon(&name);
-                format!("Deleted {}", name)
+                format!("Deleted {} (Ctrl+Z undoes)", name)
             }
             None => return,
         };
@@ -347,6 +365,7 @@ impl App {
         self.filter_cursor = None;
         self.select_item(0);
         self.scan_selected = 0;
+        self.undo_steps.clear(); // the backup has it all, profiles included
         let saved = self.config.save(&self.config_file);
         let what = if option == 0 { "Cleared:" } else { "Reset the config:" };
         self.message = format!(
@@ -368,7 +387,77 @@ impl App {
             .as_ref()
             .and_then(|name| self.config.profiles.keys().position(|n| n == name));
         popup.list_state.select(Some(active.unwrap_or(0)));
+        for launch in self.launches() {
+            if let Some(profile) = launch.profile {
+                popup.last_played.insert(profile, launch.started); // oldest first: the last one stays
+            }
+        }
         self.popup = Some(Popup::Profiles(popup));
+    }
+
+    /// Profiles, typing the name for a new one from the current setup.
+    pub(super) fn action_new_profile(&mut self) {
+        self.message.clear();
+        self.action_profiles();
+        if let Some(Popup::Profiles(popup)) = self.popup.as_mut() {
+            popup.name_input = Some(NameInput { text: String::new(), cursor: 0, renaming: None });
+        }
+    }
+
+    /// Launch exactly what the last launch did: its engine, launch options and addons.
+    pub(super) fn action_relaunch(&mut self) {
+        if self.game.is_some() {
+            return self.run_uzdoom(); // says that it is running
+        }
+        let Some(last) = self.launches().pop() else {
+            self.message = "Nothing was launched yet.".to_string();
+            return;
+        };
+        let gone = last.addons.iter().filter(|a| !self.fake_launch && !Path::new(a).is_file()).count();
+        if gone > 0 {
+            self.message =
+                format!("Not launched: {} addon{} of the last launch can't be found.", gone, plural_s(gone));
+            return;
+        }
+        let setup = self.launch_setup(&last);
+        match self.load_setup(&setup, "load the last launch") {
+            Ok(()) => {
+                if let Some(profile) = last.profile.filter(|p| self.config.profiles.contains_key(p)) {
+                    self.config.active_profile = Some(profile);
+                }
+                self.run_uzdoom();
+            }
+            Err(e) => self.message = format!("Not launched, can't use {}", e),
+        }
+    }
+
+    /// A launch as an import; its engine is left out when that's the one in use anyway (e.g. detected).
+    fn launch_setup(&self, launch: &crate::history::Launch) -> crate::import::Imported {
+        let mut setup = crate::history::to_imported(launch);
+        if setup.executable.as_ref() == Some(&self.game_exec()) {
+            setup.executable = None;
+        }
+        setup
+    }
+
+    /// Make `setup` the current one (undoable as `label`); the active profile stays if nothing changes.
+    /// Fails, changing nothing, when one of its files can't be an addon.
+    fn load_setup(&mut self, setup: &crate::import::Imported, label: &str) -> Result<(), String> {
+        let anchor = self.cursor_anchor();
+        let old = self.config.clone();
+        let result = self.config.import_setup(setup);
+        if !result.problems.is_empty() {
+            return Err(result.problems.join(", "));
+        }
+        self.config.apply_profile_data(&result.profile);
+        let changed = |c: &Config| (c.get_ordered_enabled(), c.settings.clone());
+        if changed(&old) != changed(&self.config) {
+            self.config.active_profile = None;
+        }
+        self.push_undo(label.to_string(), old, true);
+        self.config.check_addon_paths();
+        self.reselect(anchor);
+        Ok(())
     }
 
     /// Open the Launch History, newest launch selected (or `row`).
@@ -473,12 +562,7 @@ impl App {
             if files.iter().all(|f| f.is_file())
                 && crate::savegame::load_problems(&report.save, &files, Some(launch), &[]).is_empty()
             {
-                let mut setup = crate::history::to_imported(launch);
-                // The engine it ran is the one in use (e.g. auto-detected): leave the setting alone.
-                if setup.executable.as_ref() == Some(&self.game_exec()) {
-                    setup.executable = None;
-                }
-                return Some(setup);
+                return Some(self.launch_setup(launch));
             }
         }
         report.complete().then(|| crate::savegame::to_imported(report, &self.known_iwads()))
@@ -504,22 +588,11 @@ impl App {
             self.popup = Some(Popup::Save(popup));
             return;
         }
-        let anchor = self.cursor_anchor();
-        let result = self.config.import_setup(&setup);
-        if !result.problems.is_empty() {
-            popup.status = Some(format!("Not launched, can't use {}", result.problems.join(", ")));
+        if let Err(e) = self.load_setup(&setup, "load the save's setup") {
+            popup.status = Some(format!("Not launched, can't use {}", e));
             self.popup = Some(Popup::Save(popup));
             return;
         }
-        // Keep the active profile when it already is this setup.
-        let before = (self.config.get_ordered_enabled(), self.config.settings.clone());
-        self.config.apply_profile_data(&result.profile);
-        if before != (self.config.get_ordered_enabled(), self.config.settings.clone()) {
-            self.config.active_profile = None;
-        }
-        self.config.check_addon_paths();
-        self.reselect(anchor);
-        self.popup = None;
         self.start_game(Some(&save));
     }
 
@@ -796,6 +869,9 @@ impl App {
             return;
         }
         self.popup = None;
+        if button != IMPORT_SAVE {
+            self.remember_setup("import a setup");
+        }
         let anchor = self.cursor_anchor();
         let result = self.config.import_setup(&imported);
         let count = result.profile.enabled.len();
@@ -833,6 +909,7 @@ impl App {
     }
 
     pub(super) fn load_profile(&mut self, name: &str) {
+        self.remember_setup(format!("load profile '{}'", name));
         let anchor = self.cursor_anchor();
         self.message = match self.config.apply_profile(name) {
             Some(0) => format!("Loaded profile '{}'.", name),
@@ -909,6 +986,7 @@ impl App {
         let mut commands = if self.current_tab == Tab::Console {
             vec![
                 ("Launch", "R   ", MenuAction::LaunchDoom),
+                ("Repeat Last Launch", "Shift+R", MenuAction::Relaunch),
                 ("Launch Options", "E   ", MenuAction::LaunchConfig),
                 ("Toggle Autoscroll", "A   ", MenuAction::ToggleConsoleAutoscroll),
                 ("Profiles", "O   ", MenuAction::Profiles),
@@ -926,7 +1004,9 @@ impl App {
                 ("Select All", "A   ", MenuAction::SelectAll),
                 ("Deselect All", "D   ", MenuAction::DeselectAll),
                 ("Delete", "Del ", MenuAction::Delete),
+                ("Undo", "Ctrl+Z", MenuAction::Undo),
                 ("Launch", "R   ", MenuAction::LaunchDoom),
+                ("Repeat Last Launch", "Shift+R", MenuAction::Relaunch),
                 ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
                 ("Toggle Path Suggestions", "    ", MenuAction::ToggleSuggestions),
                 ("Check Missing Files", "    ", MenuAction::RescanMissing),
@@ -959,11 +1039,14 @@ impl App {
             ("Select All", "A"),
             ("Deselect All", "D"),
             ("Delete", "Delete"),
+            ("Undo", "Ctrl+Z"),
             ("Launch Game", "R"),
+            ("Repeat the Last Launch", "Shift+R"),
             ("Stop Game", "T"),
             ("Add Addon/Folder", "P"),
             ("Launch Options (engine, IWAD, skill, args)", "E"),
             ("Profiles (save/load setups)", "O"),
+            ("Save the Setup as a Profile", "N"),
             ("Import Launch Command / Script / Game Log", "I"),
             ("Launch History (restore a save's addons)", "L"),
             ("Toggle Menu", "M"),

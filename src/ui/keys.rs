@@ -61,6 +61,10 @@ impl App {
             self.handle_filter_key(event);
             return;
         }
+        if key == KeyCode::Char('z') && modifiers.contains(KeyModifiers::CONTROL) {
+            self.action_undo();
+            return;
+        }
         if key == KeyCode::Tab || key == KeyCode::BackTab {
             self.current_tab = if key == KeyCode::Tab {
                 self.current_tab.next()
@@ -296,7 +300,7 @@ impl App {
             KeyCode::Char('a') => self.config.select_all_folders(),
             KeyCode::Char('d') => self.config.deselect_all_folders(),
             KeyCode::Char('p') | KeyCode::Char('P') => self.enter_folder_add_mode(),
-            KeyCode::Char('r') | KeyCode::Char('R') => self.rescan_scan_paths(),
+            KeyCode::Char('r') => self.rescan_scan_paths(),
             KeyCode::Delete => self.remove_scan_paths(),
             KeyCode::Up | KeyCode::Char('k') => self.scan_selected = self.scan_selected.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => self.scan_selected = (self.scan_selected + 1).min(last),
@@ -334,6 +338,8 @@ impl App {
                 self.message = "Exiting...".to_string();
             }
             KeyCode::Char('r') => self.action_launch_doom(),
+            KeyCode::Char('R') => self.action_relaunch(),
+            KeyCode::Char('n') | KeyCode::Char('N') => self.action_new_profile(),
             KeyCode::Char('p') | KeyCode::Char('P') => self.action_add_addon(),
             KeyCode::Char('m') => {
                 self.toggle_menu();
@@ -635,7 +641,7 @@ impl App {
             KeyCode::Right => self.action_expand_folder(),
             KeyCode::Enter => match &items[self.selected_item] {
                 TreeItem::Folder { name, expanded, .. } => self.action_toggle_folder(name, *expanded),
-                TreeItem::File { name, .. } => self.config.toggle_addon(name),
+                TreeItem::File { name, .. } => self.toggle_addon(name),
             },
             KeyCode::Char(' ') => self.action_toggle_selection(),
             KeyCode::Char('+') | KeyCode::Char('=') => self.action_expand_all(),
@@ -1029,7 +1035,7 @@ impl App {
         if double {
             match &item {
                 TreeItem::Folder { name, expanded, .. } => self.action_toggle_folder(name, *expanded),
-                TreeItem::File { name, .. } => self.config.toggle_addon(name),
+                TreeItem::File { name, .. } => self.toggle_addon(name),
             }
         }
         self.select_item(index);

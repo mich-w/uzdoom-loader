@@ -611,9 +611,16 @@ impl Config {
     /// True when the active profile would launch something different from the current state
     /// (enabled addons in order, or launch options).
     pub fn active_profile_modified(&self) -> bool {
-        let Some(profile) = self.active_profile.as_ref().and_then(|n| self.profiles.get(n)) else {
-            return false;
-        };
+        self.active_profile.as_ref().and_then(|n| self.profiles.get(n)).is_some_and(|p| self.differs_from(p))
+    }
+
+    /// A profile that would launch the same as the current state, if there is one.
+    pub fn matching_profile(&self) -> Option<&String> {
+        self.profiles.iter().find(|(_, p)| !self.differs_from(p)).map(|(name, _)| name)
+    }
+
+    /// `profile` would launch something different from the current state.
+    fn differs_from(&self, profile: &Profile) -> bool {
         let current = self.snapshot_profile();
         let existing: Vec<&String> = profile
             .launch_order()

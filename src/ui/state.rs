@@ -58,6 +58,7 @@ impl App {
             history_file: (!fake_launch).then(crate::history::default_path),
             history: Vec::new(),
             save_dirs: crate::history::save_dirs(),
+            undo_steps: Vec::new(),
             running_launch: None,
         }
     }
@@ -222,8 +223,20 @@ impl App {
             self.message = message.clone();
             if failed {
                 self.show_launch_error(message);
+            } else if self.played_setup_is_unsaved() {
+                self.message.push_str(". Press N to save this setup as a profile.");
             }
         }
+    }
+
+    /// The setup just played is still the current one and no profile has it.
+    fn played_setup_is_unsaved(&self) -> bool {
+        let enabled = self.config.get_ordered_enabled();
+        let launches = self.launches();
+        let played = launches.last().map(|l| l.addons.iter().map(PathBuf::from).collect::<Vec<_>>());
+        !enabled.is_empty()
+            && played.is_some_and(|p| p.iter().eq(enabled.iter().map(|(_, path)| path)))
+            && self.config.matching_profile().is_none()
     }
 
     /// Open the Launch Error popup for a failed game exit (`message`) with the last console lines.
@@ -311,6 +324,7 @@ impl App {
         self.cleanup_scan();
         let addon_count = self.config.missing_addons.len();
         let scan_path_count = self.config.missing_scan_paths.len();
+        self.remember("clear the missing addons");
         self.config.clear_missing_addons();
         self.message = format!(
             "Removed {} missing addons and {} missing scan paths from the config.",
@@ -597,6 +611,10 @@ impl App {
             return;
         };
         if save {
+            if edit.backup != self.config.settings {
+                let before = Config { settings: edit.backup, ..self.config.clone() };
+                self.push_undo("change the launch options".to_string(), before, false);
+            }
             self.message = match (self.config.save(&self.config_file), run::split_args(&self.config.settings)) {
                 (Ok(()), Ok(_)) => "Launch options saved.".to_string(),
                 (Ok(()), Err(e)) => format!("Launch options saved, but {}; launching is refused until fixed.", e),
@@ -624,6 +642,10 @@ impl App {
         if targets.is_empty() {
             return;
         }
+        self.remember(match targets.as_slice() {
+            [one] => format!("remove scan path {}", display_path(one)),
+            many => format!("remove {} scan paths", many.len()),
+        });
         let before = self.config.addons.len();
         for path in &targets {
             self.config.remove_scan_path(path);

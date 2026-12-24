@@ -38,6 +38,11 @@ pub fn walk_visible(walker: walkdir::WalkDir) -> impl Iterator<Item = walkdir::D
         .filter_map(Result::ok)
 }
 
+/// `""` for one, `"s"` for any other number.
+pub fn plural_s(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
+
 /// Check if a command is available (see `find_in_path`).
 pub fn is_command_available(command: &str) -> bool {
     find_in_path(command).is_some()

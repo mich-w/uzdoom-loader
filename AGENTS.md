@@ -68,6 +68,7 @@ src/
     actions.rs action_* commands shared by keys and menus, menu/help definitions
     keys.rs    keyboard + mouse dispatch per tab and popup
     render.rs  all drawing
+    undo.rs    Ctrl+Z: `remember()` before a change, `action_undo()`
     scroll_text.rs ScrollText: wrapped, row-scrolled text box (Console, launch error, missing report)
   types.rs   colors, modifiers, layout sizes, timings, footers (`Footer::fit`), ADDON_EXTENSIONS
   utils.rs   is_command_available(), list_files() (path suggestions), resolve_game_exec()
@@ -364,6 +365,12 @@ named in the report). `Esc` cancels it through `scan_cancel`.
 A failed game exit opens the Launch Error popup: the last `LAUNCH_ERROR_TAIL_LINES` console lines,
 scrollable, opened at the bottom (`ScrollText::following()`).
 
+**Undo** (`undo.rs`). Every action that changes the setup calls `remember(label)` first (`remember_setup` when it
+replaces the whole setup), which keeps a clone of the config. `action_undo()` restores addons, order,
+scan paths, exclusions and settings from it, keeps what was added since, never touches `profiles`, and
+skips steps that changed nothing. New actions that change the setup must call it too. Clearing the config
+empties the steps (it writes a backup).
+
 **Mouse.** Render code records clickable areas in `App::click_regions` (cleared at the start of every
 `draw()`) with `add_click(rect, ClickTarget)`. `add_hint_clicks(line, x, y, max_x)` makes every
 `[X]Label` hint of a `styled_title` line clickable as key X (`hint_key()` maps labels; `[G]` stays
@@ -387,7 +394,7 @@ returned an error.
 | Context                       | Keys                                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------- |
 | Everywhere (no popup)         | `Tab` / `Shift+Tab` cycle Addons → Scan Paths → Console · `Enter`/`Esc` dismiss message · `Ctrl+C` quit |
-| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `t` stop game · `h` help · `e` launch options · `o` profiles · `i` import · `l` launch history · `m` menu |
+| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `R` repeat last launch · `Ctrl+Z` undo · `n` save as new profile · `t` stop game · `h` help · `e` launch options · `o` profiles · `i` import · `l` launch history · `m` menu |
 | Addons                        | `↑↓`/`k j` move · `PgUp/PgDn` ±10 · `Home/End`/`g G` first/last · `←/→` collapse/expand · `p` add path |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |

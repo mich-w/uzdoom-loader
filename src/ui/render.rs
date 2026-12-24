@@ -920,6 +920,7 @@ impl App {
         let Some(Popup::Profiles(popup)) = self.popup.as_mut() else {
             return;
         };
+        let last_played = popup.last_played.clone();
 
         let height = (profiles.len().max(2) as u16).saturating_add(7);
         let rect = Self::centered_rect(f.area(), 84, height);
@@ -952,7 +953,11 @@ impl App {
                         Some(a) if a == name => "  ● active",
                         _ => "",
                     };
-                    ListItem::new(format!(" {:<width$}   {}{}", name, summary, marker, width = name_width))
+                    let played = last_played
+                        .get(name)
+                        .map(|t| format!(" · played {}", crate::history::format_time(*t)))
+                        .unwrap_or_default();
+                    ListItem::new(format!(" {:<width$}   {}{}{}", name, summary, played, marker, width = name_width))
                 })
                 .collect();
             let list = List::new(items).highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED));

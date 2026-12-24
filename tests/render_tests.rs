@@ -534,7 +534,7 @@ fn test_delete_folder_while_filtering_keeps_hidden_addons() {
     press(&mut app, KeyCode::Home); // the /doom/mods header
     press(&mut app, KeyCode::Delete);
     let screen = render(&mut app, 100, 24);
-    assert_shows(&screen, &["Deleted 2 matching addon(s) from /doom/mods"]);
+    assert_shows(&screen, &["Deleted 2 matching addons from /doom/mods"]);
     press(&mut app, KeyCode::Esc); // clear the filter
     let screen = render(&mut app, 100, 24);
     assert_shows(&screen, &["maps.wad", "1 addon "]);
@@ -1137,4 +1137,137 @@ fn test_text_wraps_at_words_and_keeps_its_indent() {
     let screen = render(&mut import, 80, 24);
     // The help text is wrapped to the box (nothing cut off) and continuation rows stay indented.
     assert_shows(&screen, &["so those stay as they are.", "│   +map MAP01"]);
+}
+
+fn undo(app: &mut App) {
+    app.handle_key(KeyCode::Char('z'), KeyModifiers::CONTROL);
+}
+
+fn enabled_names(app: &App) -> Vec<String> {
+    let name = |p: &std::path::Path| p.file_name().unwrap().to_string_lossy().into_owned();
+    app.config().get_ordered_enabled().iter().map(|(_, p)| name(p)).collect()
+}
+
+/// Order, enabled state and scan paths: what undo has to bring back.
+fn setup_of(app: &App) -> [Vec<String>; 4] {
+    let c = app.config();
+    [
+        c.addon_order.clone(),
+        c.addons.iter().map(|(k, a)| format!("{} {}", k, a.enabled)).collect(),
+        c.folders.keys().cloned().collect(),
+        c.excluded_paths.iter().cloned().collect(),
+    ]
+}
+
+#[test]
+fn test_undo_brings_back_each_change_in_turn() {
+    let (mut app, dir) = app_with_playable_save("undo");
+    let start = setup_of(&app);
+    render(&mut app, 100, 30);
+    press(&mut app, KeyCode::Down);
+    let mut states = vec![start.clone()];
+    for key in [KeyCode::Char('d'), KeyCode::Char('a'), KeyCode::Char('s'), KeyCode::Char(' '), KeyCode::Delete] {
+        press(&mut app, key);
+        assert_ne!(setup_of(&app), *states.last().unwrap(), "{:?} changes something", key);
+        states.push(setup_of(&app));
+    }
+    assert_shows(&render(&mut app, 100, 30), &["(Ctrl+Z undoes)"]);
+    states.pop();
+    for state in states.iter().rev() {
+        undo(&mut app);
+        assert_eq!(setup_of(&app), *state);
+        assert_shows(&render(&mut app, 100, 30), &["Undone: "]);
+    }
+    undo(&mut app);
+    assert_shows(&render(&mut app, 100, 30), &["Nothing to undo."]);
+
+    // Removing a scan path takes its addons along; both come back.
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Delete);
+    assert!(app.config().addons.is_empty() && app.config().folders.is_empty());
+    undo(&mut app);
+    assert_eq!(setup_of(&app), start);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_undo_skips_changes_without_effect_and_restores_launch_options() {
+    let mut app = app(config());
+    render(&mut app, 100, 30);
+    press(&mut app, KeyCode::Char('d'));
+    press(&mut app, KeyCode::Char('d')); // nothing left to deselect
+    undo(&mut app);
+    assert!(!enabled_names(&app).is_empty(), "one undo is enough");
+
+    press(&mut app, KeyCode::Char('e'));
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Right); // skill
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.config().settings.skill, Some(1));
+    undo(&mut app);
+    assert_eq!(app.config().settings.skill, None);
+}
+
+#[test]
+fn test_undo_after_loading_a_profile() {
+    let mut config = config();
+    config.save_profile("mine");
+    config.set_all_enabled(false);
+    config.active_profile = None;
+    let mut app = app(config);
+    press(&mut app, KeyCode::Char('o'));
+    press(&mut app, KeyCode::Enter);
+    assert!(!enabled_names(&app).is_empty());
+    undo(&mut app);
+    assert!(enabled_names(&app).is_empty());
+    assert_eq!(app.config().active_profile, None);
+    assert!(app.config().profiles.contains_key("mine"), "profiles are left alone");
+}
+
+#[test]
+fn test_repeat_last_launch() {
+    let (mut app, dir) = app_with_playable_save("relaunch");
+    assert_eq!(enabled_names(&app), ["core-1.1.pk3"]);
+    press(&mut app, KeyCode::Char('R'));
+    assert_shows(&render(&mut app, 200, 30), &["launched with 2 addons", "-warp 7"]);
+    assert_eq!(enabled_names(&app), ["core-1.0.pk3", "guns.pk3"]);
+    press(&mut app, KeyCode::Char('R'));
+    assert_shows(&render(&mut app, 200, 30), &["already running"]);
+
+    let mut empty = self::app(config());
+    press(&mut empty, KeyCode::Char('R'));
+    assert_shows(&render(&mut empty, 100, 30), &["Nothing was launched yet."]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn wait_for_exit(app: &mut App) {
+    let start = std::time::Instant::now();
+    while app.launches().last().unwrap().ended.is_none() && start.elapsed().as_secs() < 5 {
+        app.check_console_output();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn test_exit_offers_to_save_the_setup_and_profiles_show_when_they_were_played() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Char('t'));
+    wait_for_exit(&mut app);
+    assert_shows(&render(&mut app, 100, 30), &["Press N to save this setup as a profile."]);
+    press(&mut app, KeyCode::Char('n'));
+    assert_shows(&render(&mut app, 100, 30), &["New profile name:"]);
+    type_text(&mut app, "evening");
+    press(&mut app, KeyCode::Enter);
+    let screen = render(&mut app, 100, 30);
+    assert!(!screen.contains("played"), "not launched as this profile yet:\n{}", screen);
+    press(&mut app, KeyCode::Esc);
+
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Char('t'));
+    wait_for_exit(&mut app);
+    assert!(!render(&mut app, 100, 30).contains("Press N"), "a profile has it now");
+    press(&mut app, KeyCode::Char('o'));
+    assert_shows(&render(&mut app, 120, 30), &["· played 20"]);
 }

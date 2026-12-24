@@ -3,9 +3,6 @@
 ## To do
 
 ### Everyday use
-- [ ] Quick relaunch: one key repeats the last launch; "last played" per profile (both from `launches.json`)
-- [ ] After a clean exit, offer to save the setup as a profile if none matches it
-- [ ] Undo (`Ctrl+Z`) for deleting, reordering and select/deselect all
 - [ ] Export / import a profile as a standalone JSON file
 
 ### Knowing the addons
@@ -89,6 +86,7 @@
 - [x] Launch history (`L`) with the saves made during each launch
 - [x] Save inspector: which addons, in which versions, a save needs
 - [x] "Play this save" in the Save inspector (`-savedir` + `-loadgame`, also in a Flatpak)
+- [x] Repeat the last launch (`Shift+R`), "last played" per profile, hint to save an unsaved setup after playing
 - [x] Warning before launching when the newest save wouldn't load with the enabled addons
 - [x] Import a setup from a launch command, script or engine log (`I`, `--import`)
 - [x] Fake game process for testing (`--fake-launch`)
@@ -110,6 +108,7 @@
 - [x] Add folders/addons from inside the TUI, including when the config is empty
 
 ### TUI
+- [x] Undo (`Ctrl+Z`)
 - [x] Terminal restored after a crash; logs no longer garble the screen
 - [x] Text fields: `q`/`j`/`k` can be typed, correct cursor/Backspace, Home/End, word jumps
 - [x] Path input: Enter confirms the typed path, `~` and relative paths expanded, errors shown in place

@@ -38,7 +38,7 @@ use crate::types::{
     COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT,
     CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, MAX_PATH_SUGGESTIONS, PATH_INPUT_START, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
-    IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS,
+    IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, LAUNCH_ERROR_TAIL_LINES, HISTORY_PAGE_ROWS,
     HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS,
@@ -49,11 +49,13 @@ use tracing::info;
 use crate::config::{search_missing_addons_with_progress, Config, MissingSearch};
 use crate::input::Edit;
 use crate::run;
+use crate::utils::plural_s;
 
 mod actions;
 mod keys;
 mod render;
 mod scroll_text;
+mod undo;
 mod state;
 
 pub use state::launch_files;
@@ -118,6 +120,8 @@ pub struct App {
     history: Vec<crate::history::Launch>,
     /// Folders searched for savegames.
     save_dirs: Vec<PathBuf>,
+    /// Changes `Ctrl+Z` takes back, oldest first.
+    undo_steps: Vec<undo::UndoStep>,
     /// Start time of the running game's launch (its history entry).
     running_launch: Option<u64>,
     /// Clickable areas recorded while drawing the last frame; the last one under the pointer wins.
@@ -376,6 +380,8 @@ impl LaunchOptionsEdit {
 #[derive(Debug, Default)]
 pub struct ProfilesPopup {
     pub list_state: ListState,
+    /// When each profile was last launched (Unix time), read when the popup opens.
+    pub last_played: std::collections::BTreeMap<String, u64>,
     /// Name being typed for a new profile or a rename.
     pub name_input: Option<NameInput>,
     /// Delete was pressed once; the next Delete removes the selected profile.
@@ -695,6 +701,8 @@ pub enum MenuAction {
     DeselectAll,
     Delete,
     LaunchDoom,
+    Relaunch,
+    Undo,
     AddAddon,
     ToggleSuggestions,
     RescanMissing,

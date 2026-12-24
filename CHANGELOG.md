@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Repeat the last launch with `Shift+R`: its engine, launch options and addons, whatever is enabled now.
+- Undo with `Ctrl+Z`: deleting, reordering, (de)selecting, removing scan paths, launch options, and
+  loading a profile, an import or a save's setup (up to 50 steps, for this session).
+- After the game exits normally, a hint to save the setup as a profile if none has it; `N` does that from
+  any tab. The Profiles popup shows when each profile was last played.
 - *Play this save* in the save inspector: loads the save's addons and starts the game in the save. Works
   with Flatpak engines too (UZDoom, GZDoom 4.11 or newer).
 - Launching warns when the newest save wouldn't load with the enabled addons, and names what differs
