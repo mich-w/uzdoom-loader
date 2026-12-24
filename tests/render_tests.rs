@@ -1345,3 +1345,35 @@ fn test_short_terminals_get_single_line_bars() {
     press(&mut app, KeyCode::Esc);
     assert!(render(&mut app, 100, 30).lines().next().unwrap().contains('╔'), "borders with enough rows");
 }
+
+#[test]
+fn test_custom_iwad_in_launch_options() {
+    let dir = std::env::temp_dir().join(format!("uzdoom-render-iwad-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let iwad = dir.join("my game.wad");
+    std::fs::write(&iwad, b"IWAD\0\0\0\0\0\0\0\0").unwrap();
+    std::fs::write(dir.join("mod.wad"), b"PWAD\0\0\0\0\0\0\0\0").unwrap();
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('e'));
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Left); // the default wraps around to Custom
+    assert_shows(&render(&mut app, 120, 30), &["◀ Custom:", "(empty = engine default)"]);
+    type_text(&mut app, "doom2.wad");
+    assert_shows(&render(&mut app, 120, 30), &["(the engine looks for it)"]);
+    app.handle_key(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    type_text(&mut app, &dir.join("mod.wad").to_string_lossy());
+    assert_shows(&render(&mut app, 120, 30), &["(not an IWAD)"]);
+    app.handle_key(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    type_text(&mut app, &iwad.to_string_lossy());
+    assert_shows(&render(&mut app, 120, 30), &["file name (my game.wad)"]);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.config().settings.iwad, iwad.to_string_lossy());
+
+    press(&mut app, KeyCode::Char('e')); // reopens on Custom
+    press(&mut app, KeyCode::Tab);
+    assert_shows(&render(&mut app, 120, 30), &["Custom:"]);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.config().settings.iwad, "", "Custom wraps around to the default");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -761,7 +761,7 @@ impl App {
                 format!("Auto (first installed of uzdoom, gzdoom…): {}", auto.describe())
             }
             n if !custom => edit.engines[n - 1].describe(),
-            _ => "Custom: ".to_string(),
+            _ => String::new(), // drawn as a text field
         };
         let exec_title = match &self.exec_override {
             Some(exec) => format!(" Executable (this run uses --exec {}) ", exec),
@@ -778,36 +778,35 @@ impl App {
         // Custom is a text field between the selector arrows.
         let mut exec_value = exec_value;
         if custom {
-            let focused = edit.focus == L::EXEC;
-            let style = if focused { Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED) } else { Style::reset() };
-            let block = Block::default().borders(Borders::ALL).title(exec_title.clone()).style(style);
-            let width = (block.inner(rows[L::EXEC]).width as usize).saturating_sub(exec_value.chars().count() + 4);
-            let mut spans = vec![Span::raw(if focused { "◀ " } else { "  " }), Span::raw(exec_value.clone())];
-            let text = Self::windowed_spans(&edit.custom_exec, edit.custom_cursor, width, focused);
-            let shown: String = text.iter().map(|s| s.content.as_ref()).collect();
-            spans.extend(text);
-            if focused {
-                spans.push(Span::raw(" ▶"));
-            }
-            f.render_widget(Paragraph::new(Line::from(spans)).block(block), rows[L::EXEC]);
-            exec_value.push_str(&shown); // the ▶ click target goes after the text
+            let typed = (edit.custom_exec.as_str(), edit.custom_cursor);
+            exec_value = Self::render_custom_selector(f, rows[L::EXEC], &exec_title, typed, edit.focus == L::EXEC);
         } else {
             Self::render_selector(f, rows[L::EXEC], &exec_title, &exec_value, edit.focus == L::EXEC);
         }
 
-        let iwad_value = if settings.iwad.trim().is_empty() {
-            "(engine default: picks the first IWAD it finds)".to_string()
+        let iwad_focused = edit.focus == L::IWAD;
+        let iwad_value = if edit.iwad_choice == edit.iwad_custom() {
+            let typed = edit.custom_iwad.trim();
+            let status = match crate::run::iwad_file(typed) {
+                Some(file) if crate::iwad::is_iwad(&file) => crate::iwad::Iwad::from_path(&file).title,
+                Some(_) => "not an IWAD".to_string(),
+                None if typed.is_empty() => "empty = engine default".to_string(),
+                None if typed.contains('/') => "not found".to_string(),
+                None => "the engine looks for it".to_string(),
+            };
+            let title = format!(" IWAD: path or file name ({}) ", status);
+            Self::render_custom_selector(f, rows[L::IWAD], &title, (&edit.custom_iwad, edit.iwad_cursor), iwad_focused)
         } else {
-            let iwad = crate::iwad::Iwad::from_path(Path::new(settings.iwad.trim()));
-            format!("{} - {}", iwad.title, display_path(settings.iwad.trim()))
+            let value = if settings.iwad.trim().is_empty() {
+                "(engine default: picks the first IWAD it finds)".to_string()
+            } else {
+                let iwad = crate::iwad::Iwad::from_path(Path::new(settings.iwad.trim()));
+                format!("{} - {}", iwad.title, display_path(settings.iwad.trim()))
+            };
+            let title = format!(" IWAD ({} found) ", edit.iwads.len());
+            Self::render_selector(f, rows[L::IWAD], &title, &value, iwad_focused);
+            value
         };
-        Self::render_selector(
-            f,
-            rows[L::IWAD],
-            &format!(" IWAD ({} found) ", edit.iwads.len()),
-            &iwad_value.clone(),
-            edit.focus == L::IWAD,
-        );
 
         let skill_value = match settings.skill {
             Some(n) => format!("{} - {}", n, (n as usize).checked_sub(1).and_then(|i| SKILL_NAMES.get(i)).unwrap_or(&"")),
@@ -1604,6 +1603,24 @@ impl App {
         let block = Block::default().borders(Borders::ALL).title(title.to_string()).style(style);
         let text = if focused { format!("◀ {} ▶", value) } else { format!("  {}", value) };
         f.render_widget(Paragraph::new(text).block(block), area);
+    }
+
+    /// The Custom entry of a selector: a text field (text, cursor) between the arrows. Returns the value as
+    /// drawn, which the ▶ comes after.
+    fn render_custom_selector(f: &mut Frame, area: Rect, title: &str, typed: (&str, usize), focused: bool) -> String {
+        const LABEL: &str = "Custom: ";
+        let style = if focused { Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED) } else { Style::reset() };
+        let block = Block::default().borders(Borders::ALL).title(title.to_string()).style(style);
+        let width = (block.inner(area).width as usize).saturating_sub(LABEL.len() + 4);
+        let text = Self::windowed_spans(typed.0, typed.1, width, focused);
+        let shown: String = text.iter().map(|s| s.content.as_ref()).collect();
+        let mut spans = vec![Span::raw(if focused { "◀ " } else { "  " }), Span::raw(LABEL)];
+        spans.extend(text);
+        if focused {
+            spans.push(Span::raw(" ▶"));
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)).block(block), area);
+        format!("{}{}", LABEL, shown)
     }
 
     /// Single-line text field; scrolls horizontally to keep the cursor visible.

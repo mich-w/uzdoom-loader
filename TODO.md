@@ -5,10 +5,6 @@
 ### Everyday use
 - [ ] Export / import a profile as a standalone JSON file
 
-### Interface
-- [ ] Type an IWAD path in Launch Options; only detected ones can be picked (workaround: add its folder as a
-      scan path)
-
 ### Release
 - [ ] Release 0.3.0: version bump, date in CHANGELOG
 - [ ] `PKGBUILD`, to install it with `pacman`
@@ -96,6 +92,7 @@
 - [x] Add folders/addons from inside the TUI, including when the config is empty
 
 ### TUI
+- [x] Type an IWAD path in Launch Options (*Custom*)
 - [x] More rows for the list on short terminals (single-line header, tabs and footer)
 - [x] Correct plurals in titles and messages
 - [x] Short IWAD names in the header and lists

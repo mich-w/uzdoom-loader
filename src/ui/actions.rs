@@ -1012,11 +1012,13 @@ impl App {
     pub(super) fn action_launch_config(&mut self) {
         let settings = &self.config.settings;
         let roots: Vec<PathBuf> = self.config.folders.keys().map(PathBuf::from).collect();
-        let mut iwads = crate::iwad::find_iwads(&roots);
-        let current = settings.iwad.trim();
-        if !current.is_empty() && !iwads.iter().any(|i| i.path == Path::new(current)) {
-            iwads.insert(0, crate::iwad::Iwad::from_path(Path::new(current)));
-        }
+        let iwads = crate::iwad::find_iwads(&roots);
+        let current = settings.iwad.trim().to_string();
+        let (iwad_choice, custom_iwad) = match iwads.iter().position(|i| i.path == Path::new(&current)) {
+            _ if current.is_empty() => (0, String::new()),
+            Some(i) => (i + 1, String::new()),
+            None => (iwads.len() + 1, current),
+        };
         // uzdoom and gzdoom in PATH are always offered (marked if missing), then every other installed
         // engine (native, Flatpak, Snap); anything else configured is Custom.
         let detected = crate::engine::detect_engines();
@@ -1051,6 +1053,9 @@ impl App {
             pre_cursor: settings.pre_args.chars().count(),
             post_cursor: settings.post_args.chars().count(),
             iwads,
+            iwad_choice,
+            iwad_cursor: custom_iwad.chars().count(),
+            custom_iwad,
         }));
     }
 

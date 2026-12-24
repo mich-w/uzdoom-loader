@@ -197,18 +197,15 @@ impl App {
                 settings.executable = edit.chosen_exec();
             }
             KeyCode::Left | KeyCode::Right if edit.focus == L::IWAD => {
-                // Option 0 is "engine default", then each detected IWAD.
-                let count = edit.iwads.len() as isize + 1;
-                let current = edit
-                    .iwads
-                    .iter()
-                    .position(|i| i.path == Path::new(settings.iwad.trim()))
-                    .map_or(0, |i| i as isize + 1);
-                let next = (current + step).rem_euclid(count) as usize;
-                settings.iwad = match next {
-                    0 => String::new(),
-                    n => edit.iwads[n - 1].path.to_string_lossy().to_string(),
-                };
+                // The engine's default, each detected IWAD, then Custom.
+                let count = edit.iwad_custom() as isize + 1;
+                edit.iwad_choice = (edit.iwad_choice as isize + step).rem_euclid(count) as usize;
+                edit.iwad_cursor = edit.custom_iwad.chars().count();
+                settings.iwad = edit.chosen_iwad();
+            }
+            _ if edit.focus == L::IWAD && edit.iwad_choice == edit.iwad_custom() => {
+                crate::input::edit_text(&mut edit.custom_iwad, &mut edit.iwad_cursor, key);
+                settings.iwad = edit.chosen_iwad();
             }
             KeyCode::Left | KeyCode::Right if edit.focus == L::SKILL => {
                 let current = settings.skill.map_or(0, |s| s as isize);

@@ -348,6 +348,11 @@ pub struct LaunchOptionsEdit {
     pub post_cursor: usize,
     /// Detected IWADs (plus the configured one if it wasn't detected).
     pub iwads: Vec<crate::iwad::Iwad>,
+    /// IWAD choice: 0 = engine default, 1..=iwads.len() = that IWAD, then Custom (`iwad_custom()`).
+    pub iwad_choice: usize,
+    /// Path or file name typed for the Custom IWAD.
+    pub custom_iwad: String,
+    pub iwad_cursor: usize,
     /// Engines to pick from (native, Flatpak, Snap; `path: None` = not installed).
     pub engines: Vec<crate::engine::Engine>,
     /// Executable choice: 0 = Auto, 1..=engines.len() = that engine, then Custom (`exec_custom()`).
@@ -372,6 +377,20 @@ impl LaunchOptionsEdit {
     /// The `exec_choice` of Custom.
     pub fn exec_custom(&self) -> usize {
         self.engines.len() + 1
+    }
+
+    /// `iwad_choice` of the Custom entry.
+    pub fn iwad_custom(&self) -> usize {
+        self.iwads.len() + 1
+    }
+
+    /// The `Settings::iwad` value for `iwad_choice` ("" = engine default).
+    pub fn chosen_iwad(&self) -> String {
+        match self.iwad_choice {
+            0 => String::new(),
+            n if n <= self.iwads.len() => self.iwads[n - 1].path.to_string_lossy().into_owned(),
+            _ => self.custom_iwad.trim().to_string(),
+        }
     }
 
     /// The `Settings::executable` value for `exec_choice` ("" = Auto).

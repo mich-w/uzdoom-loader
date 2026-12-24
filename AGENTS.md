@@ -230,7 +230,8 @@ re-checked only when the executable changes). Being in `Settings`, the executabl
 
 Launch Options lists uzdoom and gzdoom in `PATH` (marked when missing), every other detected engine, and
 *Custom* (a text field between the ◀ ▶ arrows: `LaunchOptionsEdit::{exec_choice, custom_exec}`); a
-configured executable that isn't listed opens as Custom.
+configured executable that isn't listed opens as Custom. The IWAD selector works the same way
+(`iwad_choice`, `custom_iwad`).
 
 **Sandboxes.** `engine::Launcher::for_exec()` turns a Flatpak into `flatpak run [--file-forwarding] <app id>`
 (wrappers from `pre_args` still go first). With a document portal (`document_portal_available()`: mounted
