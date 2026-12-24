@@ -1266,6 +1266,12 @@ impl App {
         } else if !s.map_wad.is_empty() {
             lines.push(format!("Map WAD: {} - not among your addons (Search nearby folders looks for it)", s.map_wad));
         }
+        if r.absent > 0 && !r.complete() {
+            lines.push(format!(
+                "! Not checked, because the file is missing: {} (is the drive with them mounted?)",
+                count_of(r.absent, "addon")
+            ));
+        }
         lines.push(String::new());
         if s.modules.is_empty() {
             lines.push("The save has no ACS modules: any addons load it (only the map has to match).".to_string());

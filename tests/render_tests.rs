@@ -1377,3 +1377,21 @@ fn test_custom_iwad_in_launch_options() {
     assert_eq!(app.config().settings.iwad, "", "Custom wraps around to the default");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_missing_files_are_named_in_the_launch_warning_and_inspector() {
+    let (app, dir) = app_with_playable_save("unmounted");
+    let mut config = app.config().clone();
+    for addon in config.addons.values_mut() {
+        addon.enabled = !addon.path.ends_with("core-1.1.pk3");
+    }
+    let mut app = self::app(config).with_history(Some(dir.join("launches.json")), vec![dir.join("savegames")]);
+    std::fs::remove_dir_all(dir.join("mods")).unwrap();
+    press(&mut app, KeyCode::Char('r'));
+    let screen = render(&mut app, 100, 30);
+    assert_shows(&screen, &["• core-1.0.pk3: file not found", "• guns.pk3: file not found"]);
+    assert!(!screen.contains("isn't enabled") && !screen.contains("no enabled addon"), "{}", screen);
+    click_text(&mut app, 100, 30, "[Inspect save]");
+    assert_shows(&render(&mut app, 130, 40), &["because the file is missing: 3 addons (is the drive"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

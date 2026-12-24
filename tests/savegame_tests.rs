@@ -281,5 +281,13 @@ fn test_load_problems_name_what_differs_from_the_saves_launch() {
         ["lex-1.1.pk3 is another version than the save's"],
         "nothing known has the save's version"
     );
+
+    // Enabled addons whose files are gone (an unmounted drive) are named as such.
+    for f in ["maps.pk3", "lex-1.0.pk3"] {
+        std::fs::remove_file(file(f)).unwrap();
+    }
+    assert_eq!(problems(&made), ["maps.pk3: file not found", "lex-1.0.pk3: file not found"]);
+    let _ = std::fs::remove_file(file("sounds.pk3"));
+    assert_eq!(problems(&["core.pk3", "guns.pk3", "sounds.pk3"]).last().unwrap(), "sounds.pk3: file not found");
     let _ = std::fs::remove_dir_all(&d);
 }
