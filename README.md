@@ -21,7 +21,7 @@ Linux only. Needs a GZDoom-family engine: UZDoom, GZDoom, VKDoom or LZDoom, inst
 
 ## Install
 
-Needs a Rust toolchain ([rustup](https://rustup.rs)).
+Needs Rust 1.88 or newer ([rustup](https://rustup.rs)).
 
 ```bash
 cargo install --path .          # installs ~/.cargo/bin/uzdoom-loader

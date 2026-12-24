@@ -448,7 +448,7 @@ returned an error.
 - New behaviour in `config.rs` gets a test in `tests/config_tests.rs`. Tests use the lib crate
   (`uzdoom_loader::...`), so new items must be `pub`.
 - `uzdoom-loader.json` is git-ignored user data. Don't commit it or rely on its contents in tests.
-- Dependencies: ratatui 0.29, crossterm 0.28, clap 4 (derive), serde/serde_json, walkdir, shlex,
+- Dependencies: ratatui 0.30, crossterm 0.29, clap 4 (derive), serde/serde_json, walkdir, shlex,
   tracing/tracing-subscriber, libc (`killpg` for stopping the game, `localtime_r`), miniz_oxide (inflate
   for savegames and pk3s; the zip format itself is read in `savegame.rs`). Prefer std over new crates (e.g. `std::io::IsTerminal`).
 - User-visible changes get a line in `CHANGELOG.md` (under an "Unreleased" heading until a version bump);

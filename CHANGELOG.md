@@ -137,6 +137,7 @@
   both being dropped.
 
 ### Changed
+- Updated all libraries (ratatui 0.30, crossterm 0.29, walkdir 3, shlex 2). Building needs Rust 1.88 or newer.
 - A missing addon is only matched to a newly found file of the same name under the same scan path, and
   is then disabled until you check it (the message bar names it). Before, any same-named file in any
   scan path (e.g. another mod's `maps.wad`) silently took over its place and enabled state.
