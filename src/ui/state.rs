@@ -40,6 +40,7 @@ impl App {
             popup: None,
             click_regions: Vec::new(),
             scrollbar_drag: None,
+            tree_drag: None,
             filter: String::new(),
             filter_cursor: None,
             launch_error_output: String::new(),
@@ -475,6 +476,15 @@ impl App {
     pub(super) fn select_item(&mut self, index: usize) {
         self.selected_item = index;
         self.list_state.select(Some(index));
+    }
+
+    /// Put the cursor on the header of tree run `run`.
+    pub(super) fn select_run(&mut self, run: usize) {
+        let items = self.get_tree_items();
+        let mut headers = items.iter().enumerate().filter(|(_, i)| matches!(i, TreeItem::Folder { .. }));
+        if let Some((index, _)) = headers.nth(run) {
+            self.select_item(index);
+        }
     }
 
     /// What the cursor is on, remembered across a tree change (see `reselect`).

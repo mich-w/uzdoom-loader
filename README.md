@@ -49,7 +49,7 @@ Without any addons yet, the Addons tab shows the steps to a first launch and wha
 You can also add folders or single files from inside the TUI with `P`: it lists your home folder to pick
 from, or type or paste any path.
 
-1. Tick addons with `Space`, reorder with `W` / `S` (on a folder header this moves the whole group).
+1. Tick addons with `Space`, reorder by dragging or with `W` / `S` (on a folder header this moves the whole group).
 2. Press `E` for **Launch Options**: pick the executable (Auto, each detected install, or *Custom* to
    type a command or path), the IWAD (*Custom*: type a path or file name) and the skill with `←` / `→`, set a warp, add wrapper commands such
    as `prime-run` or `gamemoderun` in *Pre args*. These are saved, and profiles remember them too.
@@ -141,7 +141,9 @@ launches. **Launch anyway** goes on; it won't ask again for the same addons unti
 
 **Mouse:** click tabs, rows, menu items, buttons and any `[X]` key hint in the footer or a popup title.
 Scrollbars can be clicked or dragged. Click a checkbox to toggle it and a folder's arrow to
-expand or collapse it; double-clicking the name does the same. Double-click a profile to load it. Clicking outside the menu or help closes it.
+expand or collapse it; double-clicking the name does the same. Double-click a profile to load it.
+Drag a folder past other folders, or an addon within its folder, to change the load order; a line shows where it will
+land. `Esc` cancels, `Ctrl+Z` undoes. Clicking outside the menu or help closes it.
 
 **Clashes:** an enabled addon is marked with `!` when another one replaces its maps (the later in the list
 wins) or is another version of the same mod, judged by the file names. `V` lists every clash.

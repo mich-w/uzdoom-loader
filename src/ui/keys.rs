@@ -41,6 +41,10 @@ impl App {
             self.action_quit();
             return;
         }
+        // Any key ends a drag without moving anything (it may change the list); Esc does only that.
+        if self.tree_drag.take().is_some_and(|d| d.is_active()) && key == KeyCode::Esc {
+            return;
+        }
         match &self.popup {
             Some(Popup::AddPath(_)) => return self.handle_path_input_key(event),
             Some(Popup::FolderMenu) => return self.handle_folder_menu_key(key),
@@ -701,6 +705,7 @@ impl App {
     pub fn handle_mouse_event(&mut self, mouse: MouseEvent) {
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
+                self.tree_drag = None;
                 let point = ratatui::layout::Position { x: mouse.column, y: mouse.row };
                 let hit = self.click_regions.iter().rev().find(|(area, _)| area.contains(point)).copied();
                 if let Some((area, target)) = hit {
@@ -711,13 +716,20 @@ impl App {
             MouseEventKind::Drag(MouseButton::Left) => {
                 if let Some((target, area)) = self.scrollbar_drag {
                     self.scroll_to(target, Self::scrollbar_fraction(area, mouse.row));
+                } else {
+                    self.drag_tree_to(mouse.row);
                 }
                 return;
             }
             MouseEventKind::Up(_) => {
                 self.scrollbar_drag = None;
+                self.finish_tree_drag();
                 return;
             }
+            // No button is held: it was released where the terminal didn't see it.
+            MouseEventKind::Moved => self.tree_drag = None,
+            MouseEventKind::ScrollDown if self.is_dragging() => return self.scroll_drag(MOUSE_SCROLL_LINES as isize),
+            MouseEventKind::ScrollUp if self.is_dragging() => return self.scroll_drag(-(MOUSE_SCROLL_LINES as isize)),
             _ => {}
         }
         if matches!(self.popup, Some(Popup::ClearConfirm(_))) {
@@ -1078,6 +1090,8 @@ impl App {
                 TreeItem::Folder { name, expanded, .. } => self.action_toggle_folder(name, *expanded),
                 TreeItem::File { name, .. } => self.toggle_addon(name),
             }
+        } else {
+            self.start_tree_drag(item, index, mouse.row);
         }
     }
 }

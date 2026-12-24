@@ -71,6 +71,7 @@ src/
     keys.rs    keyboard + mouse dispatch per tab and popup
     render.rs  all drawing
     details.rs details pane of the Addons tab (`V`): `DetailsPane`, reading addons in a thread, keys, drawing
+    drag.rs    drag and drop in the addon tree: drop target, auto-scroll, the move on release
     welcome.rs welcome screen of the Addons tab (no addons yet): steps to a first launch, engine and IWAD check
     undo.rs    Ctrl+Z: `remember()` before a change, `action_undo()`
     scroll_text.rs ScrollText: wrapped, row-scrolled text box (Console, launch error, missing report)
@@ -392,6 +393,14 @@ scan paths, exclusions and settings from it, keeps what was added since, never t
 skips steps that changed nothing. New actions that change the setup must call it too. Clearing the config
 empties the steps (it writes a backup).
 
+**Drag and drop** (`drag.rs`). A left press on a tree row (not on its arrow or checkbox) sets `App::tree_drag`; it becomes a
+drag when the pointer reaches another row. `drop_target()` works out where the item lands: a folder before/after the
+folder under the pointer (`Config::move_run_to`), an addon only within its run (`Config::move_addon_beside`). The drop
+line is an extra list row, so `retarget_drag` takes it into account when mapping the pointer to a tree row, and only runs
+when the pointer moves or the list scrolls. While dragging, the list is drawn without a selection, so that it stays at
+the offset the drag scrolled to. The move (and its undo step) happens on release; any key, a popup, a tab change or a
+mouse move without a button ends the drag.
+
 **Mouse.** Render code records clickable areas in `App::click_regions` (cleared at the start of every
 `draw()`) with `add_click(rect, ClickTarget)`. `add_hint_clicks(line, x, y, max_x)` makes every
 `[X]Label` hint of a `styled_title` line clickable as key X (`hint_key()` maps labels; `[G]` stays
@@ -437,7 +446,7 @@ returned an error.
 | Save inspector                | `Tab`/`←→` button · `Enter` run · `↑↓` `PgUp/PgDn` `g` scroll · `Esc` stop search / back      |
 | Launch warning                | `←→`/`Tab` button · `Enter` run (Launch anyway / Inspect save / Cancel) · `Esc` cancel            |
 | Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: type profile name · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |
-| Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · one click on a folder arrow or checkbox · double-click toggles / loads a profile · click outside menu/help closes it |
+| Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · one click on a folder arrow or checkbox · drag a folder or addon to reorder · double-click toggles / loads a profile · click outside menu/help closes it |
 
 ## Conventions
 

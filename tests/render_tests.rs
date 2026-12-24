@@ -260,6 +260,12 @@ fn test_no_panic_at_any_size() {
             press(a, KeyCode::Char('/'));
             type_text(a, "pk");
         }),
+        ("dragging", |a| {
+            let (x, y) = find(&render(a, 100, 24), "maps.wad");
+            mouse(a, MouseEventKind::Down(MouseButton::Left), x, y);
+            mouse(a, MouseEventKind::Drag(MouseButton::Left), x, y + 1);
+            assert_shows(&render(a, 100, 24), &["drop here"]);
+        }),
         ("mod folders + menu", |a| {
             press(a, KeyCode::Tab);
             press(a, KeyCode::Char('m'));
@@ -1662,4 +1668,187 @@ fn test_missing_files_are_named_in_the_launch_warning_and_inspector() {
     click_text(&mut app, 100, 30, "[Inspect save]");
     assert_shows(&render(&mut app, 130, 40), &["because the file is missing: 3 addons (is the drive"]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Folders a (3 addons), b (2), c (1), d (2), all expanded.
+fn app_with_folders() -> App {
+    let mut config = Config::default();
+    for path in ["a/1", "a/2", "a/3", "b/1", "b/2", "c/1", "d/1", "d/2"] {
+        let path = format!("/doom/{}/{}.wad", &path[..1], path.replace('/', ""));
+        config.addons.insert(path.clone(), AddonInfo { path: path.clone(), enabled: true });
+        config.addon_order.push(path);
+    }
+    app(config)
+}
+
+/// File names in load order, e.g. `a1 a2 b1`.
+fn order(app: &App) -> String {
+    let stem = |p: &String| std::path::Path::new(p).file_stem().unwrap().to_string_lossy().into_owned();
+    app.config().addon_order.iter().map(stem).collect::<Vec<_>>().join(" ")
+}
+
+/// Press on `from` (its first letter) and move row by row to where `to` was, drawing in between.
+fn drag(app: &mut App, from: &str, to: &str) -> String {
+    let screen = render(app, 100, 34);
+    let ((x, y), (_, end)) = (find(&screen, from), find(&screen, to));
+    mouse(app, MouseEventKind::Down(MouseButton::Left), x, y);
+    let mut row = y;
+    while row != end {
+        row = if end > row { row + 1 } else { row - 1 };
+        mouse(app, MouseEventKind::Drag(MouseButton::Left), x, row);
+        render(app, 100, 34);
+    }
+    render(app, 100, 34)
+}
+
+fn release(app: &mut App) {
+    mouse(app, MouseEventKind::Up(MouseButton::Left), 0, 0);
+}
+
+#[test]
+fn test_drag_a_folder_between_others() {
+    let mut app = app_with_folders();
+    assert_eq!(order(&app), "a1 a2 a3 b1 b2 c1 d1 d2");
+    let screen = drag(&mut app, "/doom/a", "c1.wad");
+    assert_shows(&screen, &["──── drop here ────", "Release to move a after c. [Esc]Cancel"]);
+    let line = screen.lines().position(|l| l.contains("drop here")).unwrap();
+    assert!(screen.lines().nth(line - 1).unwrap().contains("c1.wad"), "after all of c:\n{}", screen);
+    assert!(screen.lines().nth(line + 1).unwrap().contains("/doom/d"), "before d:\n{}", screen);
+    assert_eq!(order(&app), "a1 a2 a3 b1 b2 c1 d1 d2", "nothing moves before the release");
+    release(&mut app);
+    assert_eq!(order(&app), "b1 b2 c1 a1 a2 a3 d1 d2");
+    let screen = render(&mut app, 100, 34);
+    assert!(cursor_row(&screen).contains("/doom/a") && !screen.contains("drop here"), "{}", screen);
+
+    let screen = drag(&mut app, "/doom/d", "b1.wad");
+    assert_shows(&screen, &["Release to move d before b."]);
+    release(&mut app);
+    assert_eq!(order(&app), "d1 d2 b1 b2 c1 a1 a2 a3");
+    // Past the last row: to the end.
+    drag(&mut app, "/doom/b", "Drag a row, or press");
+    release(&mut app);
+    assert_eq!(order(&app), "d1 d2 c1 a1 a2 a3 b1 b2");
+
+    // One undo per drag.
+    for before in ["d1 d2 b1 b2 c1 a1 a2 a3", "b1 b2 c1 a1 a2 a3 d1 d2", "a1 a2 a3 b1 b2 c1 d1 d2"] {
+        undo(&mut app);
+        assert_eq!(order(&app), before);
+    }
+}
+
+#[test]
+fn test_drag_an_addon_within_its_folder() {
+    let mut app = app_with_folders();
+    assert_shows(&drag(&mut app, "a1.wad", "a2.wad"), &["Release to move a1.wad after a2.wad."]);
+    release(&mut app);
+    assert_eq!(order(&app), "a2 a1 a3 b1 b2 c1 d1 d2");
+    assert!(cursor_row(&render(&mut app, 100, 34)).contains("a1.wad"));
+    // Onto the folder's header: first.
+    assert_shows(&drag(&mut app, "a3.wad", "/doom/a"), &["Release to move a3.wad before a2.wad."]);
+    release(&mut app);
+    assert_eq!(order(&app), "a3 a2 a1 b1 b2 c1 d1 d2");
+    // Not into another folder.
+    let screen = drag(&mut app, "a3.wad", "b1.wad");
+    assert_shows(&screen, &["Addons are dragged within their folder; W/S moves them out"]);
+    assert!(!screen.contains("drop here"), "{}", screen);
+    release(&mut app);
+    assert_eq!(order(&app), "a3 a2 a1 b1 b2 c1 d1 d2");
+    undo(&mut app);
+    assert_eq!(order(&app), "a2 a1 a3 b1 b2 c1 d1 d2", "a drag that moved nothing is no undo step");
+}
+
+#[test]
+fn test_drag_cancelled_or_back_where_it_began_moves_nothing() {
+    let start = "a1 a2 a3 b1 b2 c1 d1 d2";
+    let mut app = app_with_folders();
+    drag(&mut app, "/doom/a", "/doom/c");
+    press(&mut app, KeyCode::Esc);
+    assert!(!render(&mut app, 100, 34).contains("drop here"));
+    release(&mut app);
+    assert_eq!(order(&app), start);
+
+    // Released outside the terminal: the next movement has no button.
+    drag(&mut app, "/doom/a", "/doom/c");
+    mouse(&mut app, MouseEventKind::Moved, 5, 5);
+    release(&mut app);
+    assert_eq!(order(&app), start);
+
+    // Another key does its job and ends the drag.
+    drag(&mut app, "/doom/a", "/doom/c");
+    press(&mut app, KeyCode::Char('h'));
+    assert_shows(&render(&mut app, 100, 34), &["Help - "]);
+    release(&mut app);
+    press(&mut app, KeyCode::Char('h'));
+    assert_eq!(order(&app), start);
+
+    // Away and back.
+    let (x, y) = find(&render(&mut app, 100, 34), "/doom/b");
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), x, y);
+    for row in [y + 1, y + 2, y + 3, y + 2, y + 1, y] {
+        mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), x, row);
+        render(&mut app, 100, 34);
+    }
+    assert_shows(&render(&mut app, 100, 34), &["Drag b onto another folder"]);
+    release(&mut app);
+    assert_eq!(order(&app), start);
+
+    // Moving sideways is still a click, and a filter refuses it like W/S.
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), x, y);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), x + 9, y);
+    assert!(!render(&mut app, 100, 34).contains("[Esc]Cancel"));
+    release(&mut app);
+    press(&mut app, KeyCode::Char('/'));
+    press(&mut app, KeyCode::Char('1'));
+    press(&mut app, KeyCode::Enter);
+    drag(&mut app, "/doom/a", "/doom/c");
+    assert_shows(&render(&mut app, 100, 34), &["Clear the filter (Esc) to change the load order."]);
+    release(&mut app);
+    assert_eq!(order(&app), start);
+}
+
+#[test]
+fn test_drop_line_stays_put_while_the_pointer_rests() {
+    let mut app = app_with_folders();
+    let screen = render(&mut app, 100, 34);
+    let (x, top) = find(&screen, "/doom/a");
+    let (_, bottom) = find(&screen, "d2.wad");
+    for from in ["/doom/a", "/doom/b", "/doom/c", "/doom/d", "a2.wad"] {
+        let (_, y) = find(&screen, from);
+        mouse(&mut app, MouseEventKind::Down(MouseButton::Left), x, y);
+        for row in (top..=bottom).chain((top..=bottom).rev()) {
+            mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), x, row);
+            let first = render(&mut app, 100, 34);
+            for _ in 0..3 {
+                mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), x + 1, row); // sideways
+                assert_eq!(render(&mut app, 100, 34), first, "{} at row {}", from, row);
+            }
+        }
+        press(&mut app, KeyCode::Esc);
+        release(&mut app);
+    }
+}
+
+#[test]
+fn test_drag_scrolls_a_long_list() {
+    let mut app = big_app(); // 40 addons in one folder
+    let screen = render(&mut app, 100, 24);
+    let (x, y) = find(&screen, "addon01.pk3");
+    let bottom = screen.lines().position(|l| l.contains("Nothing is ticked")).unwrap() as u16;
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), x, y);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), x, bottom);
+    let start = std::time::Instant::now();
+    while !render(&mut app, 100, 24).contains("after addon39") && start.elapsed().as_secs() < 10 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let screen = render(&mut app, 100, 24);
+    assert_shows(&screen, &["addon39.pk3", "drop here", "Release to move addon01.pk3 after addon39.pk3"]);
+    // The wheel scrolls too, back up here.
+    for _ in 0..20 {
+        mouse(&mut app, MouseEventKind::ScrollUp, x, bottom - 5);
+    }
+    assert_shows(&render(&mut app, 100, 24), &["addon00.pk3", "Release to move addon01.pk3"]);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), x, y - 1);
+    assert_shows(&render(&mut app, 100, 24), &["Release to move addon01.pk3 before addon00.pk3"]);
+    release(&mut app);
+    assert!(order(&app).starts_with("addon01 addon00 addon02"), "{}", order(&app));
 }

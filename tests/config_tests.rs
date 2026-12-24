@@ -1060,3 +1060,52 @@ fn test_scan_skips_trash_and_hidden_dirs() {
     let labels: Vec<String> = config.addon_order.iter().map(|k| config.addon_label(k)).collect();
     assert_eq!(labels, vec!["mods.pk3".to_string()]);
 }
+
+#[test]
+fn test_move_run_to_any_gap() {
+    // The same as swapping with one neighbour after the other, for groups of different folders.
+    let start = || {
+        let mut config = Config::default();
+        for path in ["/a/1", "/a/2", "/b/1", "/c/1", "/c/2", "/c/3", "/d/1"] {
+            config.addons.insert(path.to_string(), AddonInfo { path: path.to_string(), enabled: false });
+            config.addon_order.push(path.to_string());
+        }
+        config
+    };
+    for run in 0..4 {
+        for gap in 0..=4usize {
+            let mut stepped = start();
+            let target = if gap > run { gap - 1 } else { gap };
+            let mut at = run;
+            while at != target {
+                at = stepped.move_run(at, if target > at { 1 } else { -1 }).unwrap();
+            }
+            let mut config = start();
+            let moved = config.move_run_to(run, gap);
+            assert_eq!(moved, (target != run).then_some(target), "run {} to gap {}", run, gap);
+            assert_eq!(config.addon_order, stepped.addon_order, "run {} to gap {}", run, gap);
+        }
+    }
+
+    // Runs of the same folder that touch merge.
+    let mut config = runs_config();
+    assert_eq!(config.move_run_to(2, 0), Some(0));
+    assert_eq!(config.addon_order[..3], ["/a/3.pk3", "/a/1.pk3", "/a/2.pk3"]);
+    assert_eq!(run_folders(&config), vec!["/a", "/b", "/c"]);
+    assert_eq!(config.move_run_to(5, 0), None);
+    assert_eq!(config.move_run_to(0, 9), None);
+}
+
+#[test]
+fn test_move_addon_beside() {
+    let mut config = runs_config();
+    config.move_addon_beside("/a/1.pk3", "/a/2.pk3", true);
+    assert_eq!(config.addon_order[..2], ["/a/2.pk3", "/a/1.pk3"]);
+    config.move_addon_beside("/c/1.pk3", "/a/2.pk3", false);
+    assert_eq!(config.addon_order, ["/c/1.pk3", "/a/2.pk3", "/a/1.pk3", "/b/1.pk3", "/a/3.pk3"]);
+    let before = config.addon_order.clone();
+    config.move_addon_beside("/c/1.pk3", "/c/1.pk3", true);
+    config.move_addon_beside("/c/1.pk3", "/gone.pk3", true);
+    config.move_addon_beside("/gone.pk3", "/c/1.pk3", true);
+    assert_eq!(config.addon_order, before);
+}

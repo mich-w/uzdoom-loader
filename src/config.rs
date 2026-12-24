@@ -960,6 +960,36 @@ impl Config {
         self.folder_runs().iter().position(|(_, range)| range.contains(&moved_start))
     }
 
+    /// Move run `run` (see `folder_runs`) to before run `gap` (the number of runs: to the end). Returns the
+    /// run index the moved block ends up in, or `None` if it stays where it is.
+    pub fn move_run_to(&mut self, run: usize, gap: usize) -> Option<usize> {
+        let runs = self.folder_runs();
+        if run >= runs.len() || gap > runs.len() || gap == run || gap == run + 1 {
+            return None;
+        }
+        let range = runs[run].1.clone();
+        let mut at = runs.get(gap).map_or(self.addon_order.len(), |(_, r)| r.start);
+        let block: Vec<String> = self.addon_order.drain(range.clone()).collect();
+        if at > range.start {
+            at -= block.len();
+        }
+        self.addon_order.splice(at..at, block);
+        self.folder_runs().iter().position(|(_, range)| range.contains(&at))
+    }
+
+    /// Move addon `key` in the load order to right before (or `after`) the addon `other`.
+    pub fn move_addon_beside(&mut self, key: &str, other: &str, after: bool) {
+        let position = |order: &[String], key: &str| order.iter().position(|k| k == key);
+        if key == other || position(&self.addon_order, other).is_none() {
+            return;
+        }
+        if let Some(from) = position(&self.addon_order, key) {
+            let moved = self.addon_order.remove(from);
+            let at = position(&self.addon_order, other).map_or(from, |i| i + usize::from(after));
+            self.addon_order.insert(at, moved);
+        }
+    }
+
     /// Drop order entries without an addon (and duplicates); append addons missing from the order.
     pub fn normalize_order(&mut self) {
         let mut seen = BTreeSet::new();

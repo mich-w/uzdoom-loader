@@ -96,6 +96,7 @@ impl App {
 
     pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
         self.sync_selection(items);
+        self.update_drag();
         self.update_conflicts();
         self.click_regions.clear();
 
@@ -337,7 +338,7 @@ impl App {
         f: &mut Frame,
         items: &[TreeItem],
         content_chunk: ratatui::layout::Rect,
-        list_items: Vec<ListItem>,
+        mut list_items: Vec<ListItem>,
     ) {
         let filter_shown = self.filter_cursor.is_some() || self.is_filtering();
         let title_width = if filter_shown { 0 } else { content_chunk.width.saturating_sub(2) as usize };
@@ -358,7 +359,7 @@ impl App {
         self.add_hint_clicks(&title, content_chunk.x + 1, content_chunk.y, content_chunk.right().saturating_sub(1));
         let mut tree_block = Block::default().borders(Borders::ALL).title(title);
         if let Some(tip) = self.tree_tip(content_chunk.width.saturating_sub(2) as usize) {
-            let tip = Self::styled_title(tip);
+            let tip = Self::styled_title(&tip);
             let y = content_chunk.bottom().saturating_sub(1);
             self.add_hint_clicks(&tip, content_chunk.x + 1, y, content_chunk.right().saturating_sub(1));
             tree_block = tree_block.title_bottom(tip);
@@ -385,9 +386,25 @@ impl App {
             self.add_click(list_scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Tree));
         }
 
+        let drag = self.drag_rows();
+        if let Some((line, _)) = drag {
+            if let Some(line) = line.filter(|l| *l <= list_items.len()) {
+                let text = format!("────{:─<1$}", DROP_LINE_LABEL, list_content_area.width as usize);
+                list_items.insert(line, ListItem::new(text).style(Style::reset().fg(COLOR_SELECTION)));
+            }
+            // The list stays where the drag scrolled it, not at the cursor.
+            *self.list_state.selected_mut() = None;
+        }
         let list = List::new(list_items).style(Style::reset());
         f.render_widget(tree_block, list_area);
         f.render_stateful_widget(list, list_content_area, &mut self.list_state);
+        if let Some((line, source)) = drag {
+            let row = source + usize::from(line.is_some_and(|l| l <= source));
+            if let Some(y) = row.checked_sub(self.list_state.offset()).filter(|y| *y < visible) {
+                let dragged = Rect { y: list_content_area.y + y as u16, height: 1, ..list_content_area };
+                f.buffer_mut().set_style(dragged, Style::new().fg(COLOR_SELECTION).add_modifier(MODIFIER_REVERSED));
+            }
+        }
         draw_scrollbar(f, list_scrollbar_area, items.len(), visible, self.list_state.offset());
         if self.is_welcome() && items.is_empty() {
             let area = Rect {
@@ -400,11 +417,20 @@ impl App {
     }
 
     /// What to do next, for the bottom border of the addon list (`width` columns).
-    fn tree_tip(&self, width: usize) -> Option<&'static str> {
-        if !self.is_welcome() && self.config.selected_count() == 0 {
-            return longest_fitting(&TIP_NONE_ENABLED, width);
+    fn tree_tip(&self, width: usize) -> Option<String> {
+        if let Some(tip) = self.drag_tip() {
+            return Some(tip);
         }
-        None
+        let tips: &[&str] = if self.is_welcome() {
+            &[]
+        } else if self.config.selected_count() == 0 {
+            &TIP_NONE_ENABLED
+        } else if self.config.total_count() > 1 && !self.is_filtering() {
+            &TIP_ORDER
+        } else {
+            &[]
+        };
+        longest_fitting(tips, width).map(str::to_string)
     }
 
     pub(super) fn build_list_items_owned(

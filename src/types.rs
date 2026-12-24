@@ -164,6 +164,8 @@ pub const TREE_ARROW_WIDTH: u16 = 4;
 /// Columns of the checkbox in an addon row, and in a row of the scan paths: one click toggles it.
 pub const TREE_CHECKBOX: std::ops::Range<u16> = 3..6;
 pub const SCAN_CHECKBOX: std::ops::Range<u16> = 2..5;
+/// While something is dragged to the edge of the addon list: time between two rows of scrolling.
+pub const DRAG_SCROLL_MS: u64 = 60;
 /// How often the welcome screen looks for the engine and IWADs again.
 pub const WELCOME_CHECK_MS: u64 = 2000;
 /// Duration in milliseconds for double-click detection
@@ -214,6 +216,11 @@ pub const TIP_NONE_ENABLED: [&str; 3] = [
     " Nothing is ticked yet: [Space] ticks an addon, [R] plays. ",
     " [Space] ticks an addon ",
 ];
+
+/// In the same place otherwise: how to change the load order.
+pub const TIP_ORDER: [&str; 2] = [" Drag a row, or press [W]/[S], to change the load order ", " Drag rows to reorder "];
+/// The line where something dragged would land.
+pub const DROP_LINE_LABEL: &str = " drop here ";
 
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{} {}", n, if n == 1 { one } else { many })

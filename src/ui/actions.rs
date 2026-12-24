@@ -204,16 +204,7 @@ impl App {
                     .filter(|i| matches!(i, TreeItem::Folder { .. }))
                     .count();
                 if let Some(new_run) = self.config.move_run(run, direction) {
-                    let header = self
-                        .get_tree_items()
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, i)| matches!(i, TreeItem::Folder { .. }))
-                        .nth(new_run)
-                        .map(|(index, _)| index);
-                    if let Some(index) = header {
-                        self.select_item(index);
-                    }
+                    self.select_run(new_run);
                 }
             }
             Some(TreeItem::File { name, .. }) => {
@@ -252,7 +243,7 @@ impl App {
     }
 
     /// Reordering a filtered view would swap with hidden addons, so it is refused.
-    fn refuse_reorder_while_filtering(&mut self) -> bool {
+    pub(super) fn refuse_reorder_while_filtering(&mut self) -> bool {
         if self.is_filtering() {
             self.message = "Clear the filter (Esc) to change the load order.".to_string();
         }
@@ -1056,6 +1047,7 @@ impl App {
                 vec![
                     ("Enable / Disable", "click the box"),
                     ("Expand / Collapse a Folder", "click the arrow"),
+                    ("Change the Load Order", "drag a folder or addon"),
                     ("Any Key Shown Like [R]", "click it"),
                 ],
             ),

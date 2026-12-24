@@ -37,7 +37,7 @@ use crate::types::{
     COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT,
     CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, MAX_PATH_SUGGESTIONS, PATH_INPUT_START, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
-    DETAILS_BESIDE_MIN_WIDTH, DETAILS_LABEL_WIDTH, DETAILS_READING, IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, TREE_ARROW_WIDTH, TITLE_ADDONS, FooterItem, TIP_NONE_ENABLED, longest_fitting, WELCOME_CHECK_MS, TREE_CHECKBOX, SCAN_CHECKBOX, PAGE_JUMP_ITEMS,
+    DETAILS_BESIDE_MIN_WIDTH, DETAILS_LABEL_WIDTH, DETAILS_READING, IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, TREE_ARROW_WIDTH, DRAG_SCROLL_MS, DROP_LINE_LABEL, TIP_ORDER, TITLE_ADDONS, FooterItem, TIP_NONE_ENABLED, longest_fitting, WELCOME_CHECK_MS, TREE_CHECKBOX, SCAN_CHECKBOX, PAGE_JUMP_ITEMS,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, LAUNCH_ERROR_TAIL_LINES, HISTORY_PAGE_ROWS,
     HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS,
@@ -52,6 +52,7 @@ use crate::utils::{count_of, plural_s};
 
 mod actions;
 mod details;
+mod drag;
 mod keys;
 mod render;
 mod scroll_text;
@@ -139,6 +140,8 @@ pub struct App {
     click_regions: Vec<(Rect, ClickTarget)>,
     /// Scrollbar being dragged (and its area) between mouse down and up.
     scrollbar_drag: Option<(ScrollTarget, Rect)>,
+    /// Addon or folder being dragged in the Addons tree, from the button going down on it.
+    tree_drag: Option<drag::TreeDrag>,
     /// Addons tree filter (case-insensitive substring of the file name); empty = no filter.
     filter: String,
     /// Cursor in `filter` while it is being edited (`/`); `None` when not editing.
@@ -877,7 +880,7 @@ fn event_loop(
                 tracing::debug!("Key event: {:?} modifiers: {:?}", key.code, key.modifiers);
                 // Esc first dismisses the message bar; Enter clears it and still does its normal job.
                 let typing = app.is_add_mode() || app.filter_cursor.is_some();
-                if !app.message.is_empty() && !app.is_popup_active() && !typing {
+                if !app.message.is_empty() && !app.is_popup_active() && !typing && !app.is_dragging() {
                     match key.code {
                         KeyCode::Esc => {
                             app.message.clear();
