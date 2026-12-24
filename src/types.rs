@@ -78,7 +78,7 @@ pub const REPORT_HEIGHT_PERCENT: f64 = 0.5;
 
 
 /// Menu dimensions
-pub const ACTION_MENU_WIDTH: u16 = 70;
+pub const ACTION_MENU_WIDTH: u16 = 44;
 pub const HELP_MENU_WIDTH: u16 = 60;
 
 /// UI timing

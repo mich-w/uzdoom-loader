@@ -229,7 +229,6 @@ impl App {
         let mode = match &self.popup {
             Some(Popup::AddPath(mode)) if mode.folders_only => Some(" [ADD FOLDER] ".to_string()),
             Some(Popup::AddPath(_)) => Some(format!(" [ADD MODE] [Sug:{}] ", sug_state)),
-            Some(Popup::Menu) => Some(" [MENU] ".to_string()),
             _ => None,
         };
         if let Some(mode) = mode {
