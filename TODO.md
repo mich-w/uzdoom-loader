@@ -11,8 +11,6 @@
       scan path)
 - [ ] Short IWAD names ("Plutonia", "TNT") where space is tight, e.g. the history list at 80 columns
 - [ ] Plurals: "Scan Paths (1 folders)" and the "(s)" in messages
-- [ ] Path suggestions: a plain marker instead of 📁 / 📄 (their width differs between terminals)
-
 ### Release
 - [ ] Release 0.3.0: version bump, date in CHANGELOG
 - [ ] `PKGBUILD`, to install it with `pacman`
@@ -100,6 +98,7 @@
 - [x] Add folders/addons from inside the TUI, including when the config is empty
 
 ### TUI
+- [x] Path suggestions: plain markers instead of emoji
 - [x] Welcome screen mentions Import and Launch History
 - [x] Narrower command menu, no "[MENU]" label in the header
 - [x] Hint in the empty Console

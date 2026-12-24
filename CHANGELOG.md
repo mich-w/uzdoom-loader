@@ -5,6 +5,7 @@
 ### Added
 - Conflict check: enabled addons that have the same map, or are two versions of the same mod, are marked in the
   list with what clashes.
+- Path suggestions mark folders with a plain `+` instead of emoji, whose width differs between terminals.
 - The welcome screen mentions Import and the Launch History.
 - The command menu is narrower and no longer changes the header.
 - The empty Console says how to launch the game.

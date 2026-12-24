@@ -49,7 +49,7 @@ impl App {
             .iter()
             .enumerate()
             .map(|(idx, sug)| {
-                let icon = if sug.is_folder { "📁" } else { "📄" };
+                let icon = if sug.is_folder { "+" } else { " " };
                 let name = Path::new(sug.path.trim_end_matches('/'))
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
