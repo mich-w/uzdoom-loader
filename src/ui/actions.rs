@@ -994,7 +994,7 @@ impl App {
     pub fn get_menu_commands(&self) -> Vec<(&'static str, &'static str, MenuAction)> {
         let mut commands = if self.current_tab == Tab::Console {
             vec![
-                ("Launch", "R   ", MenuAction::LaunchDoom),
+                ("Play", "R   ", MenuAction::LaunchDoom),
                 ("Repeat Last Launch", "Shift+R", MenuAction::Relaunch),
                 ("Launch Options", "E   ", MenuAction::LaunchConfig),
                 ("Toggle Autoscroll", "A   ", MenuAction::ToggleConsoleAutoscroll),
@@ -1015,7 +1015,7 @@ impl App {
                 ("Delete", "Del ", MenuAction::Delete),
                 ("Undo", "Ctrl+Z", MenuAction::Undo),
                 ("Addon Details", "V   ", MenuAction::Details),
-                ("Launch", "R   ", MenuAction::LaunchDoom),
+                ("Play", "R   ", MenuAction::LaunchDoom),
                 ("Repeat Last Launch", "Shift+R", MenuAction::Relaunch),
                 ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
                 ("Toggle Path Suggestions", "    ", MenuAction::ToggleSuggestions),
@@ -1051,7 +1051,7 @@ impl App {
             ("Delete", "Delete"),
             ("Undo", "Ctrl+Z"),
             ("Details of the Item (maps, scripts, size)", "V (Shift+V: scroll there)"),
-            ("Launch Game", "R"),
+            ("Play (Launch the Game)", "R"),
             ("Repeat the Last Launch", "Shift+R"),
             ("Stop Game", "T"),
             ("Add Addon/Folder", "P"),

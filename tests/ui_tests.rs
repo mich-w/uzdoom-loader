@@ -29,7 +29,7 @@ fn test_menu_commands_list() {
     assert!(!commands.is_empty());
     let action_names: Vec<_> = commands.iter().map(|(name, _, _)| *name).collect();
     assert!(action_names.contains(&"Toggle Selection"));
-    assert!(action_names.contains(&"Launch"));
+    assert!(action_names.contains(&"Play"));
     assert!(action_names.contains(&"Quit"));
     assert!(action_names.contains(&"Move Up"));
     assert!(action_names.contains(&"Move Down"));
@@ -55,7 +55,7 @@ fn test_help_items_list() {
     assert!(names.contains(&"Navigate Up"));
     assert!(names.contains(&"Quit"));
     assert!(names.contains(&"Toggle Selection"));
-    assert!(names.contains(&"Launch Game"));
+    assert!(names.contains(&"Play (Launch the Game)"));
 }
 
 #[test]

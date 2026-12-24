@@ -1740,7 +1740,13 @@ impl App {
         } else if self.current_tab == Tab::Console {
             crate::types::footer_console(self.game.is_some(), self.console_view.follow)
         } else {
-            crate::types::footer_addons(self.config.selected_count(), self.config.total_count())
+            let item = match self.current_item() {
+                Some(TreeItem::Folder { expanded, .. }) => FooterItem::Folder { expanded },
+                Some(TreeItem::File { selected, .. }) => FooterItem::Addon { enabled: selected },
+                None => FooterItem::None,
+            };
+            let (enabled, total) = (self.config.selected_count(), self.config.total_count());
+            crate::types::footer_addons(enabled, total, item, self.is_filtering(), self.game.is_some())
         };
         let area = chunks[4];
         let footer_line = Self::styled_title(&footer.fit(area.width.saturating_sub(2) as usize));

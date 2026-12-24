@@ -6,6 +6,8 @@
 - The welcome screen shows the steps to a first launch: whether the engine and an IWAD were found (and what to do if
   not), then add mods, tick them, play. Its keys can be clicked.
 - While no addon is ticked, the addon list says what to do next; adding a folder says that its addons start switched off.
+- The footer of the addon list shows what the keys do to the item under the cursor (enable or disable an addon, collapse
+  or expand a folder), and Stop instead of Play while the game runs.
 - Clicking the arrow of a folder in the addon list expands or collapses it.
 - Clicking a checkbox toggles it, in the addon list and in Scan Paths.
 

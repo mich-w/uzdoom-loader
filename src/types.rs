@@ -215,21 +215,41 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{} {}", n, if n == 1 { one } else { many })
 }
 
-/// Footer for the Addons tab
-pub fn footer_addons(selected: usize, total: usize) -> Footer {
-    Footer {
-        status: format!("Selected: {}/{} addons", selected, total),
-        hints: vec![
-            ("[/]Filter", 3),
-            ("[R]un", 1),
-            ("[Space]Toggle", 2),
-            ("[P]Add Path/Addon", 2),
-            ("[m]Menu", 0),
-            ("[Tab]Switch", 3),
-            ("[H]elp", 0),
-            ("[Q]uit", 0),
-        ],
+/// What the cursor of the addon list is on, for the footer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FooterItem {
+    Folder { expanded: bool },
+    Addon { enabled: bool },
+    None,
+}
+
+/// Footer for the Addons tab: what the keys do to the item under the cursor. Folding and moving are left out
+/// while a filter hides part of the list (they are refused then).
+pub fn footer_addons(selected: usize, total: usize, item: FooterItem, filtering: bool, running: bool) -> Footer {
+    let mut hints = vec![if running { ("[T]Stop", 1) } else { ("[R]Play", 1) }];
+    match item {
+        FooterItem::Folder { expanded } => {
+            hints.push(("[Space]Tick all/none", 2));
+            if !filtering {
+                hints.push((if expanded { "[Enter]Collapse" } else { "[Enter]Expand" }, 3));
+            }
+        }
+        FooterItem::Addon { enabled } => hints.push((if enabled { "[Space]Disable" } else { "[Space]Enable" }, 1)),
+        FooterItem::None => {}
     }
+    if item != FooterItem::None && !filtering {
+        hints.push(("[W]/[S]Move", 3));
+    }
+    hints.extend([
+        ("[P]Add mods", 2),
+        ("[/]Filter", 4),
+        ("[V]Details", 5),
+        ("[Tab]Switch", 5),
+        ("[m]Menu", 0),
+        ("[H]elp", 0),
+        ("[Q]uit", 0),
+    ]);
+    Footer { status: format!("Selected: {}/{} addons", selected, total), hints }
 }
 
 /// Footer for the Scan Paths tab
@@ -256,7 +276,7 @@ pub fn footer_console(running: bool, autoscroll: bool) -> Footer {
     Footer {
         status: format!("Console {} | Autoscroll: {}", status, scroll),
         hints: vec![
-            ("[R]un", 1),
+            ("[R]Play", 1),
             ("[T]Stop", 1),
             ("[↑↓/PgUp/PgDn]Scroll", 3),
             ("[G]End", 2),
@@ -273,8 +293,8 @@ pub fn footer_welcome() -> Footer {
     Footer {
         status: "No addons yet".to_string(),
         hints: vec![
-            ("[P]Add Path/Addon", 0),
-            ("[R]un", 2),
+            ("[P]Add mods", 0),
+            ("[R]Play", 2),
             ("[m]Menu", 0),
             ("[Tab]Switch", 3),
             ("[H]elp", 0),

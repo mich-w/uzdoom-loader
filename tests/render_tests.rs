@@ -1262,15 +1262,52 @@ fn test_footer_and_header_fit_a_narrow_terminal() {
     config.settings.iwad = "/doom/some-long-iwad-name.wad".to_string();
     let mut app = app(config);
     let screen = render(&mut app, 80, 24);
-    assert_shows(&screen, &["[m]Menu", "[H]elp", "[Q]uit", "[R]un", "Profile: a-rather-long-profile-name* | [UZDOOM"]);
+    assert_shows(&screen, &["[m]Menu", "[H]elp", "[Q]uit", "[R]Play", "Profile: a-rather-long-profile-name* | [UZDOOM"]);
     assert!(screen.contains("UZDOOM DETECTED]") || screen.contains("UZDOOM NOT FOUND]"), "{}", screen);
     assert!(!screen.contains("0 folders"), "the counts, then the IWAD, go first when the header is too narrow:\n{}", screen);
     assert!(!screen.contains("[Tab]Switch"), "the least important hints go first:\n{}", screen);
     click_text(&mut app, 80, 24, "[H]elp");
     assert_shows(&render(&mut app, 80, 24), &["Help - [H] to close"]);
 
-    let screen = render(&mut wide, 140, 24);
+    let screen = render(&mut wide, 180, 24);
     assert_shows(&screen, &["[Tab]Switch", "[/]Filter", "0 folders  |  3 addons"]);
+}
+
+#[test]
+fn test_footer_follows_the_cursor() {
+    let mut app = app(config());
+    let footer = |app: &mut App| {
+        let screen = render(app, 160, 24);
+        screen.lines().last().unwrap().to_string() + screen.lines().find(|l| l.contains("[Q]uit")).unwrap()
+    };
+    let line = footer(&mut app);
+    assert!(line.contains("[Space]Tick all/none | [Enter]Collapse | [W]/[S]Move"), "on a folder: {}", line);
+    click_text(&mut app, 160, 24, "[Enter]Collapse");
+    let line = footer(&mut app);
+    assert!(line.contains("[Enter]Expand"), "{}", line);
+    press(&mut app, KeyCode::Enter);
+
+    press(&mut app, KeyCode::Down);
+    let line = footer(&mut app);
+    assert!(line.contains("[Space]Disable | [W]/[S]Move") && !line.contains("[Enter]"), "on an addon: {}", line);
+    click_text(&mut app, 160, 24, "[Space]Disable");
+    assert!(footer(&mut app).contains("[Space]Enable"));
+
+    // Folding and moving are refused while filtering.
+    press(&mut app, KeyCode::Char('/'));
+    press(&mut app, KeyCode::Char('w'));
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Up);
+    let line = footer(&mut app);
+    assert!(line.contains("[Space]Tick all/none") && !line.contains("Move") && !line.contains("Collapse"), "{}", line);
+    press(&mut app, KeyCode::Esc);
+
+    assert!(footer(&mut app).contains("[R]Play"));
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::BackTab);
+    let line = footer(&mut app);
+    assert!(line.contains("[T]Stop") && !line.contains("[R]Play"), "the game is running: {}", line);
 }
 
 #[test]
