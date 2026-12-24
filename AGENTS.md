@@ -65,7 +65,7 @@ src/
   iwad.rs    IWAD detection (header check, standard dirs, scan paths) and game titles
   input.rs   edit_text() single-line editing (char-index cursor), expand_path() (~ and relative paths)
   ui/
-    mod.rs     App struct and UI types (TreeItem, AddMode, Tab, MenuAction…), run_tui(), TerminalGuard, event loop
+    mod.rs     App struct and UI types (TreeItem, AddMode, Tab, MenuAction…), run_tui(), InputCapture, event loop
     state.rs   App::new, tree building + cursor tracking, game/scan/console state, autosave, path confirm
     actions.rs action_* commands shared by keys and menus, menu/help definitions
     keys.rs    keyboard + mouse dispatch per tab and popup
@@ -404,8 +404,9 @@ follows `Drag` events until `Up`. The wheel still scrolls whatever is on top (`h
 Double-click (`is_double_click`, same cell within `MOUSE_DOUBLE_CLICK_MS`) loads a profile or toggles a
 scan path checkbox; the tree keeps its own logic in `handle_mouse`.
 
-`run_tui()` wraps the loop in a `TerminalGuard` (raw mode, alternate screen, mouse capture, plus a
-panic hook that restores the terminal). It always saves the config afterwards, even if the loop
+`run_tui()` runs the loop in `ratatui::run` (raw mode, alternate screen, a panic hook that restores them) with an
+`InputCapture` inside it (mouse capture, bracketed paste, quiet stderr logging, and its own panic hook).
+`ratatui::run` panics when the terminal can't be set up, so `enable_raw_mode()` is tried first. It always saves the config afterwards, even if the loop
 returned an error.
 
 ### Keys

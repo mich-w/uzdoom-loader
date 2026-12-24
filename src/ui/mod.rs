@@ -7,10 +7,9 @@ use crossterm::{
         KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
     },
     execute,
-    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+    terminal::enable_raw_mode,
 };
 use ratatui::{
-    backend::CrosstermBackend,
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Style},
     text::{Line, Span},
@@ -18,7 +17,7 @@ use ratatui::{
         Block, Borders, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation,
         ScrollbarState, Tabs, Widget,
     },
-    Frame, Terminal,
+    DefaultTerminal, Frame,
 };
 use std::{
     io,
@@ -764,13 +763,14 @@ pub fn run_tui(
         app.open_missing_report();
     }
 
-    let result = {
-        let _guard = TerminalGuard::enter()?;
-        let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-        let result = event_loop(&mut terminal, &mut app);
+    // `ratatui::run` panics if the terminal can't be set up: find that out first, as an error.
+    enable_raw_mode()?;
+    let result = ratatui::run(|terminal| {
+        let _capture = InputCapture::start()?;
+        let result = event_loop(terminal, &mut app);
         let _ = terminal.show_cursor();
         result
-    };
+    });
 
     if let Some(game) = &app.game {
         if game.fake {
@@ -791,40 +791,39 @@ pub fn run_tui(
     result.and(saved)
 }
 
-/// Raw mode + alternate screen + mouse capture for the lifetime of the value. Also restores the
-/// terminal before a panic message is printed.
-struct TerminalGuard;
+/// What the TUI needs on top of `ratatui::run` (raw mode, alternate screen, restoring both after a panic):
+/// mouse capture, bracketed paste, and no log output to stderr, for the lifetime of the value. A panic
+/// ends them before its message is printed.
+struct InputCapture;
 
-impl TerminalGuard {
-    fn enter() -> io::Result<Self> {
-        enable_raw_mode()?;
-        let guard = TerminalGuard;
-        execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste)?;
+impl InputCapture {
+    fn start() -> io::Result<Self> {
+        let capture = InputCapture;
+        execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste)?;
         crate::log::TUI_ACTIVE.store(true, Ordering::SeqCst);
 
         let previous_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            Self::restore();
+            Self::stop();
             previous_hook(info);
         }));
-        Ok(guard)
+        Ok(capture)
     }
 
-    fn restore() {
+    fn stop() {
         crate::log::TUI_ACTIVE.store(false, Ordering::SeqCst);
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen, DisableMouseCapture, DisableBracketedPaste);
+        let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     }
 }
 
-impl Drop for TerminalGuard {
+impl Drop for InputCapture {
     fn drop(&mut self) {
-        Self::restore();
+        Self::stop();
     }
 }
 
 fn event_loop(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    terminal: &mut DefaultTerminal,
     app: &mut App,
 ) -> io::Result<()> {
     loop {
