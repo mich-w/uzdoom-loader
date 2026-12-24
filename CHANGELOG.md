@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Addon details (`V`): path, size, date, maps, ACS libraries, number of classes and the profiles using it.
 - Repeat the last launch with `Shift+R`: its engine, launch options and addons, whatever is enabled now.
 - Undo with `Ctrl+Z`: deleting, reordering, (de)selecting, removing scan paths, launch options, and
   loading a profile, an import or a save's setup (up to 50 steps, for this session).

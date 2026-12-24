@@ -38,6 +38,18 @@ pub fn walk_visible(walker: walkdir::WalkDir) -> impl Iterator<Item = walkdir::D
         .filter_map(Result::ok)
 }
 
+/// A file size like `1.4 MB` (steps of 1024).
+pub fn format_size(bytes: u64) -> String {
+    let mut size = bytes as f64;
+    for unit in ["bytes", "KB", "MB"] {
+        if size < 1024.0 {
+            return if unit == "bytes" { format!("{} bytes", bytes) } else { format!("{:.1} {}", size, unit) };
+        }
+        size /= 1024.0;
+    }
+    format!("{:.1} GB", size)
+}
+
 /// `""` for one, `"s"` for any other number.
 pub fn plural_s(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }

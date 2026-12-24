@@ -54,6 +54,7 @@ impl App {
             Some(Popup::Import(_)) => return self.handle_import_key(event),
             Some(Popup::History(_)) => return self.handle_history_key(event),
             Some(Popup::Save(_)) => return self.handle_save_key(event),
+            Some(Popup::Details(..)) => return self.handle_details_key(key),
             Some(Popup::LaunchWarning(_)) => return self.handle_launch_warning_key(key),
             None => {}
         }
@@ -420,6 +421,19 @@ impl App {
         }
     }
 
+    fn handle_details_key(&mut self, key: KeyCode) {
+        let page = self.details_view.page() as isize;
+        match key {
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q' | 'v' | 'V') => self.popup = None,
+            KeyCode::Up | KeyCode::Char('k') => self.details_view.scroll_by(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.details_view.scroll_by(1),
+            KeyCode::PageUp => self.details_view.scroll_by(-page),
+            KeyCode::PageDown => self.details_view.scroll_by(page),
+            KeyCode::Home | KeyCode::Char('g') => self.details_view.top(),
+            _ => {}
+        }
+    }
+
     fn handle_launch_warning_key(&mut self, key: KeyCode) {
         let Some(Popup::LaunchWarning(warning)) = self.popup.as_mut() else {
             return;
@@ -651,6 +665,7 @@ impl App {
             KeyCode::Char('w') | KeyCode::Char('W') => self.action_move_up(),
             KeyCode::Char('s') | KeyCode::Char('S') => self.action_move_down(),
             KeyCode::Delete => self.action_delete(),
+            KeyCode::Char('v') | KeyCode::Char('V') => self.action_details(),
             _ => {}
         }
     }
@@ -752,6 +767,7 @@ impl App {
             Some(Popup::Import(_)) => self.import_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
             Some(Popup::History(_)) => self.scroll_by(ScrollTarget::History, direction),
             Some(Popup::Save(_)) => self.save_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
+            Some(Popup::Details(..)) => self.details_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
             Some(Popup::AddPath(_)) => self.scroll_by(ScrollTarget::Suggestions, direction),
             Some(_) => {}
             None => match self.current_tab {
@@ -973,6 +989,7 @@ impl App {
                 }
             }
             ScrollTarget::Save => self.save_view.scroll_by(delta),
+            ScrollTarget::Details => self.details_view.scroll_by(delta),
             ScrollTarget::Suggestions => {
                 if let Some(mode) = self.active_path_input() {
                     mode.select_suggestion(if down { 1 } else { -1 });
@@ -1016,6 +1033,7 @@ impl App {
                 }
             }
             ScrollTarget::Save => self.save_view.scroll_to(fraction),
+            ScrollTarget::Details => self.details_view.scroll_to(fraction),
             ScrollTarget::Suggestions => {
                 if let Some(mode) = self.active_path_input().filter(|m| !m.suggestions.is_empty()) {
                     mode.selected_suggestion = Some(at(mode.suggestions.len() - 1));

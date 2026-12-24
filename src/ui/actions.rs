@@ -65,6 +65,7 @@ impl App {
             MenuAction::Delete => self.action_delete(),
             MenuAction::LaunchDoom => self.action_launch_doom(),
             MenuAction::Relaunch => self.action_relaunch(),
+            MenuAction::Details => self.action_details(),
             MenuAction::Undo => self.action_undo(),
             MenuAction::AddAddon => self.action_add_addon(),
             MenuAction::ToggleSuggestions => self.action_toggle_suggestions(),
@@ -402,6 +403,83 @@ impl App {
         if let Some(Popup::Profiles(popup)) = self.popup.as_mut() {
             popup.name_input = Some(NameInput { text: String::new(), cursor: 0, renaming: None });
         }
+    }
+
+    /// Show what is inside the addon under the cursor, or how much a folder holds.
+    pub(super) fn action_details(&mut self) {
+        let (title, text) = match self.current_item() {
+            Some(TreeItem::File { name, label, .. }) => (label, self.addon_details(&name)),
+            Some(TreeItem::Folder { name, .. }) => (display_path(&name), self.folder_details(&name)),
+            None => return,
+        };
+        self.details_view = ScrollText::default();
+        self.popup = Some(Popup::Details(title, text));
+    }
+
+    fn folder_details(&self, folder: &str) -> String {
+        let keys = self.config.addons_in_folder(folder);
+        let addons: Vec<_> = keys.iter().filter_map(|k| self.config.addons.get(k)).collect();
+        let size = addons.iter().filter_map(|a| std::fs::metadata(&a.path).ok()).map(|m| m.len()).sum();
+        let enabled = addons.iter().filter(|a| a.enabled).count();
+        let scan_path = if self.config.folders.contains_key(folder) { "\nThis folder is a scan path." } else { "" };
+        format!(
+            "{} addon{}, {} enabled, {}{}",
+            addons.len(),
+            plural_s(addons.len()),
+            enabled,
+            crate::utils::format_size(size),
+            scan_path
+        )
+    }
+
+    fn addon_details(&self, key: &str) -> String {
+        let Some(path) = self.config.addon_path(key) else {
+            return String::new();
+        };
+        let mut lines = vec![format!("File:      {}", display_path(&path.to_string_lossy()))];
+        match std::fs::metadata(&path) {
+            Ok(meta) => {
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| format!(", last changed {}", crate::history::format_time(d.as_secs())))
+                    .unwrap_or_default();
+                lines.push(format!("Size:      {}{}", crate::utils::format_size(meta.len()), modified));
+            }
+            Err(e) => {
+                lines.push(format!("Can't be read: {}", e));
+                return lines.join("\n");
+            }
+        }
+        let list = |items: Vec<String>| if items.is_empty() { "none".to_string() } else { items.join(", ") };
+        match crate::contents::addon_maps(&path) {
+            Ok(maps) => {
+                let count = maps.len();
+                lines.push(format!("Maps:      {}{}", if count > 1 { format!("{}: ", count) } else { String::new() }, list(maps)));
+            }
+            Err(e) => lines.push(format!("Contents:  can't be read ({})", e)),
+        }
+        if let Ok(libraries) = crate::savegame::acs_libraries(&path) {
+            let names = libraries.into_iter().map(|(name, size)| format!("{} ({})", name, crate::utils::format_size(size)));
+            lines.push(format!("ACS:       {}", list(names.collect())));
+        }
+        if let Ok(classes) = crate::savegame::addon_classes(&path) {
+            let count = classes.len();
+            lines.push(match count {
+                0 => "Classes:   none".to_string(),
+                n => format!("Classes:   {} (weapons, monsters, items, ...): saves made with it need it", n),
+            });
+        }
+        let profiles: Vec<String> = self
+            .config
+            .profiles
+            .iter()
+            .filter(|(_, p)| p.enabled.iter().any(|k| k == key))
+            .map(|(name, _)| name.clone())
+            .collect();
+        lines.push(format!("Profiles:  {}", list(profiles)));
+        lines.join("\n")
     }
 
     /// Launch exactly what the last launch did: its engine, launch options and addons.
@@ -1005,6 +1083,7 @@ impl App {
                 ("Deselect All", "D   ", MenuAction::DeselectAll),
                 ("Delete", "Del ", MenuAction::Delete),
                 ("Undo", "Ctrl+Z", MenuAction::Undo),
+                ("Addon Details", "V   ", MenuAction::Details),
                 ("Launch", "R   ", MenuAction::LaunchDoom),
                 ("Repeat Last Launch", "Shift+R", MenuAction::Relaunch),
                 ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
@@ -1040,6 +1119,7 @@ impl App {
             ("Deselect All", "D"),
             ("Delete", "Delete"),
             ("Undo", "Ctrl+Z"),
+            ("Addon Details (maps, scripts, size)", "V"),
             ("Launch Game", "R"),
             ("Repeat the Last Launch", "Shift+R"),
             ("Stop Game", "T"),

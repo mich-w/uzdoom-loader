@@ -38,7 +38,7 @@ use crate::types::{
     COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT,
     CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, MAX_PATH_SUGGESTIONS, PATH_INPUT_START, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
-    IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS,
+    DETAILS_MIN_HEIGHT, DETAILS_WIDTH, IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, LAUNCH_ERROR_TAIL_LINES, HISTORY_PAGE_ROWS,
     HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS,
@@ -114,6 +114,7 @@ pub struct App {
     import_view: ScrollText,
     /// Save inspector report.
     save_view: ScrollText,
+    details_view: ScrollText,
     /// Launch history file; `None` with `--fake-launch` (kept in `history` only, never written).
     history_file: Option<PathBuf>,
     /// Launches of this session when there's no history file.
@@ -176,6 +177,8 @@ pub enum Popup {
     History(HistoryPopup),
     /// A savegame checked against the addons (opened from the History's Saves tab).
     Save(Box<SavePopup>),
+    /// What is inside the addon under the cursor (title and text).
+    Details(String, String),
     /// Before a launch: the newest save won't load with the enabled addons.
     LaunchWarning(LaunchWarning),
 }
@@ -453,6 +456,7 @@ pub enum ScrollTarget {
     Import,
     History,
     Save,
+    Details,
     Suggestions,
 }
 
@@ -702,6 +706,7 @@ pub enum MenuAction {
     Delete,
     LaunchDoom,
     Relaunch,
+    Details,
     Undo,
     AddAddon,
     ToggleSuggestions,

@@ -55,6 +55,7 @@ src/
   cli.rs     clap `AppArgs`
   ansi.rs    game output with ANSI escape codes → styled runs (SGR colors kept, other escapes dropped)
   config.rs  Config / Settings / AddonInfo / FolderInfo, JSON load/save, scanning, ordering, missing-file logic
+  contents.rs maps inside an addon (`addon_maps`)
   history.rs launch history (`launches.json`), savegame search, matching saves to launches
   savegame.rs savegame inspector: zip/WAD readers (miniz_oxide inflate), ACS modules of a save vs. addons
   import.rs  parse a launch command / script / engine log (`adding …, N lumps`) into `Imported`
@@ -86,6 +87,7 @@ tests/
   path_input_tests.rs path input start, suggestions and scrolling, with a fake $HOME
   import_tests.rs  command/script/log parsing, Config::import_setup
   history_tests.rs recording, save matching, finding saves, launch → import
+  contents_tests.rs maps of WADs and pk3s
   savegame_tests.rs zip/WAD reading, ACS libraries, module matching, nearby search
   common/mod.rs    test helpers: write_zip, write_wad, write_save (also used by examples/screenshots.rs)
   ansi_tests.rs    SGR colors (named, 256, truecolor), modifiers, dropped escapes, carriage returns
@@ -398,7 +400,7 @@ returned an error.
 | Addons                        | `↑↓`/`k j` move · `PgUp/PgDn` ±10 · `Home/End`/`g G` first/last · `←/→` collapse/expand · `p` add path |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |
-|                               | `w`/`s` move addon or folder group up/down · `Delete` remove addon or folder                      |
+|                               | `w`/`s` move addon or folder group up/down · `v` details · `Delete` remove addon or folder                      |
 |                               | `/` filter by file name (`Enter` keep, `Esc` clear) · `Esc` clears an active filter              |
 | Scan Paths                    | `↑↓`/`k j` `PgUp/PgDn` `Home/End` · `Space` check · `a`/`d` check/uncheck all · `p` add folder     |
 |                               | `r` rescan · `Delete` remove checked (or current) scan paths and their addons · `m` folder menu   |

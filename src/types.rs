@@ -259,6 +259,9 @@ pub fn footer_welcome() -> Footer {
 
 /// Width of the Import popup (narrower terminals: their width).
 pub const IMPORT_POPUP_WIDTH: u16 = 110;
+/// Size of the addon details popup.
+pub const DETAILS_WIDTH: u16 = 100;
+pub const DETAILS_MIN_HEIGHT: u16 = 8;
 /// Changes that can be undone.
 pub const UNDO_MAX_STEPS: usize = 50;
 /// Width of the warning that the newest save won't load.

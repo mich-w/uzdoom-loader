@@ -135,7 +135,11 @@ pub struct WadLump {
 
 /// The lumps of a WAD, without the ACS namespace markers.
 pub fn wad_lumps(path: &Path) -> std::io::Result<Vec<WadLump>> {
-    let mut file = File::open(path)?;
+    read_wad_lumps(&mut File::open(path)?)
+}
+
+/// `wad_lumps` of a WAD that is already open (or in memory).
+pub fn read_wad_lumps(file: &mut (impl Read + Seek)) -> std::io::Result<Vec<WadLump>> {
     let mut header = [0; 12];
     file.read_exact(&mut header)?;
     if &header[..4] != b"PWAD" && &header[..4] != b"IWAD" {
@@ -173,7 +177,7 @@ pub fn lump_name(file_name: &str) -> String {
 
 /// Whether the file is a WAD (otherwise a zip). The content decides, like in the engine: some `.wad`
 /// files are zips and some `.pk3` are WADs.
-fn is_wad(path: &Path) -> std::io::Result<bool> {
+pub fn is_wad(path: &Path) -> std::io::Result<bool> {
     let mut magic = [0; 4];
     File::open(path)?.read_exact(&mut magic)?;
     Ok(&magic == b"PWAD" || &magic == b"IWAD")

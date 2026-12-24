@@ -228,6 +228,13 @@ fn test_no_panic_at_any_size() {
             press(a, KeyCode::Char('r'));
             assert_shows(&render(a, 100, 30), &["Your last save won't load"]);
         }),
+        ("details", |a| {
+            let (app, _) = app_with_playable_save("no-panic-details");
+            *a = app;
+            press(a, KeyCode::End);
+            press(a, KeyCode::Char('v'));
+            assert_shows(&render(a, 100, 30), &["Classes:"]);
+        }),
         ("history restore", |a| {
             press(a, KeyCode::Char('r'));
             press(a, KeyCode::Char('l'));
@@ -1270,4 +1277,22 @@ fn test_exit_offers_to_save_the_setup_and_profiles_show_when_they_were_played() 
     assert!(!render(&mut app, 100, 30).contains("Press N"), "a profile has it now");
     press(&mut app, KeyCode::Char('o'));
     assert_shows(&render(&mut app, 120, 30), &["· played 20"]);
+}
+
+#[test]
+fn test_addon_details() {
+    let (mut app, dir) = app_with_playable_save("details");
+    render(&mut app, 100, 30);
+    press(&mut app, KeyCode::Char('v'));
+    assert_shows(&render(&mut app, 100, 30), &["3 addons, 1 enabled", "This folder is a scan path."]);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('v'));
+    let screen = render(&mut app, 100, 30);
+    assert_shows(&screen, &[" core-1.0.pk3 - ", "last changed 20", "Maps:      none", "ACS:       CORE (116 bytes)", "Profiles:  none"]);
+    click_text(&mut app, 100, 30, "[Esc]Close");
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Char('v'));
+    assert_shows(&render(&mut app, 100, 30), &["Classes:   1 ("]);
+    let _ = std::fs::remove_dir_all(&dir);
 }

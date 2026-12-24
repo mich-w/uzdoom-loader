@@ -6,8 +6,6 @@
 - [ ] Export / import a profile as a standalone JSON file
 
 ### Knowing the addons
-- [ ] Details panel for the selected addon: size, date, maps and ACS modules (`savegame.rs` already reads
-      WAD and pk3 contents)
 - [ ] Conflict check: enabled addons that replace the same map, or two versions of the same mod
 - [ ] More file types: `.pk7`, `.zip`, `.deh` (low priority; pk7 needs a 7z reader)
 
@@ -108,6 +106,7 @@
 - [x] Add folders/addons from inside the TUI, including when the config is empty
 
 ### TUI
+- [x] Addon details popup (`V`)
 - [x] Undo (`Ctrl+Z`)
 - [x] Terminal restored after a crash; logs no longer garble the screen
 - [x] Text fields: `q`/`j`/`k` can be typed, correct cursor/Backspace, Home/End, word jumps
