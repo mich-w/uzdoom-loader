@@ -233,7 +233,7 @@ pub fn footer_addons(enabled: usize, total: usize, item: FooterItem, filtering: 
     let mut hints = vec![if running { ("[T]Stop", 1) } else { ("[R]Play", 1) }];
     match item {
         FooterItem::Folder { expanded } => {
-            hints.push(("[Space]Tick all/none", 2));
+            hints.push(("[Space]All/none", 2));
             if !filtering {
                 hints.push((if expanded { "[Enter]Collapse" } else { "[Enter]Expand" }, 3));
             }
@@ -253,7 +253,7 @@ pub fn footer_addons(enabled: usize, total: usize, item: FooterItem, filtering: 
         ("[H]elp", 0),
         ("[Q]uit", 0),
     ]);
-    Footer { status: format!("Enabled: {}/{} addons", enabled, total), hints }
+    Footer { status: format!("Enabled: {}/{}", enabled, total), hints }
 }
 
 /// Footer for the Scan Paths tab

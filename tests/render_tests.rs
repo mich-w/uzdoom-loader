@@ -1281,7 +1281,8 @@ fn test_footer_follows_the_cursor() {
         screen.lines().last().unwrap().to_string() + screen.lines().find(|l| l.contains("[Q]uit")).unwrap()
     };
     let line = footer(&mut app);
-    assert!(line.contains("[Space]Tick all/none | [Enter]Collapse | [W]/[S]Move"), "on a folder: {}", line);
+    assert!(line.contains("[Space]All/none | [Enter]Collapse | [W]/[S]Move"), "on a folder: {}", line);
+    assert_shows(&render(&mut app, 80, 24), &["[R]Play | [Space]All/none | [m]Menu"]); // the main keys always fit
     click_text(&mut app, 160, 24, "[Enter]Collapse");
     let line = footer(&mut app);
     assert!(line.contains("[Enter]Expand"), "{}", line);
@@ -1300,7 +1301,7 @@ fn test_footer_follows_the_cursor() {
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Up);
     let line = footer(&mut app);
-    assert!(line.contains("[Space]Tick all/none") && !line.contains("Move") && !line.contains("Collapse"), "{}", line);
+    assert!(line.contains("[Space]All/none") && !line.contains("Move") && !line.contains("Collapse"), "{}", line);
     press(&mut app, KeyCode::Esc);
 
     assert!(footer(&mut app).contains("[R]Play"));
