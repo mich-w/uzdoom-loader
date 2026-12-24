@@ -360,7 +360,7 @@ impl App {
         self.remember("clear the missing addons");
         self.config.clear_missing_addons();
         self.message = format!(
-            "Removed {} missing addons and {} missing scan paths from the config.",
+            "Removed {} missing addons and {} missing mod folders from the config.",
             addon_count, scan_path_count
         );
         self.popup = None;
@@ -677,8 +677,8 @@ impl App {
             return;
         }
         self.remember(match targets.as_slice() {
-            [one] => format!("remove scan path {}", display_path(one)),
-            many => format!("remove {} scan paths", many.len()),
+            [one] => format!("remove mod folder {}", display_path(one)),
+            many => format!("remove {} mod folders", many.len()),
         });
         let before = self.config.addons.len();
         for path in &targets {
@@ -686,8 +686,8 @@ impl App {
         }
         let removed_addons = before - self.config.addons.len();
         self.message = match targets.as_slice() {
-            [one] => format!("Removed scan path {} ({})", one, count_of(removed_addons, "addon")),
-            many => format!("Removed {} scan paths ({})", many.len(), count_of(removed_addons, "addon")),
+            [one] => format!("Removed mod folder {} ({})", one, count_of(removed_addons, "addon")),
+            many => format!("Removed {} mod folders ({})", many.len(), count_of(removed_addons, "addon")),
         };
         self.scan_selected = self.scan_selected.min(self.config.folders.len().saturating_sub(1));
     }

@@ -247,7 +247,7 @@ impl App {
                 let mut lines = vec![format!("Addons:    {}, {} enabled", paths.len(), enabled)];
                 lines.extend(read());
                 if self.config.folders.contains_key(name) {
-                    lines.push("This folder is a scan path.".to_string());
+                    lines.push("This is one of your mod folders: rescans look for addons in it.".to_string());
                 }
                 (display_path(name), lines)
             }

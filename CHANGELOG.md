@@ -9,7 +9,11 @@
 - The footer of the addon list shows what the keys do to the item under the cursor (enable or disable an addon, collapse
   or expand a folder), and Stop instead of Play while the game runs.
 - Clicking the arrow of a folder in the addon list expands or collapses it.
-- Clicking a checkbox toggles it, in the addon list and in Scan Paths.
+- Clicking a checkbox toggles it, in the addon list and in Mod Folders.
+
+### Changed
+- Clearer wording: *Scan Paths* is now *Mod Folders*, *Selected* is *Enabled*, *Run* is *Play*, and the title of the addon
+  list says that later addons override earlier ones.
 
 ### Fixed
 - Collapsing a folder that is listed more than once moved the cursor to another row.

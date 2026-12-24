@@ -2,7 +2,7 @@
 
 A terminal UI for managing Doom addons (WAD/PK3) and launching **UZDoom** or **GZDoom** with them.
 
-- Keep your mod folders as **scan paths**; every WAD, PK3, PK7, mod ZIP and DeHackEd patch inside them shows up in a tree, grouped by folder.
+- Add your **mod folders**; every WAD, PK3, PK7, mod ZIP and DeHackEd patch inside them shows up in a tree, grouped by folder.
 - Tick the addons you want, set their **load order**, pick an **IWAD**, skill and starting map.
 - Save setups as **profiles** and launch them from the TUI or straight from a desktop shortcut.
 - The game's output is shown in a **Console** tab; errors open a scrollable popup.
@@ -77,7 +77,7 @@ skip that check. If you still have the command you launched it with, or its outp
 - **a script** that runs the engine (its last command that does; a quoted path with spaces is fine).
   Relative paths are read from the script's folder, or where it `cd`s before the command (for a typed
   command: the current directory); a file that isn't there is looked up among your addons and in the
-  scan paths, matching the whole relative path (`Lexicon/base.pk3` finds `…/mods/Lexicon/base.pk3`);
+  mod folders, matching the whole relative path (`Lexicon/base.pk3` finds `…/mods/Lexicon/base.pk3`);
 - **an engine log**: the input starts with the last game's log
   (`~/.local/state/uzdoom-loader/game.log`), so `I` then `Enter` imports the session you just played.
   A log lists the IWAD and every addon in load order (`adding …, N lumps`), not the launch options.
@@ -106,7 +106,7 @@ For saves made before the history existed (or by a game started some other way),
 A save records its IWAD, its map's file and every ACS module that was loaded, by name and size, in
 order. The inspector finds each module in your addons (`✓`), in another version of an addon (`≠`, the
 size differs) or nowhere (`✗`), and lists the files to load, in order. **Search nearby folders** looks
-through the folders your scan paths are in for other versions that have the missing modules (often
+through the folders that contain your mod folders for other versions that have the missing modules (often
 an older release of a mod sitting next to the new one). **Use these addons** takes the list to the
 Import preview; **Restore its launch** does the same with the recorded launch, when there is one.
 The engine also refuses a save with weapons, monsters or items it doesn't know, so addons without ACS that
@@ -134,7 +134,7 @@ launches. **Launch anyway** goes on; it won't ask again for the same addons unti
 | --------------- | ---------------------------------------------------------------------------------------- |
 | Everywhere      | `Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
 | Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details pane · `Shift+V` scroll in it · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove · `P` add path |
-| Scan Paths      | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current             |
+| Mod Folders     | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current             |
 | Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |
 
 `H` shows the full list.
@@ -146,9 +146,9 @@ expand or collapse it; double-clicking the name does the same. Double-click a pr
 **Clashes:** an enabled addon is marked with `!` when another one replaces its maps (the later in the list
 wins) or is another version of the same mod, judged by the file names. `V` lists every clash.
 
-**Starting over:** `M` → *Clear Config…* removes all addons and scan paths (launch options and profiles
+**Starting over:** `M` → *Clear Config…* removes all addons and mod folders (launch options and profiles
 are kept), or resets everything. The current config is backed up to `config.json.before-clear-<time>`
-first. To drop just one oversized folder, select it in the Scan Paths tab and press `Del`.
+first. To drop just one oversized folder, select it in the Mod Folders tab and press `Del`.
 
 ## Flatpak and Snap installs
 
@@ -213,7 +213,7 @@ If even the backup fails (e.g. the file is unreadable), the loader starts empty 
 the file for that session.
 
 IWADs are looked up in `$DOOMWADDIR`, `$DOOMWADPATH`, `~/.config/uzdoom`, `~/.config/gzdoom`,
-`~/.local/share/games/doom`, `/usr/share/games/doom` and your scan paths.
+`~/.local/share/games/doom`, `/usr/share/games/doom` and your mod folders.
 
 ## Development
 

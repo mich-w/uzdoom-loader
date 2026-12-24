@@ -204,6 +204,10 @@ pub fn longest_fitting(texts: &[&'static str], width: usize) -> Option<&'static 
     texts.iter().copied().find(|t| t.chars().count() <= width)
 }
 
+/// Titles of the addon list.
+pub const TITLE_ADDONS: [&str; 2] =
+    [" Addons (load order: later ones override earlier ones) ", " Addons (in load order) "];
+
 /// In the bottom border of the addon list while no addon is enabled.
 pub const TIP_NONE_ENABLED: [&str; 3] = [
     " Nothing is ticked, so plain Doom starts. [Space] or a click on a box ticks an addon, [R] plays. ",
@@ -225,7 +229,7 @@ pub enum FooterItem {
 
 /// Footer for the Addons tab: what the keys do to the item under the cursor. Folding and moving are left out
 /// while a filter hides part of the list (they are refused then).
-pub fn footer_addons(selected: usize, total: usize, item: FooterItem, filtering: bool, running: bool) -> Footer {
+pub fn footer_addons(enabled: usize, total: usize, item: FooterItem, filtering: bool, running: bool) -> Footer {
     let mut hints = vec![if running { ("[T]Stop", 1) } else { ("[R]Play", 1) }];
     match item {
         FooterItem::Folder { expanded } => {
@@ -249,7 +253,7 @@ pub fn footer_addons(selected: usize, total: usize, item: FooterItem, filtering:
         ("[H]elp", 0),
         ("[Q]uit", 0),
     ]);
-    Footer { status: format!("Selected: {}/{} addons", selected, total), hints }
+    Footer { status: format!("Enabled: {}/{} addons", enabled, total), hints }
 }
 
 /// Footer for the Scan Paths tab

@@ -328,7 +328,7 @@ impl Config {
         }
         self.missing_scan_paths.clear();
 
-        info!("Removed {} missing addons and {} missing scan paths from config", addons_to_remove.len(), scan_path_count);
+        info!("Removed {} missing addons and {} missing mod folders from config", addons_to_remove.len(), scan_path_count);
     }
 
     /// Where to look for missing addons: existing scan folders first, then `$HOME`.

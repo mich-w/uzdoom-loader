@@ -74,7 +74,7 @@ fn test_addons_tab() {
     let screen = render(&mut app(config()), 100, 24);
     assert_shows(
         &screen,
-        &["UZDOOM LOADER", "3 addons", "Addons (in load order)", "[x] brutal.pk3", "[ ] maps.wad", "Selected: 2/3"],
+        &["UZDOOM LOADER", "3 addons", "Addons (load order: later ones override earlier ones)", "[x] brutal.pk3", "[ ] maps.wad", "Enabled: 2/3"],
     );
     assert!(!screen.contains("/doom/mods/brutal.pk3"), "addons are shown by file name");
 }
@@ -191,7 +191,7 @@ fn test_scan_paths_tab() {
     );
     let mut app = app(config);
     press(&mut app, KeyCode::Tab);
-    assert_shows(&render(&mut app, 120, 24), &["Scan Paths (1 folder)", "[x] /doom/mods", "1 checked"]);
+    assert_shows(&render(&mut app, 120, 24), &["Mod Folders (1 folder)", "[x] /doom/mods", "1 checked"]);
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn test_clear_confirm_popup() {
     open_clear_confirm(&mut app);
     assert_shows(
         &render(&mut app, 100, 24),
-        &["Clear Config", "3 addons and 0 scan paths", "[Clear addons & scan paths]", "[Reset everything]", "[Cancel]"],
+        &["Clear Config", "3 addons and 0 mod folders", "[Clear addons & mod folders]", "[Reset everything]", "[Cancel]"],
     );
 }
 
@@ -260,7 +260,7 @@ fn test_no_panic_at_any_size() {
             press(a, KeyCode::Char('/'));
             type_text(a, "pk");
         }),
-        ("scan paths + menu", |a| {
+        ("mod folders + menu", |a| {
             press(a, KeyCode::Tab);
             press(a, KeyCode::Char('m'));
         }),
@@ -362,8 +362,8 @@ fn cursor_row(screen: &str) -> String {
 #[test]
 fn test_click_tab() {
     let mut app = app(config());
-    click_text(&mut app, 100, 24, "Scan Paths ");
-    assert_shows(&render(&mut app, 100, 24), &["Scan Paths (0 folders)"]);
+    click_text(&mut app, 100, 24, "Mod Folders ");
+    assert_shows(&render(&mut app, 100, 24), &["Mod Folders (0 folders)"]);
     click_text(&mut app, 100, 24, "Console");
     assert_shows(&render(&mut app, 100, 24), &["Console ○"]);
 }
@@ -788,7 +788,7 @@ fn test_launch_with_unparseable_post_args_is_refused() {
 #[test]
 fn test_failed_exit_replaces_folder_menu_but_not_input_popups() {
     let mut app = app(config());
-    press(&mut app, KeyCode::Tab); // Scan Paths
+    press(&mut app, KeyCode::Tab); // Mod Folders
     press(&mut app, KeyCode::Char('m')); // folder menu: holds no input
     app.show_launch_error("UZDoom exited with exit status: 1".to_string());
     assert_shows(&render(&mut app, 100, 30), &["UZDoom exited with exit status: 1"]);
@@ -816,14 +816,14 @@ fn test_split_folder_headers_show_their_run_counts() {
 #[test]
 fn test_folder_menu_names_the_key_that_switches_to_addons() {
     let mut app = app(config());
-    press(&mut app, KeyCode::Tab); // Scan Paths
+    press(&mut app, KeyCode::Tab); // Mod Folders
     press(&mut app, KeyCode::Char('m'));
     let row = render(&mut app, 100, 30).lines().find(|l| l.contains("Switch to Addons")).unwrap().to_string();
     assert!(row.contains("Shift+Tab"), "{}", row);
     // And that key really goes there.
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::BackTab);
-    assert_shows(&render(&mut app, 100, 30), &["Addons (in load order)"]);
+    assert_shows(&render(&mut app, 100, 30), &["Addons (load order: "]);
 }
 
 #[test]
@@ -961,7 +961,7 @@ fn test_import_saves_profile_with_mouse_and_esc_goes_back() {
 fn test_paste_goes_into_text_fields_only() {
     let mut app = app(config());
     app.handle_paste("q"); // no text field: not a quit command
-    assert_shows(&render(&mut app, 100, 24), &["Addons (in load order)"]);
+    assert_shows(&render(&mut app, 100, 24), &["Addons (load order: "]);
     press(&mut app, KeyCode::Char('i'));
     app.handle_key(KeyCode::Char('u'), KeyModifiers::CONTROL);
     app.handle_paste("gzdoom \\\n  -file /doom/mods/hud.pk3\n");
@@ -1270,7 +1270,7 @@ fn test_footer_and_header_fit_a_narrow_terminal() {
     assert_shows(&render(&mut app, 80, 24), &["Help - [H] to close"]);
 
     let screen = render(&mut wide, 180, 24);
-    assert_shows(&screen, &["[Tab]Switch", "[/]Filter", "0 folders  |  3 addons"]);
+    assert_shows(&screen, &["[Tab]Switch", "[/]Filter", "0 mod folders  |  3 addons"]);
 }
 
 #[test]
@@ -1293,6 +1293,7 @@ fn test_footer_follows_the_cursor() {
     click_text(&mut app, 160, 24, "[Space]Disable");
     assert!(footer(&mut app).contains("[Space]Enable"));
 
+    assert_shows(&render(&mut app, 50, 24), &["Addons (in load order)"]); // the long title doesn't fit
     // Folding and moving are refused while filtering.
     press(&mut app, KeyCode::Char('/'));
     press(&mut app, KeyCode::Char('w'));
@@ -1478,7 +1479,7 @@ fn test_details_pane_follows_the_cursor() {
     render(&mut app, 160, 30);
     press(&mut app, KeyCode::Char('v'));
     let screen = render_details(&mut app, 160, 30);
-    assert_shows(&screen, &["3, 1 enabled", "This folder is a scan path.", "[ ] core-1.0.pk3", "[V]Close"]);
+    assert_shows(&screen, &["3, 1 enabled", "This is one of your mod folders", "[ ] core-1.0.pk3", "[V]Close"]);
     press(&mut app, KeyCode::Down); // still moves in the list
     let screen = render_details(&mut app, 160, 30);
     assert_shows(&screen, &["┌ core-1.0.pk3 ─", "last changed 20", "Maps:      none", "ACS:       CORE (116 bytes)", "Profiles:  none"]);
@@ -1579,10 +1580,10 @@ fn test_short_terminals_get_single_line_bars() {
     let screen = render(&mut app, 100, 24);
     let lines: Vec<&str> = screen.lines().collect();
     assert!(lines[0].contains("UZDOOM LOADER") && lines[0].contains("addon"), "{}", screen);
-    assert!(lines[1].contains("Addons| Scan Paths") || lines[1].contains("Console"), "{}", screen);
+    assert!(lines[1].contains("Addons| Mod Folders") || lines[1].contains("Console"), "{}", screen);
     assert!(lines[23].contains("[Q]uit"), "{}", screen);
-    click_text(&mut app, 100, 24, "Scan Paths");
-    assert_shows(&render(&mut app, 100, 24), &["Scan Paths (0 folders)"]);
+    click_text(&mut app, 100, 24, "Mod Folders");
+    assert_shows(&render(&mut app, 100, 24), &["Mod Folders (0 folders)"]);
     click_text(&mut app, 100, 24, "[m]Menu");
     assert_shows(&render(&mut app, 100, 24), &["Folder Commands"]);
     press(&mut app, KeyCode::Esc);

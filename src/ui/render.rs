@@ -204,7 +204,7 @@ impl App {
         // Facts left out when the header is too narrow: highest number first.
         let plural = |n: usize, one: &str, many: &str| format!("{} {}", n, if n == 1 { one } else { many });
         let mut facts: Vec<(String, u8)> =
-            vec![(plural(folders, "folder", "folders"), 4), (plural(addons, "addon", "addons"), 3)];
+            vec![(plural(folders, "mod folder", "mod folders"), 4), (plural(addons, "addon", "addons"), 3)];
         if let Some(profile) = &self.config.active_profile {
             let modified = if self.config.active_profile_modified() { "*" } else { "" };
             facts.push((format!("Profile: {}{}", profile, modified), 1));
@@ -339,8 +339,11 @@ impl App {
         content_chunk: ratatui::layout::Rect,
         list_items: Vec<ListItem>,
     ) {
-        let mut title = vec![Span::raw(" Addons (in load order) ")];
-        if self.filter_cursor.is_some() || self.is_filtering() {
+        let filter_shown = self.filter_cursor.is_some() || self.is_filtering();
+        let title_width = if filter_shown { 0 } else { content_chunk.width.saturating_sub(2) as usize };
+        let text = longest_fitting(&TITLE_ADDONS, title_width).unwrap_or(TITLE_ADDONS[1]);
+        let mut title = vec![Span::raw(text)];
+        if filter_shown {
             let matches = items.iter().filter(|i| matches!(i, TreeItem::File { .. })).count();
             title.push(Span::styled("filter: ", Style::reset().fg(COLOR_SELECTION)));
             match self.filter_cursor {
@@ -448,7 +451,7 @@ impl App {
                                 Span::styled(format!("{} ", display_path(name)), Style::reset()
                                     .fg(COLOR_MISSING_ADDON_NAME)
                                     .add_modifier(MODIFIER_CROSSED_OUT)),
-                                Span::styled("(missing scan path)", Style::reset()),
+                                Span::styled("(missing mod folder)", Style::reset()),
                             ]);
                             ListItem::new(line)
                         } else {
@@ -885,11 +888,11 @@ impl App {
 
         let text = format!(
             " Configured: {} and {}.\n\n \
-             Clear addons & scan paths: launch options and profiles are kept.\n \
+             Clear addons & mod folders: launch options and profiles are kept.\n \
              Reset everything: also removes launch options and profiles.\n\n \
              A backup of the current config is saved next to it first.",
             count_of(self.config.addons.len(), "addon"),
-            count_of(self.config.folders.len(), "scan path")
+            count_of(self.config.folders.len(), "mod folder")
         );
         let rows = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(inner);
         f.render_widget(Paragraph::new(text).style(Style::reset()), rows[0]);
@@ -1328,7 +1331,7 @@ impl App {
                 "Not in your addons at the right version: {}. Search nearby folders looks for the files \
                  with them in {}.",
                 count_of(unresolved.len(), "module"),
-                if roots.is_empty() { "(no scan paths)".to_string() } else { roots.join(", ") }
+                if roots.is_empty() { "(no mod folders)".to_string() } else { roots.join(", ") }
             ));
         }
         if !r.extra.is_empty() {
@@ -1783,7 +1786,7 @@ impl App {
         let folder_keys: Vec<String> = self.config.folders.keys().cloned().collect();
         let folder_block = Block::default()
             .borders(Borders::ALL)
-            .title(format!(" Scan Paths ({}) ", count_of(folder_keys.len(), "folder")));
+            .title(format!(" Mod Folders ({}) ", count_of(folder_keys.len(), "folder")));
         self.folder_list_rect = Some(folder_block.inner(area));
         let folder_inner = folder_block.inner(area);
 

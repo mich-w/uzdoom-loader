@@ -239,7 +239,7 @@ impl App {
     }
 
     fn set_visible_enabled(&mut self, enabled: bool) {
-        self.remember(if enabled { "select all" } else { "deselect all" });
+        self.remember(if enabled { "enable all" } else { "disable all" });
         if !self.is_filtering() {
             self.config.set_all_enabled(enabled);
             return;
@@ -279,7 +279,7 @@ impl App {
                 let was_scan_path = self.config.folders.contains_key(&name);
                 self.config.delete_folder(&name);
                 if was_scan_path {
-                    format!("Removed scan path {} and its addons (Ctrl+Z undoes)", name)
+                    format!("Removed mod folder {} and its addons (Ctrl+Z undoes)", name)
                 } else {
                     format!("Deleted folder {} (Ctrl+Z undoes)", name)
                 }
@@ -326,7 +326,7 @@ impl App {
             report.push('\n');
         }
         if !self.config.missing_scan_paths.is_empty() {
-            report.push_str("The following scan paths are missing:\n\n");
+            report.push_str("The following mod folders are missing:\n\n");
             for path in &self.config.missing_scan_paths {
                 report.push_str(&format!("  - {}\n", display_path(path)));
             }
@@ -344,7 +344,7 @@ impl App {
         if has_missing {
             self.open_missing_report();
         } else {
-            self.message = "All addons and scan paths are present.".to_string();
+            self.message = "All addons and mod folders are present.".to_string();
         }
     }
 
@@ -376,7 +376,7 @@ impl App {
             "{} {} and {} removed. Backup: {}{}",
             what,
             count_of(addons, "addon"),
-            count_of(folders, "scan path"),
+            count_of(folders, "mod folder"),
             display_path(&backup.to_string_lossy()),
             saved.err().map(|e| format!(" (saving failed: {})", e)).unwrap_or_default()
         );
@@ -848,7 +848,7 @@ impl App {
         if let Some(base) = &imported.base_dir {
             lines.push(String::new());
             lines.push(format!(
-                "Relative paths are read from {}, then looked up among the addons and in the scan paths.",
+                "Relative paths are read from {}, then looked up among the addons and in the mod folders.",
                 display_path(&base.to_string_lossy())
             ));
         }
@@ -1063,10 +1063,10 @@ impl App {
             ("Toggle Menu", "M"),
             ("Toggle Help", "H"),
             ("Switch Tabs", "Tab / Shift+Tab"),
-            ("Scan Paths: Add Folder", "P"),
-            ("Scan Paths: Rescan", "R"),
-            ("Scan Paths: Remove", "Delete (checked or current)"),
-            ("Scan Paths: Folder Menu", "M"),
+            ("Mod Folders: Add Folder", "P"),
+            ("Mod Folders: Rescan", "R"),
+            ("Mod Folders: Remove", "Delete (checked or current)"),
+            ("Mod Folders: Folder Menu", "M"),
             ("Console: Scroll", "↑ ↓ / PageUp PageDown"),
             ("Console: Top / Bottom", "G / Shift+G"),
             ("Console: Autoscroll", "A"),
