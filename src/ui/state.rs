@@ -55,7 +55,7 @@ impl App {
             report_view: ScrollText::default(),
             import_view: ScrollText::default(),
             save_view: ScrollText::default(),
-            details_view: ScrollText::default(),
+            details: None,
             conflicts: Default::default(),
             conflicts_of: Vec::new(),
             maps_read: Default::default(),

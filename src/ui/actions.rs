@@ -405,94 +405,6 @@ impl App {
         }
     }
 
-    /// Show what is inside the addon under the cursor, or how much a folder holds.
-    pub(super) fn action_details(&mut self) {
-        let (title, text) = match self.current_item() {
-            Some(TreeItem::File { name, label, .. }) => (label, self.addon_details(&name)),
-            Some(TreeItem::Folder { name, .. }) => (display_path(&name), self.folder_details(&name)),
-            None => return,
-        };
-        self.details_view = ScrollText::default();
-        self.popup = Some(Popup::Details(title, text));
-    }
-
-    fn folder_details(&self, folder: &str) -> String {
-        let keys = self.config.addons_in_folder(folder);
-        let addons: Vec<_> = keys.iter().filter_map(|k| self.config.addons.get(k)).collect();
-        let size = addons.iter().filter_map(|a| std::fs::metadata(&a.path).ok()).map(|m| m.len()).sum();
-        let enabled = addons.iter().filter(|a| a.enabled).count();
-        let scan_path = if self.config.folders.contains_key(folder) { "\nThis folder is a scan path." } else { "" };
-        format!(
-            "{} addon{}, {} enabled, {}{}",
-            addons.len(),
-            plural_s(addons.len()),
-            enabled,
-            crate::utils::format_size(size),
-            scan_path
-        )
-    }
-
-    fn addon_details(&self, key: &str) -> String {
-        let Some(path) = self.config.addon_path(key) else {
-            return String::new();
-        };
-        let mut lines = vec![format!("File:      {}", display_path(&path.to_string_lossy()))];
-        match std::fs::metadata(&path) {
-            Ok(meta) => {
-                let modified = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| format!(", last changed {}", crate::history::format_time(d.as_secs())))
-                    .unwrap_or_default();
-                lines.push(format!("Size:      {}{}", crate::utils::format_size(meta.len()), modified));
-            }
-            Err(e) => {
-                lines.push(format!("Can't be read: {}", e));
-                return lines.join("\n");
-            }
-        }
-        let list = |items: Vec<String>| if items.is_empty() { "none".to_string() } else { items.join(", ") };
-        match crate::contents::addon_maps(&path) {
-            Err(_) if crate::utils::has_extension(&path, crate::types::PATCH_EXTENSIONS) => {
-                lines.push("Contents:  a DeHackEd patch (passed to the engine with -deh)".to_string());
-            }
-            Err(_) if crate::utils::has_extension(&path, &["pk7"]) => {
-                lines.push("Contents:  not shown for .pk7 files (7z archives)".to_string());
-            }
-            Ok(maps) => {
-                let count = maps.len();
-                lines.push(format!("Maps:      {}{}", if count > 1 { format!("{}: ", count) } else { String::new() }, list(maps)));
-            }
-            Err(e) => lines.push(format!("Contents:  can't be read ({})", e)),
-        }
-        if let Ok(libraries) = crate::savegame::acs_libraries(&path) {
-            let names = libraries.into_iter().map(|(name, size)| format!("{} ({})", name, crate::utils::format_size(size)));
-            lines.push(format!("ACS:       {}", list(names.collect())));
-        }
-        if let Ok(classes) = crate::savegame::addon_classes(&path) {
-            let count = classes.len();
-            lines.push(match count {
-                0 => "Classes:   none".to_string(),
-                n => format!("Classes:   {} (weapons, monsters, items, ...): saves made with it need it", n),
-            });
-        }
-        let profiles: Vec<String> = self
-            .config
-            .profiles
-            .iter()
-            .filter(|(_, p)| p.enabled.iter().any(|k| k == key))
-            .map(|(name, _)| name.clone())
-            .collect();
-        lines.push(format!("Profiles:  {}", list(profiles)));
-        if let Some(notes) = self.conflicts.get(key) {
-            lines.push(String::new());
-            lines.push("Clashes with other enabled addons:".to_string());
-            lines.extend(notes.iter().map(|n| format!("  ! {}", n)));
-        }
-        lines.join("\n")
-    }
-
     /// Launch exactly what the last launch did: its engine, launch options and addons.
     pub(super) fn action_relaunch(&mut self) {
         if self.game.is_some() {
@@ -1135,7 +1047,7 @@ impl App {
             ("Deselect All", "D"),
             ("Delete", "Delete"),
             ("Undo", "Ctrl+Z"),
-            ("Addon Details (maps, scripts, size)", "V"),
+            ("Details of the Item (maps, scripts, size)", "V (Shift+V: scroll there)"),
             ("Launch Game", "R"),
             ("Repeat the Last Launch", "Shift+R"),
             ("Stop Game", "T"),

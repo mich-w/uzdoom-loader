@@ -27,6 +27,11 @@ impl ScrollText {
         self.rows.saturating_sub(self.height)
     }
 
+    /// Whether the text was taller than its area when last drawn.
+    pub(super) fn scrolls(&self) -> bool {
+        self.max_offset() > 0
+    }
+
     pub(super) fn top(&mut self) {
         self.offset = 0;
         self.follow = false;

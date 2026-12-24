@@ -52,6 +52,15 @@ from, or type or paste any path.
 3. Press `R` to launch. Output appears in the Console tab; `T` stops the game.
 4. Press `O` for **Profiles**, then `N` to save this setup under a name.
 
+### Details pane
+
+`V` opens a pane next to the list (below it on terminals narrower than 100 columns) with what is in the
+addon under the cursor: size, date, maps, ACS libraries, how many classes it defines, the profiles using it
+and clashes with other enabled addons. It follows the cursor. Click the pane, or press `Shift+V`, to make the
+wheel and `↑↓` scroll it; click the list or press `Esc` to go back. `V` closes it.
+
+![Details pane next to the addon list, with the maps and scripts of the addon under the cursor](docs/screenshots/details.png)
+
 ### Importing a setup (e.g. to load an old save)
 
 UZDoom/GZDoom refuse a savegame unless the same ACS-carrying addons are loaded in the same order
@@ -120,7 +129,7 @@ launches. **Launch anyway** goes on; it won't ask again for the same addons unti
 | Where           | Keys                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------- |
 | Everywhere      | `Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
-| Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details (maps, scripts, size) · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove · `P` add path |
+| Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details pane · `Shift+V` scroll in it · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove · `P` add path |
 | Scan Paths      | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current             |
 | Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |
 

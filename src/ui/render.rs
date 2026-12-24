@@ -131,7 +131,11 @@ impl App {
                         &self.conflicts,
                     )
                 };
-                self.render_addons_content(f, items, content_chunk, list_items);
+                let (list_area, details_area) = self.split_for_details(content_chunk);
+                self.render_addons_content(f, items, list_area, list_items);
+                if let Some(area) = details_area {
+                    self.render_details(f, area, items);
+                }
             } else if self.current_tab == Tab::Console {
                 self.render_console_tab(f, content_chunk);
             } else {
@@ -152,7 +156,6 @@ impl App {
             Some(Popup::Import(_)) => self.render_import_popup(f),
             Some(Popup::History(_)) => self.render_history_popup(f),
             Some(Popup::Save(_)) => self.render_save_popup(f),
-            Some(Popup::Details(..)) => self.render_details(f),
             Some(Popup::LaunchWarning(_)) => self.render_launch_warning(f),
             None => {}
         }
@@ -1352,30 +1355,6 @@ impl App {
             lines.push(format!("Couldn't read: {}", r.unreadable.join("; ")));
         }
         lines.join("\n")
-    }
-
-    /// Addon details: as tall as the text, scrolling when that doesn't fit.
-    pub(super) fn render_details(&mut self, f: &mut Frame) {
-        let Some(Popup::Details(name, text)) = &self.popup else {
-            return;
-        };
-        let (name, text) = (name.clone(), text.clone());
-        let width = f.area().width.min(DETAILS_WIDTH);
-        let rows = super::scroll_text::wrap_rows(text.lines(), width.saturating_sub(5) as usize).len() as u16;
-        let height = (rows + 2).max(DETAILS_MIN_HEIGHT).min(f.area().height.saturating_sub(2));
-        let rect = Self::centered_rect(f.area(), width, height);
-        f.render_widget(ClearRect::new(rect), rect);
-        self.add_click(f.area(), ClickTarget::Backdrop { closes: true });
-        self.add_click(rect, ClickTarget::Backdrop { closes: false });
-        let title = Self::styled_title(&format!(" {} - [↑↓]Scroll [Esc]Close ", name.replace(['[', ']'], "")));
-        self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
-        let block = Block::default().borders(Borders::ALL).title(title);
-        let inner = block.inner(rect);
-        f.render_widget(block, rect);
-        let text_area = Rect { x: inner.x.saturating_add(1), width: inner.width.saturating_sub(3), ..inner };
-        let scrollbar_area = Rect { x: inner.right().saturating_sub(1), width: 1, ..inner };
-        self.details_view.render(f, text.lines(), text_area, scrollbar_area, Style::reset());
-        self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::Details));
     }
 
     /// Before a launch: which save won't load with the enabled addons, and what differs.

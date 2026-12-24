@@ -70,6 +70,7 @@ src/
     actions.rs action_* commands shared by keys and menus, menu/help definitions
     keys.rs    keyboard + mouse dispatch per tab and popup
     render.rs  all drawing
+    details.rs details pane of the Addons tab (`V`): `DetailsPane`, reading addons in a thread, keys, drawing
     undo.rs    Ctrl+Z: `remember()` before a change, `action_undo()`
     scroll_text.rs ScrollText: wrapped, row-scrolled text box (Console, launch error, missing report)
   types.rs   colors, modifiers, layout sizes, timings, footers (`Footer::fit`), ADDON_EXTENSIONS
@@ -342,7 +343,7 @@ stored. Each tab has its own cursor: `selected_item` (Addons tree index, kept in
 hit-testing uses `ListState::offset()`. Tree operations use `cursor_anchor()` / `reselect()`, which put
 the cursor back on the same addon or the header of the same run (a folder can have several headers)
 after the tree changes; an addon hidden by a collapse lands on its run's header. The Console, the launch error
-popup and the missing report each scroll through a `ScrollText` (`ui/scroll_text.rs`: `console_view`,
+popup, the missing report and the details pane each scroll through a `ScrollText` (`ui/scroll_text.rs`: `console_view`,
 `launch_error_view`, `report_view`). It wraps the text to the box width when drawn (`wrap_rows`: at the last
 space that fits, continuation rows indented like the line; ANSI colors go through
 `ansi::styled_runs` and other escapes are dropped, so game output never reaches the terminal raw), scrolls
@@ -374,6 +375,14 @@ named in the report). `Esc` cancels it through `scan_cancel`.
 
 A failed game exit opens the Launch Error popup: the last `LAUNCH_ERROR_TAIL_LINES` console lines,
 scrollable, opened at the bottom (`ScrollText::following()`).
+
+**Details pane** (`details.rs`). `App::details` is `Some` while it is open (not a `Popup`: the list keeps working).
+`split_for_details()` halves the content area: beside the list from `DETAILS_BESIDE_MIN_WIDTH` columns on, else
+below it. Every frame `DetailsPane::show()` gets the item under the cursor; what needs the disk (`read_item`)
+is read in a thread, one job at a time, and cached by path, size and last change, so never read files for it
+while drawing. Profiles and clashes come from the config each frame. `focused` decides where the wheel and
+the scroll keys go: a click on the pane or `Shift+V` sets it, a click on the list, `/` or `Esc` clears it. All
+other keys keep acting on the list.
 
 **Undo** (`undo.rs`). Every action that changes the setup calls `remember(label)` first (`remember_setup` when it
 replaces the whole setup), which keeps a clone of the config. `action_undo()` restores addons, order,
@@ -408,7 +417,7 @@ returned an error.
 | Addons                        | `↑↓`/`k j` move · `PgUp/PgDn` ±10 · `Home/End`/`g G` first/last · `←/→` collapse/expand · `p` add path |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |
-|                               | `w`/`s` move addon or folder group up/down · `v` details · `Delete` remove addon or folder                      |
+|                               | `w`/`s` move addon or folder group up/down · `v` details pane · `Shift+V` scroll keys to the pane / list · `Esc` back to the list, then close the pane · `Delete` remove addon or folder                      |
 |                               | `/` filter by file name (`Enter` keep, `Esc` clear) · `Esc` clears an active filter              |
 | Scan Paths                    | `↑↓`/`k j` `PgUp/PgDn` `Home/End` · `Space` check · `a`/`d` check/uncheck all · `p` add folder     |
 |                               | `r` rescan · `Delete` remove checked (or current) scan paths and their addons · `m` folder menu   |

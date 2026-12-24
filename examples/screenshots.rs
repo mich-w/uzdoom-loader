@@ -118,6 +118,19 @@ fn main() {
     }
     shot(&mut app, &out, "addons");
 
+    // The details pane: read in a thread, started by the first frame.
+    for _ in 0..2 {
+        press(&mut app, KeyCode::Down);
+    }
+    press(&mut app, KeyCode::Char('v'));
+    shot(&mut app, &out, "details");
+    std::thread::sleep(Duration::from_millis(300));
+    shot(&mut app, &out, "details");
+    press(&mut app, KeyCode::Char('v'));
+    for _ in 0..2 {
+        press(&mut app, KeyCode::Up);
+    }
+
     press(&mut app, KeyCode::Char('e'));
     shot(&mut app, &out, "launch-options");
     press(&mut app, KeyCode::Esc);
@@ -182,7 +195,7 @@ fn setup_demo_home(home: &Path) -> PathBuf {
         let files: Vec<(&str, &[u8], bool)> = bodies.iter().map(|(n, b)| (*n, b.as_slice(), true)).collect();
         common::write_zip(&mods.join(rel), &files);
     }
-    common::write_wad(&mods.join("maps/speedmaps-vol1.wad"), &[("MAP01", 64), ("MAP02", 64), ("acs:SPDMAPS", 3416)]);
+    common::write_wad(&mods.join("maps/speedmaps-vol1.wad"), &[("MAP01", 0), ("THINGS", 64), ("MAP02", 0), ("THINGS", 64), ("acs:SPDMAPS", 3416)]);
     let downloads = home.join("Downloads");
     fs::create_dir_all(&downloads).unwrap();
     fs::write(downloads.join("new-monsters.pk3"), b"PWAD\0\0\0\0\0\0\0\0").unwrap();

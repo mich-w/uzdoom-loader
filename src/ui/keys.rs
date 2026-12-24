@@ -54,7 +54,6 @@ impl App {
             Some(Popup::Import(_)) => return self.handle_import_key(event),
             Some(Popup::History(_)) => return self.handle_history_key(event),
             Some(Popup::Save(_)) => return self.handle_save_key(event),
-            Some(Popup::Details(..)) => return self.handle_details_key(key),
             Some(Popup::LaunchWarning(_)) => return self.handle_launch_warning_key(key),
             None => {}
         }
@@ -78,6 +77,9 @@ impl App {
             Tab::Console => self.handle_console_key(key),
             Tab::ScanPaths => self.handle_scanpaths_key(key),
             Tab::Addons => {
+                if self.handle_details_key(key) {
+                    return;
+                }
                 self.handle_common_keys(key);
                 let items = self.get_tree_items();
                 let last = items.len().saturating_sub(1);
@@ -418,19 +420,6 @@ impl App {
         }
     }
 
-    fn handle_details_key(&mut self, key: KeyCode) {
-        let page = self.details_view.page() as isize;
-        match key {
-            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q' | 'v' | 'V') => self.popup = None,
-            KeyCode::Up | KeyCode::Char('k') => self.details_view.scroll_by(-1),
-            KeyCode::Down | KeyCode::Char('j') => self.details_view.scroll_by(1),
-            KeyCode::PageUp => self.details_view.scroll_by(-page),
-            KeyCode::PageDown => self.details_view.scroll_by(page),
-            KeyCode::Home | KeyCode::Char('g') => self.details_view.top(),
-            _ => {}
-        }
-    }
-
     fn handle_launch_warning_key(&mut self, key: KeyCode) {
         let Some(Popup::LaunchWarning(warning)) = self.popup.as_mut() else {
             return;
@@ -635,7 +624,10 @@ impl App {
     pub(super) fn handle_addons_tab_key(&mut self, key: KeyCode, items: &[TreeItem]) {
         // Before the empty check: a filter that matches nothing leaves an empty tree.
         match key {
-            KeyCode::Char('/') => return self.filter_cursor = Some(self.filter.chars().count()),
+            KeyCode::Char('/') => {
+                self.focus_details(false);
+                return self.filter_cursor = Some(self.filter.chars().count());
+            }
             KeyCode::Esc if self.is_filtering() => return self.set_filter(String::new()),
             _ => {}
         }
@@ -662,7 +654,6 @@ impl App {
             KeyCode::Char('w') | KeyCode::Char('W') => self.action_move_up(),
             KeyCode::Char('s') | KeyCode::Char('S') => self.action_move_down(),
             KeyCode::Delete => self.action_delete(),
-            KeyCode::Char('v') | KeyCode::Char('V') => self.action_details(),
             _ => {}
         }
     }
@@ -764,7 +755,6 @@ impl App {
             Some(Popup::Import(_)) => self.import_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
             Some(Popup::History(_)) => self.scroll_by(ScrollTarget::History, direction),
             Some(Popup::Save(_)) => self.save_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
-            Some(Popup::Details(..)) => self.details_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
             Some(Popup::AddPath(_)) => self.scroll_by(ScrollTarget::Suggestions, direction),
             Some(_) => {}
             None => match self.current_tab {
@@ -772,6 +762,9 @@ impl App {
                 Tab::ScanPaths => {
                     let last = self.config.folders.len().saturating_sub(1);
                     self.scan_selected = (self.scan_selected as isize + direction).clamp(0, last as isize) as usize;
+                }
+                Tab::Addons if self.details_focused() => {
+                    self.scroll_by(ScrollTarget::Details, direction * MOUSE_SCROLL_LINES as isize);
                 }
                 Tab::Addons => {
                     let last = self.get_tree_items().len().saturating_sub(1);
@@ -804,7 +797,14 @@ impl App {
                     self.popup = None;
                 }
             }
-            ClickTarget::TreeList => self.click_tree(mouse, area),
+            ClickTarget::TreeList => {
+                self.focus_details(false);
+                self.click_tree(mouse, area);
+            }
+            ClickTarget::DetailsPane => {
+                self.filter_cursor = None;
+                self.focus_details(true);
+            }
             ClickTarget::ScanList => {
                 let index = row_in(self.folder_list_state.offset());
                 let double = self.is_double_click(mouse);
@@ -915,6 +915,9 @@ impl App {
             }
             ClickTarget::Scrollbar(target) => {
                 self.scrollbar_drag = Some((target, area));
+                if matches!(target, ScrollTarget::Tree | ScrollTarget::Details) {
+                    self.focus_details(target == ScrollTarget::Details);
+                }
                 // The end cells are the ↑ / ↓ arrows: step by one; the track jumps.
                 if area.height >= 3 && mouse.row == area.y {
                     self.scroll_by(target, -1);
@@ -986,7 +989,11 @@ impl App {
                 }
             }
             ScrollTarget::Save => self.save_view.scroll_by(delta),
-            ScrollTarget::Details => self.details_view.scroll_by(delta),
+            ScrollTarget::Details => {
+                if let Some(view) = self.details_view() {
+                    view.scroll_by(delta);
+                }
+            }
             ScrollTarget::Suggestions => {
                 if let Some(mode) = self.active_path_input() {
                     mode.select_suggestion(if down { 1 } else { -1 });
@@ -1030,7 +1037,11 @@ impl App {
                 }
             }
             ScrollTarget::Save => self.save_view.scroll_to(fraction),
-            ScrollTarget::Details => self.details_view.scroll_to(fraction),
+            ScrollTarget::Details => {
+                if let Some(view) = self.details_view() {
+                    view.scroll_to(fraction);
+                }
+            }
             ScrollTarget::Suggestions => {
                 if let Some(mode) = self.active_path_input().filter(|m| !m.suggestions.is_empty()) {
                     mode.selected_suggestion = Some(at(mode.suggestions.len() - 1));

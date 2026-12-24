@@ -232,8 +232,8 @@ fn test_no_panic_at_any_size() {
             let (app, _) = app_with_playable_save("no-panic-details");
             *a = app;
             press(a, KeyCode::End);
-            press(a, KeyCode::Char('v'));
-            assert_shows(&render(a, 100, 30), &["Classes:"]);
+            press(a, KeyCode::Char('V'));
+            assert_shows(&render_details(a, 100, 30), &["Classes:"]);
         }),
         ("history restore", |a| {
             press(a, KeyCode::Char('r'));
@@ -1279,21 +1279,83 @@ fn test_exit_offers_to_save_the_setup_and_profiles_show_when_they_were_played() 
     assert_shows(&render(&mut app, 120, 30), &["· played 20"]);
 }
 
+/// Render until the details pane has read the files.
+fn render_details(app: &mut App, width: u16, height: u16) -> String {
+    let start = std::time::Instant::now();
+    loop {
+        let screen = render(app, width, height);
+        if !screen.contains("Reading the files") || start.elapsed().as_secs() > 5 {
+            return screen;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 #[test]
-fn test_addon_details() {
+fn test_details_pane_follows_the_cursor() {
     let (mut app, dir) = app_with_playable_save("details");
-    render(&mut app, 100, 30);
+    render(&mut app, 160, 30);
     press(&mut app, KeyCode::Char('v'));
-    assert_shows(&render(&mut app, 100, 30), &["3 addons, 1 enabled", "This folder is a scan path."]);
+    let screen = render_details(&mut app, 160, 30);
+    assert_shows(&screen, &["3, 1 enabled", "This folder is a scan path.", "[ ] core-1.0.pk3", "[V]Close"]);
+    press(&mut app, KeyCode::Down); // still moves in the list
+    let screen = render_details(&mut app, 160, 30);
+    assert_shows(&screen, &["┌ core-1.0.pk3 ─", "last changed 20", "Maps:      none", "ACS:       CORE (116 bytes)", "Profiles:  none"]);
+    let title = screen.lines().find(|l| l.contains("┌ core-1.0.pk3 ─")).unwrap();
+    assert_eq!(title.chars().position(|c| c == '┐'), Some(79), "the list keeps the left half:\n{}", screen);
+    press(&mut app, KeyCode::Char(' '));
+    assert_shows(&render(&mut app, 160, 30), &["[x] core-1.0.pk3", "Clashes with other enabled addons:"]);
+    press(&mut app, KeyCode::End);
+    assert_shows(&render_details(&mut app, 160, 30), &["┌ guns.pk3 ─", "Classes:   1 ("]);
+
+    // Below the list on narrow terminals.
+    let screen = render(&mut app, 80, 24);
+    let row = |text: &str| screen.lines().position(|l| l.contains(text)).unwrap();
+    assert!(row("┌ guns.pk3 ─") > row("[ ] guns.pk3"), "{}", screen);
+
+    click_text(&mut app, 160, 30, "[V]Close");
+    assert!(!render(&mut app, 160, 30).contains("Classes:"));
+    press(&mut app, KeyCode::Char('v'));
     press(&mut app, KeyCode::Esc);
+    assert!(!render(&mut app, 160, 30).contains("Profiles:"), "Esc closes it");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_clicking_the_details_pane_moves_scrolling_there() {
+    let (mut app, dir) = app_with_playable_save("details-scroll");
+    // Enough maps to need scrolling.
+    let names: Vec<String> = (1..=400).map(|n| format!("maps/MAP{:03}.wad", n)).collect();
+    let files: Vec<(&str, &[u8], bool)> = names.iter().map(|n| (n.as_str(), &b"x"[..], false)).collect();
+    common::write_zip(&dir.join("mods/core-1.0.pk3"), &files);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Char('v'));
-    let screen = render(&mut app, 100, 30);
-    assert_shows(&screen, &[" core-1.0.pk3 - ", "last changed 20", "Maps:      none", "ACS:       CORE (116 bytes)", "Profiles:  none"]);
-    click_text(&mut app, 100, 30, "[Esc]Close");
+    let screen = render_details(&mut app, 120, 24);
+    assert!(screen.lines().any(|l| l.contains("│            MAP")), "wrapped under the value:\n{}", screen);
+    assert_shows(&screen, &["Maps:      400: MAP001", "Click to scroll here", "File:"]);
+
+    let wheel = |app: &mut App, kind| mouse(app, kind, 5, 5); // over the list
+    click_text(&mut app, 120, 24, "MAP001");
+    wheel(&mut app, MouseEventKind::ScrollDown);
+    let screen = render(&mut app, 120, 24);
+    assert!(!screen.contains("File:"), "the pane scrolled:\n{}", screen);
+    assert_shows(&screen, &["▸  [ ] core-1.0.pk3", "[Esc]Back to list"]);
+    press(&mut app, KeyCode::Home);
+    assert_shows(&render(&mut app, 120, 24), &["File:", "▸  [ ] core-1.0.pk3"]);
     press(&mut app, KeyCode::End);
-    press(&mut app, KeyCode::Char('v'));
-    assert_shows(&render(&mut app, 100, 30), &["Classes:   1 ("]);
+    assert_shows(&render(&mut app, 120, 24), &["Profiles:  none", "▸  [ ] core-1.0.pk3"]);
+
+    // A click on the list (or Esc) takes scrolling back; the pane stays open.
+    click_text(&mut app, 120, 24, "core-1.1.pk3");
+    assert_shows(&render_details(&mut app, 120, 24), &["┌ core-1.1.pk3 ─", "Click to scroll here"]);
+    wheel(&mut app, MouseEventKind::ScrollUp);
+    assert_shows(&render_details(&mut app, 120, 24), &["┌ core-1.0.pk3 ─", "File:"]);
+    press(&mut app, KeyCode::Char('V'));
+    press(&mut app, KeyCode::Down);
+    assert_shows(&render(&mut app, 120, 24), &["┌ core-1.0.pk3 ─", "[Esc]Back to list"]);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Down);
+    assert_shows(&render_details(&mut app, 120, 24), &["┌ core-1.1.pk3 ─", "Click to scroll here"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

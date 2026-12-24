@@ -265,9 +265,12 @@ pub fn footer_welcome() -> Footer {
 
 /// Width of the Import popup (narrower terminals: their width).
 pub const IMPORT_POPUP_WIDTH: u16 = 110;
-/// Size of the addon details popup.
-pub const DETAILS_WIDTH: u16 = 100;
-pub const DETAILS_MIN_HEIGHT: u16 = 8;
+/// The details pane is beside the addon list from this width on, below it on narrower terminals.
+pub const DETAILS_BESIDE_MIN_WIDTH: u16 = 100;
+/// Column of the values in the details pane, after their labels.
+pub const DETAILS_LABEL_WIDTH: usize = 11;
+/// Shown in the details pane while the addon is read.
+pub const DETAILS_READING: &str = "Reading the files…";
 /// Changes that can be undone.
 pub const UNDO_MAX_STEPS: usize = 50;
 /// Width of the warning that the newest save won't load.

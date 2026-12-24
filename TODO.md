@@ -99,7 +99,7 @@
 - [x] Welcome screen mentions Import and Launch History
 - [x] Narrower command menu, no "[MENU]" label in the header
 - [x] Hint in the empty Console
-- [x] Addon details popup (`V`)
+- [x] Details pane (`V`) next to the addon list, following the cursor; a click moves scrolling to it
 - [x] Conflict check: same maps or two versions of a mod, marked in the list
 - [x] Undo (`Ctrl+Z`)
 - [x] Terminal restored after a crash; logs no longer garble the screen

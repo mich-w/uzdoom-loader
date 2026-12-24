@@ -17,7 +17,9 @@
 - The empty Console says how to launch the game.
 - More addon types: `.pk7`, `.zip` (scans take only the ones that look like a mod) and DeHackEd patches
   (`.deh`, `.bex`), which are passed with `-deh`.
-- Addon details (`V`): path, size, date, maps, ACS libraries, number of classes and the profiles using it.
+- Details pane (`V`) in half of the Addons tab, following the cursor: path, size, date, maps, ACS libraries,
+  number of classes and the profiles using the addon. Click it (or `Shift+V`) to scroll it with the wheel and
+  arrow keys; click the list (or `Esc`) to go back.
 - Repeat the last launch with `Shift+R`: its engine, launch options and addons, whatever is enabled now.
 - Undo with `Ctrl+Z`: deleting, reordering, (de)selecting, removing scan paths, launch options, and
   loading a profile, an import or a save's setup (up to 50 steps, for this session).
