@@ -148,10 +148,13 @@ impl App {
         self.set_all_folders_expanded(false);
     }
 
-    /// Expand or collapse the folder header `name` (Enter, double-click).
+    /// Expand or collapse the folder header `name` under the cursor (Enter, click on the arrow, double-click).
+    /// A folder can have several headers, which all follow, so the cursor's row may change.
     pub(super) fn action_toggle_folder(&mut self, name: &str, expanded: bool) {
         if !self.refuse_fold_while_filtering() {
+            let anchor = self.cursor_anchor();
             self.config.set_folder_expanded(name, !expanded);
+            self.reselect(anchor);
         }
     }
 

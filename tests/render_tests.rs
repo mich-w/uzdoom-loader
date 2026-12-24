@@ -485,11 +485,66 @@ fn test_double_click_tree_toggles_addon_and_folder() {
     click_at(&mut app, x, y);
     assert_shows(&render(&mut app, 100, 24), &["[x] maps.wad"]);
 
-    let (fx, fy) = find(&render(&mut app, 100, 24), "▼ /doom/mods");
+    let (fx, fy) = find(&render(&mut app, 100, 24), "/doom/mods");
     click_at(&mut app, fx, fy);
+    assert_shows(&render(&mut app, 100, 24), &["▼ /doom/mods"]); // one click on the name only selects
     click_at(&mut app, fx, fy);
     let screen = render(&mut app, 100, 24);
     assert!(screen.contains("▶ /doom/mods") && !screen.contains("maps.wad"), "double-click collapses:\n{}", screen);
+}
+
+#[test]
+fn test_click_on_the_arrow_folds_the_folder() {
+    let mut app = app(config());
+    let (x, y) = find(&render(&mut app, 100, 24), "▼ /doom/mods");
+    // Every click counts, however fast they come.
+    for shown in ["▶ /doom/mods", "▼ /doom/mods", "▶ /doom/mods"] {
+        click_at(&mut app, x, y);
+        assert_shows(&render(&mut app, 100, 24), &[shown]);
+    }
+    // The cells beside the arrow work too: it is a small target.
+    click_at(&mut app, x - 2, y);
+    assert_shows(&render(&mut app, 100, 24), &["▼ /doom/mods"]);
+    click_at(&mut app, x + 1, y);
+    assert_shows(&render(&mut app, 100, 24), &["▶ /doom/mods"]);
+    click_at(&mut app, x, y);
+
+    // The same cells on an addon only select it.
+    click_at(&mut app, x, y + 1);
+    let screen = render(&mut app, 100, 24);
+    assert!(cursor_row(&screen).contains('['), "an addon is selected:\n{}", screen);
+    assert_shows(&screen, &["▼ /doom/mods"]);
+
+    // While filtering, folding is refused as with the keys.
+    press(&mut app, KeyCode::Char('/'));
+    press(&mut app, KeyCode::Char('w'));
+    click_at(&mut app, x, y);
+    assert_shows(&render(&mut app, 100, 24), &["Folders are shown expanded while filtering"]);
+}
+
+#[test]
+fn test_folding_a_folder_listed_twice_keeps_the_cursor_on_the_clicked_header() {
+    for enter in [false, true] {
+        let mut config = Config::default();
+        for path in ["/doom/a/one.wad", "/doom/a/two.wad", "/doom/b/mid.wad", "/doom/a/three.wad", "/doom/c/x.wad", "/doom/c/y.wad"] {
+            config.addons.insert(path.to_string(), AddonInfo { path: path.to_string(), enabled: false });
+            config.addon_order.push(path.to_string());
+        }
+        let mut app = app(config);
+        let screen = render(&mut app, 100, 30);
+        let y = screen.lines().enumerate().filter(|(_, l)| l.contains("▼ /doom/a")).nth(1).unwrap().0 as u16;
+        let (x, _) = find(&screen, "▼ /doom/a");
+        if enter {
+            click_at(&mut app, x + 5, y);
+            press(&mut app, KeyCode::Enter);
+        } else {
+            click_at(&mut app, x, y);
+        }
+        // Both headers of the folder fold, so the rows above the clicked one shrink.
+        let screen = render(&mut app, 100, 30);
+        assert_eq!(screen.matches("▶ /doom/a").count(), 2, "\n{}", screen);
+        assert!(cursor_row(&screen).contains("▶ /doom/a (1)"), "enter: {}\n{}", enter, screen);
+    }
 }
 
 #[test]

@@ -1050,20 +1050,24 @@ impl App {
         }
     }
 
-    /// Click on an Addons tree row: select it; a double-click expands/collapses a folder or toggles an
-    /// addon.
+    /// Click on an Addons tree row: select it. A click on a folder's arrow, or a double-click on its name,
+    /// expands/collapses it; a double-click toggles an addon.
     fn click_tree(&mut self, mouse: MouseEvent, area: Rect) {
         let index = (mouse.row - area.y) as usize + self.list_state.offset();
-        let double = self.is_double_click(mouse);
         let Some(item) = self.get_tree_items().get(index).cloned() else {
             return;
         };
-        if double {
+        self.select_item(index);
+        let on_arrow = matches!(item, TreeItem::Folder { .. }) && mouse.column - area.x < TREE_ARROW_WIDTH;
+        if on_arrow {
+            // Never half of a double-click: each click on the arrow counts, and the rows may move under it.
+            self.last_mouse_click = None;
+        }
+        if on_arrow || self.is_double_click(mouse) {
             match &item {
                 TreeItem::Folder { name, expanded, .. } => self.action_toggle_folder(name, *expanded),
                 TreeItem::File { name, .. } => self.toggle_addon(name),
             }
         }
-        self.select_item(index);
     }
 }

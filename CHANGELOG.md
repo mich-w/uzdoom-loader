@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Clicking the arrow of a folder in the addon list expands or collapses it.
+
+### Fixed
+- Collapsing a folder that is listed more than once moved the cursor to another row.
+
 ## 0.3.0 (2026-12-24)
 
 ### Added

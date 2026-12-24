@@ -360,7 +360,7 @@ The tree filter (`App::filter`, edited while `filter_cursor` is `Some`) is appli
 `get_tree_items()`: only addons whose label contains it (case-insensitive) are listed, and all folders
 are expanded. While filtering, `a`/`d`, and Space and `Delete` on a folder act on the listed addons only
 (`visible_addon_keys`, `listed_under_cursor_header`), and `w`/`s` and expanding/collapsing folders
-(←/→, Enter, `+`/`-`, double-click) are refused with a message. The event loop dismisses the message bar with Esc only
+(←/→, Enter, `+`/`-`, arrow click, double-click) are refused with a message. The event loop dismisses the message bar with Esc only
 when no text input is active; Enter clears it and still acts. On launch, enabled addons
 whose files are missing are skipped and named in the message.
 
@@ -402,7 +402,8 @@ content and popups for that reason. Scrollbars register `ClickTarget::Scrollbar(
 cells step (`scroll_by`), the track jumps (`scroll_to` with `scrollbar_fraction`), and `scrollbar_drag`
 follows `Drag` events until `Up`. The wheel still scrolls whatever is on top (`handle_mouse_event`).
 Double-click (`is_double_click`, same cell within `MOUSE_DOUBLE_CLICK_MS`) loads a profile or toggles a
-scan path checkbox; the tree keeps its own logic in `handle_mouse`.
+scan path checkbox; the tree has its own logic in `click_tree`: one click in the first `TREE_ARROW_WIDTH` columns of a
+folder row folds it, elsewhere a double-click does, or toggles the addon.
 
 `run_tui()` runs the loop in `ratatui::run` (raw mode, alternate screen, a panic hook that restores them) with an
 `InputCapture` inside it (mouse capture, bracketed paste, quiet stderr logging, and its own panic hook).
@@ -433,7 +434,7 @@ returned an error.
 | Save inspector                | `Tab`/`←→` button · `Enter` run · `↑↓` `PgUp/PgDn` `g` scroll · `Esc` stop search / back      |
 | Launch warning                | `←→`/`Tab` button · `Enter` run (Launch anyway / Inspect save / Cancel) · `Esc` cancel            |
 | Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: type profile name · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |
-| Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · double-click toggles / loads a profile · click outside menu/help closes it |
+| Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · folder arrow: click expands/collapses · double-click toggles / loads a profile · click outside menu/help closes it |
 
 ## Conventions
 
