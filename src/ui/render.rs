@@ -535,7 +535,7 @@ impl App {
         let key_width = rows.iter().map(|(_, key)| key.chars().count()).max().unwrap_or(0);
         let rows: Vec<String> = rows.iter().map(|(label, key)| format!("{:<label_width$}{}", label, key)).collect();
         let width = width.max((label_width + key_width + 3) as u16);
-        let rect = Self::centered_rect(area, width, (rows.len() as u16).saturating_add(2));
+        let rect = area.centered(Constraint::Length(width), Constraint::Length((rows.len() as u16).saturating_add(2)));
         f.render_widget(ClearRect::new(rect), rect);
 
         let (list_target, scroll_target) = match which {
@@ -581,18 +581,8 @@ impl App {
     }
 
     pub(super) fn render_missing_report_popup(&mut self, f: &mut Frame) {
-        let report_height = ((f.area().height as f64) * REPORT_HEIGHT_PERCENT) as u16;
-        let report_width = (f.area().width as f64 * REPORT_WIDTH_PERCENT) as u16;
-
-        let report_x = (f.area().width.saturating_sub(report_width)) / 2;
-        let report_y = (f.area().height.saturating_sub(report_height)) / 2;
-
-        let report_rect = ratatui::layout::Rect {
-            x: report_x,
-            y: report_y,
-            width: report_width.min(f.area().width.saturating_sub(report_x)),
-            height: report_height.min(f.area().height.saturating_sub(report_y)),
-        };
+        let report_rect =
+            f.area().centered(Constraint::Percentage(REPORT_WIDTH_PERCENT), Constraint::Percentage(REPORT_HEIGHT_PERCENT));
 
         let clear = ClearRect::new(report_rect);
         f.render_widget(clear, report_rect);
@@ -694,7 +684,7 @@ impl App {
 
     pub(super) fn render_error_popup(&mut self, f: &mut Frame) {
         let area = f.area();
-        let popup_rect = Self::centered_rect(area, area.width * 4 / 5, area.height * 7 / 10);
+        let popup_rect = area.centered(Constraint::Length(area.width * 4 / 5), Constraint::Length(area.height * 7 / 10));
         f.render_widget(ClearRect::new(popup_rect), popup_rect);
 
         self.add_click(area, ClickTarget::Backdrop { closes: false });
@@ -724,7 +714,7 @@ impl App {
         if !matches!(self.popup, Some(Popup::LaunchOptions(_))) {
             return;
         }
-        let popup_rect = Self::centered_rect(f.area(), 90, 24);
+        let popup_rect = f.area().centered(Constraint::Length(90), Constraint::Length(24));
         f.render_widget(ClearRect::new(popup_rect), popup_rect);
         let title = Self::styled_title(" Launch Options - [Tab]Next [←→]Change [Enter]Save [Esc]Cancel ");
         self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
@@ -882,7 +872,7 @@ impl App {
         let Some(Popup::ClearConfirm(selected)) = self.popup else {
             return;
         };
-        let rect = Self::centered_rect(f.area(), 80, 11);
+        let rect = f.area().centered(Constraint::Length(80), Constraint::Length(11));
         f.render_widget(ClearRect::new(rect), rect);
         self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
         let title = Self::styled_title(" Clear Config - [←→]Choose [Enter]Confirm [Esc]Cancel ");
@@ -948,7 +938,7 @@ impl App {
         let last_played = popup.last_played.clone();
 
         let height = (profiles.len().max(2) as u16).saturating_add(7);
-        let rect = Self::centered_rect(f.area(), 84, height);
+        let rect = f.area().centered(Constraint::Length(84), Constraint::Length(height));
         f.render_widget(ClearRect::new(rect), rect);
         let mut clicks = vec![(f.area(), ClickTarget::Backdrop { closes: false })];
         let block = Block::default().borders(Borders::ALL).title(" Profiles ");
@@ -1015,7 +1005,6 @@ impl App {
         self.add_hint_clicks(&hint, rows[3].x, rows[3].y, rows[3].right());
     }
 
-    /// A centered popup of at most `width` x `height`, clipped to `area`.
     /// Launch History rows (newest first) and the details of the selected launch (engine, options, the
     /// saves made during it, the addons).
     fn history_launch_rows(popup: &HistoryPopup, game_running: bool) -> (Vec<String>, Option<String>) {
@@ -1159,7 +1148,7 @@ impl App {
         let (rows, details) =
             if saves_tab { Self::history_save_rows(popup) } else { Self::history_launch_rows(popup, game_running) };
 
-        let rect = Self::centered_rect(f.area(), 124, f.area().height.saturating_sub(4).max(12));
+        let rect = f.area().centered(Constraint::Length(124), Constraint::Length(f.area().height.saturating_sub(4).max(12)));
         f.render_widget(ClearRect::new(rect), rect);
         self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
         let title = Self::styled_title(if saves_tab {
@@ -1385,7 +1374,7 @@ impl App {
         let width = f.area().width.min(LAUNCH_WARNING_WIDTH);
         let rows = super::scroll_text::wrap_rows(text.iter().map(String::as_str), width.saturating_sub(4) as usize);
         let height = rows.len() as u16 + 4;
-        let rect = Self::centered_rect(f.area(), width, height);
+        let rect = f.area().centered(Constraint::Length(width), Constraint::Length(height));
         f.render_widget(ClearRect::new(rect), rect);
         self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
         let title = Self::styled_title(" Launch - [←→]Choose [Enter]Confirm [Esc]Cancel ");
@@ -1431,7 +1420,7 @@ impl App {
         let selected = popup.button.min(buttons.len() - 1);
         let searching = popup.search.is_some();
 
-        let rect = Self::centered_rect(f.area(), 124, f.area().height.saturating_sub(4).max(12));
+        let rect = f.area().centered(Constraint::Length(124), Constraint::Length(f.area().height.saturating_sub(4).max(12)));
         f.render_widget(ClearRect::new(rect), rect);
         self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
         let title = Self::styled_title(" Savegame - [Tab]Button [Enter]Run [↑↓]Scroll [Esc]Back ");
@@ -1486,7 +1475,7 @@ impl App {
         } else {
             help_rows.len() as u16 + 7
         };
-        let rect = Self::centered_rect(f.area(), width, height);
+        let rect = f.area().centered(Constraint::Length(width), Constraint::Length(height));
         f.render_widget(ClearRect::new(rect), rect);
         self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
         let title = Self::styled_title(if preview.is_some() {
@@ -1564,17 +1553,6 @@ impl App {
         f.render_widget(Paragraph::new(Line::from(spans)), rows[4]);
         for (area, i) in clicks {
             self.add_click(area, ClickTarget::ImportButton(i));
-        }
-    }
-
-    pub(super) fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
-        let width = width.min(area.width);
-        let height = height.min(area.height);
-        Rect {
-            x: area.x + (area.width - width) / 2,
-            y: area.y + (area.height - height) / 2,
-            width,
-            height,
         }
     }
 

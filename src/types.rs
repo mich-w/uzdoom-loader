@@ -73,8 +73,8 @@ pub const MODIFIER_REVERSED: Modifier = Modifier::REVERSED;
 pub const MODIFIER_BOLD: Modifier = Modifier::BOLD;
 
 /// Report window dimensions (as percentages of terminal size)
-pub const REPORT_WIDTH_PERCENT: f64 = 0.8;
-pub const REPORT_HEIGHT_PERCENT: f64 = 0.5;
+pub const REPORT_WIDTH_PERCENT: u16 = 80;
+pub const REPORT_HEIGHT_PERCENT: u16 = 50;
 
 
 /// Menu dimensions
