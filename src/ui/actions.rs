@@ -370,10 +370,10 @@ impl App {
         let saved = self.config.save(&self.config_file);
         let what = if option == 0 { "Cleared:" } else { "Reset the config:" };
         self.message = format!(
-            "{} {} addons and {} scan paths removed. Backup: {}{}",
+            "{} {} and {} removed. Backup: {}{}",
             what,
-            addons,
-            folders,
+            count_of(addons, "addon"),
+            count_of(folders, "scan path"),
             display_path(&backup.to_string_lossy()),
             saved.err().map(|e| format!(" (saving failed: {})", e)).unwrap_or_default()
         );
@@ -804,8 +804,8 @@ impl App {
             (true, _) => "Search stopped.".to_string(),
             (false, 0) => "Nothing found with the missing modules.".to_string(),
             (false, n) => format!(
-                "Found {} file(s): {} of {} unresolved modules now matched{}. Use these addons adds them.",
-                n,
+                "Found {}: {} of {} unresolved modules now matched{}. Use these addons adds them.",
+                count_of(n, "file"),
                 before - after,
                 before,
                 map_found
@@ -967,21 +967,21 @@ impl App {
         let mut message = match button {
             IMPORT_SAVE => {
                 self.config.profiles.insert(name.clone(), result.profile);
-                format!("Saved profile '{}' with {} addons (load it with O)", name, count)
+                format!("Saved profile '{}' with {} (load it with O)", name, count_of(count, "addon"))
             }
             IMPORT_SAVE_LOAD => {
                 self.config.profiles.insert(name.clone(), result.profile);
                 self.config.apply_profile(&name);
-                format!("Imported and loaded profile '{}' with {} addons", name, count)
+                format!("Imported and loaded profile '{}' with {}", name, count_of(count, "addon"))
             }
             _ => {
                 self.config.apply_profile_data(&result.profile);
                 self.config.active_profile = None;
-                format!("Imported {} addons into the current setup", count)
+                format!("Imported {} into the current setup", count_of(count, "addon"))
             }
         };
         if !result.added.is_empty() {
-            message.push_str(&format!("; {} new file(s) added", result.added.len()));
+            message.push_str(&format!("; {} added", count_of(result.added.len(), "new file")));
         }
         if !result.problems.is_empty() {
             message.push_str(&format!("; skipped {}", result.problems.join(", ")));

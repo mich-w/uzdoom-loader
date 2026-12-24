@@ -335,7 +335,7 @@ impl App {
             }
             let skipped = result.found.len() - applied.applied;
             let mut note = if skipped > 0 {
-                format!("{} found file(s) already belong to another addon and were not used.\n", skipped)
+                format!("Not used, because they already belong to another addon: {}.\n", count_of(skipped, "found file"))
             } else {
                 String::new()
             };
@@ -684,8 +684,8 @@ impl App {
         }
         let removed_addons = before - self.config.addons.len();
         self.message = match targets.as_slice() {
-            [one] => format!("Removed scan path {} ({} addons)", one, removed_addons),
-            many => format!("Removed {} scan paths ({} addons)", many.len(), removed_addons),
+            [one] => format!("Removed scan path {} ({})", one, count_of(removed_addons, "addon")),
+            many => format!("Removed {} scan paths ({})", many.len(), count_of(removed_addons, "addon")),
         };
         self.scan_selected = self.scan_selected.min(self.config.folders.len().saturating_sub(1));
     }
@@ -694,8 +694,8 @@ impl App {
         let summary = self.config.rescan_configured_folders();
         self.config.check_addon_paths();
         self.message = format!(
-            "Rescanned {} folder(s): {}.",
-            self.config.folders.len(),
+            "Rescanned {}: {}.",
+            count_of(self.config.folders.len(), "folder"),
             summary.describe()
         );
     }
@@ -796,10 +796,10 @@ impl App {
             self.console_output.push(format!("! {}", warning));
         }
         self.message = format!(
-            "{}{} launched with {} addons",
+            "{}{} launched with {}",
             game_name,
             if game.fake { " (fake)" } else { "" },
-            selected.len()
+            count_of(selected.len(), "addon")
         );
         if let Some(name) = save.and_then(Path::file_name) {
             self.message.push_str(&format!(", loading {}", name.to_string_lossy()));

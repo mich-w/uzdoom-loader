@@ -55,6 +55,11 @@ pub fn format_size(bytes: u64) -> String {
     format!("{:.1} GB", size)
 }
 
+/// `1 addon`, `2 addons`: a number with its noun.
+pub fn count_of(n: usize, noun: &str) -> String {
+    format!("{} {}{}", n, noun, plural_s(n))
+}
+
 /// `""` for one, `"s"` for any other number.
 pub fn plural_s(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }

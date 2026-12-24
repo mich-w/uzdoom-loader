@@ -9,7 +9,7 @@
 - [ ] More rows for the addon list on short terminals (header, tab bar and footer take 9 of 24)
 - [ ] Type an IWAD path in Launch Options; only detected ones can be picked (workaround: add its folder as a
       scan path)
-- [ ] Plurals: "Scan Paths (1 folders)" and the "(s)" in messages
+
 ### Release
 - [ ] Release 0.3.0: version bump, date in CHANGELOG
 - [ ] `PKGBUILD`, to install it with `pacman`
@@ -97,6 +97,7 @@
 - [x] Add folders/addons from inside the TUI, including when the config is empty
 
 ### TUI
+- [x] Correct plurals in titles and messages
 - [x] Short IWAD names in the header and lists
 - [x] Path suggestions: plain markers instead of emoji
 - [x] Welcome screen mentions Import and Launch History

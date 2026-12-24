@@ -130,7 +130,7 @@ fn test_scan_paths_tab() {
     );
     let mut app = app(config);
     press(&mut app, KeyCode::Tab);
-    assert_shows(&render(&mut app, 120, 24), &["Scan Paths (1 folders)", "[x] /doom/mods", "1 checked"]);
+    assert_shows(&render(&mut app, 120, 24), &["Scan Paths (1 folder)", "[x] /doom/mods", "1 checked"]);
 }
 
 #[test]
@@ -944,12 +944,12 @@ fn test_saves_tab_and_save_inspector() {
     // The older file next to the scan path has LIB9.
     click_text(&mut app, 130, 40, "[Search nearby folders]");
     let start = std::time::Instant::now();
-    while !render(&mut app, 130, 40).contains("Found 1 file(s)") && start.elapsed().as_secs() < 5 {
+    while !render(&mut app, 130, 40).contains("Found 1 file") && start.elapsed().as_secs() < 5 {
         app.check_save_search();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let screen = render(&mut app, 130, 40);
-    assert_shows(&screen, &["Found 1 file(s): 1 of 1 unresolved modules now matched", "✓ LIB9", "lib9-v1.pk3 (not an addon yet)"]);
+    assert_shows(&screen, &["Found 1 file: 1 of 1 unresolved modules now matched", "✓ LIB9", "lib9-v1.pk3 (not an addon yet)"]);
     assert!(!screen.contains("[Search nearby folders]"), "nothing left to search for");
 
     // Use these addons: the Import preview adds the new file; Esc comes back here, then to the Saves tab.
@@ -1039,14 +1039,14 @@ fn test_launch_warning_only_once_per_setup_and_only_for_the_same_iwad() {
     use uzdoom_loader::history::{record, Launch};
     let (mut app, dir) = app_with_playable_save_and_iwad("once", "/doom/plutonia.wad");
     press(&mut app, KeyCode::Char('r'));
-    assert_shows(&render(&mut app, 100, 30), &["launched with 1 addons"]);
+    assert_shows(&render(&mut app, 100, 30), &["launched with 1 addon"]);
 
     // The same addons were launched after the save was made: no warning again.
     let (mut app, dir2) = app_with_playable_save("once-more");
     let addons = app.config().get_ordered_enabled().iter().map(|(_, p)| p.to_string_lossy().into_owned()).collect();
     record(&dir2.join("launches.json"), &Launch { started: 1_800_009_000, addons, ..Default::default() }).unwrap();
     press(&mut app, KeyCode::Char('r'));
-    assert_shows(&render(&mut app, 100, 30), &["launched with 1 addons"]);
+    assert_shows(&render(&mut app, 100, 30), &["launched with 1 addon"]);
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&dir2);
 }

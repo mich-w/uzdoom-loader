@@ -407,8 +407,10 @@ fn snap_warning(exec: &str, snap: &str, files: &[PathBuf], home: &Path) -> Optio
     }
     if on_media > 0 && !snap_removable_media_connected(snap) {
         problems.push(format!(
-            "{} needs removable media access for {} file(s): sudo snap connect {}:removable-media",
-            name, on_media, snap
+            "{} needs removable media access for {}: sudo snap connect {}:removable-media",
+            name,
+            crate::utils::count_of(on_media, "file"),
+            snap
         ));
     }
     (!problems.is_empty()).then(|| problems.join(". "))

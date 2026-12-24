@@ -5,6 +5,7 @@
 ### Added
 - Conflict check: enabled addons that have the same map, or are two versions of the same mod, are marked in the
   list with what clashes.
+- Messages say `1 addon` and `2 addons` instead of `1 addons` or `file(s)`.
 - Short game names (Plutonia, TNT) in the header, the Launch History and the Profiles popup.
 - Path suggestions mark folders with a plain `+` instead of emoji, whose width differs between terminals.
 - The welcome screen mentions Import and the Launch History.

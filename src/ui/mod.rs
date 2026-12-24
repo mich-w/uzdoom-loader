@@ -49,7 +49,7 @@ use tracing::info;
 use crate::config::{search_missing_addons_with_progress, Config, MissingSearch};
 use crate::input::Edit;
 use crate::run;
-use crate::utils::plural_s;
+use crate::utils::{count_of, plural_s};
 
 mod actions;
 mod keys;

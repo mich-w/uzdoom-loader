@@ -880,12 +880,12 @@ impl App {
         f.render_widget(block, rect);
 
         let text = format!(
-            " {} addons and {} scan paths are configured.\n\n \
+            " Configured: {} and {}.\n\n \
              Clear addons & scan paths: launch options and profiles are kept.\n \
              Reset everything: also removes launch options and profiles.\n\n \
              A backup of the current config is saved next to it first.",
-            self.config.addons.len(),
-            self.config.folders.len()
+            count_of(self.config.addons.len(), "addon"),
+            count_of(self.config.folders.len(), "scan path")
         );
         let rows = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(inner);
         f.render_widget(Paragraph::new(text).style(Style::reset()), rows[0]);
@@ -1028,7 +1028,7 @@ impl App {
                 };
                 [
                     format!("{} - {}", crate::history::format_time(l.started), end),
-                    format!("{} addons", l.addons.len()),
+                    count_of(l.addons.len(), "addon"),
                     iwad_title(&l.settings.iwad),
                     saves,
                     l.profile.as_ref().map(|p| format!("[{}]", p)).unwrap_or_default(),
@@ -1120,9 +1120,9 @@ impl App {
         let details = popup.save_state.selected().and_then(|row| popup.saves.get(row)).map(|s| {
             let launch = match launch_of(s) {
                 Some(i) => format!(
-                    "Made during the launch on {} ({} addons): Enter shows what it needs, and can restore that launch.",
+                    "Made during the launch on {} ({}): Enter shows what it needs, and can restore that launch.",
                     crate::history::format_time(popup.launches[i].started),
-                    popup.launches[i].addons.len()
+                    count_of(popup.launches[i].addons.len(), "addon")
                 ),
                 None => "No recorded launch (made before the history started, or by a game started elsewhere): \
                          Enter reads which addons it needs from the save itself."
@@ -1242,9 +1242,9 @@ impl App {
         if let Some(i) = popup.launch {
             let l = &popup.history.launches[i];
             lines.push(format!(
-                "Made during the launch on {} ({} addons): Restore its launch brings back that exact setup.",
+                "Made during the launch on {} ({}): Restore its launch brings back that exact setup.",
                 crate::history::format_time(l.started),
-                l.addons.len()
+                count_of(l.addons.len(), "addon")
             ));
         }
         if let Some(map) = &r.map_wad {
@@ -1316,9 +1316,9 @@ impl App {
                 .collect();
             lines.push(String::new());
             lines.push(format!(
-                "{} module(s) aren't in your addons at the right version: Search nearby folders looks for the files \
+                "Not in your addons at the right version: {}. Search nearby folders looks for the files \
                  with them in {}.",
-                unresolved.len(),
+                count_of(unresolved.len(), "module"),
                 if roots.is_empty() { "(no scan paths)".to_string() } else { roots.join(", ") }
             ));
         }
@@ -1783,7 +1783,7 @@ impl App {
         let folder_keys: Vec<String> = self.config.folders.keys().cloned().collect();
         let folder_block = Block::default()
             .borders(Borders::ALL)
-            .title(format!(" Scan Paths ({} folders) ", folder_keys.len()));
+            .title(format!(" Scan Paths ({}) ", count_of(folder_keys.len(), "folder")));
         self.folder_list_rect = Some(folder_block.inner(area));
         let folder_inner = folder_block.inner(area);
 
