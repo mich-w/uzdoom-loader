@@ -42,7 +42,7 @@ fn press(app: &mut App, code: KeyCode) {
 }
 
 fn render(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(300, 24)).unwrap();
     terminal
         .draw(|f| {
             let items = app.get_tree_items();
@@ -51,7 +51,7 @@ fn render(app: &mut App) -> String {
         .unwrap();
     let buffer = terminal.backend().buffer();
     (0..24)
-        .map(|y| (0..100).map(|x| buffer[(x, y)].symbol()).collect::<String>())
+        .map(|y| (0..300).map(|x| buffer[(x, y)].symbol()).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n")
 }

@@ -27,6 +27,15 @@ fn app(config: Config) -> App {
     App::new(config, file, "uzdoom", true).with_history(None, vec![])
 }
 
+/// For screens that show temp paths: these differ in length between machines (process id, `$TMPDIR`), so on a
+/// normal width the text after them may be wrapped or cut off.
+const WIDE: u16 = 1000;
+
+/// The text of `screen` without box lines and wrapping, for popups (which have a maximum width) with temp paths.
+fn unwrapped(screen: &str) -> String {
+    screen.replace(['│', '─'], " ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn press(app: &mut App, code: KeyCode) {
     app.handle_key(code, KeyModifiers::NONE);
 }
@@ -925,7 +934,7 @@ fn test_saves_tab_and_save_inspector() {
     click_text(&mut app, 130, 34, "Saves (1)");
     assert_shows(&render(&mut app, 130, 34), &["save01.zds", "doom.id.doom2", "launch ", "Made during the launch on"]);
     press(&mut app, KeyCode::Enter);
-    let screen = render(&mut app, 130, 40);
+    let screen = render(&mut app, 124, 40);
     assert_shows(
         &screen,
         &[
@@ -942,22 +951,22 @@ fn test_saves_tab_and_save_inspector() {
     );
 
     // The older file next to the scan path has LIB9.
-    click_text(&mut app, 130, 40, "[Search nearby folders]");
+    click_text(&mut app, 124, 40, "[Search nearby folders]");
     let start = std::time::Instant::now();
-    while !render(&mut app, 130, 40).contains("Found 1 file") && start.elapsed().as_secs() < 5 {
+    while !render(&mut app, 124, 40).contains("Found 1 file") && start.elapsed().as_secs() < 5 {
         app.check_save_search();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    let screen = render(&mut app, 130, 40);
-    assert_shows(&screen, &["Found 1 file: 1 of 1 unresolved modules now matched", "✓ LIB9", "lib9-v1.pk3 (not an addon yet)"]);
+    let screen = render(&mut app, 124, 40);
+    assert_shows(&unwrapped(&screen), &["Found 1 file: 1 of 1 unresolved modules now matched", "✓ LIB9", "lib9-v1.pk3 (not an addon yet)"]);
     assert!(!screen.contains("[Search nearby folders]"), "nothing left to search for");
 
     // Use these addons: the Import preview adds the new file; Esc comes back here, then to the Saves tab.
     assert_shows(&screen, &["[Play this save]"]); // everything it needs was found
-    click_text(&mut app, 130, 40, "[Use these addons]");
-    assert_shows(&render(&mut app, 130, 40), &["Read from a savegame save01.zds", "✓ ", "core.pk3", "+ ", "lib9-v1.pk3 (new, will be added)"]);
+    click_text(&mut app, 124, 40, "[Use these addons]");
+    assert_shows(&unwrapped(&render(&mut app, 124, 40)), &["Read from a savegame save01.zds", "✓ ", "core.pk3", "+ ", "lib9-v1.pk3 (new, will be added)"]);
     press(&mut app, KeyCode::Esc);
-    assert_shows(&render(&mut app, 130, 40), &["✓ LIB9"]);
+    assert_shows(&render(&mut app, 124, 40), &["✓ LIB9"]);
     press(&mut app, KeyCode::Esc);
     assert_shows(&render(&mut app, 130, 34), &["Saves (1)", "[Tab]Launches"]);
     press(&mut app, KeyCode::Enter);
@@ -1058,7 +1067,7 @@ fn test_play_save_from_the_launch_warning() {
     click_text(&mut app, 100, 30, "[Inspect save]");
     assert_shows(&render(&mut app, 130, 40), &["✓ CORE  core-1.0.pk3", "guns.pk3 (1: biggun)", "[Play this save]"]);
     click_text(&mut app, 130, 40, "[Play this save]");
-    let screen = render(&mut app, 200, 30);
+    let screen = render(&mut app, WIDE, 30);
     assert_shows(&screen, &["launched with 2 addons, loading save01.zds", "-loadgame save01.zds"]);
     assert!(!screen.contains("-warp"), "the save decides the map:\n{}", screen);
     let enabled: Vec<String> =
@@ -1178,7 +1187,7 @@ fn test_undo_brings_back_each_change_in_turn() {
         assert_ne!(setup_of(&app), *states.last().unwrap(), "{:?} changes something", key);
         states.push(setup_of(&app));
     }
-    assert_shows(&render(&mut app, 100, 30), &["(Ctrl+Z undoes)"]);
+    assert_shows(&render(&mut app, WIDE, 30), &["(Ctrl+Z undoes)"]);
     states.pop();
     for state in states.iter().rev() {
         undo(&mut app);
