@@ -93,6 +93,8 @@ tests/
   common/mod.rs    test helpers: write_zip, write_wad, write_save (also used by examples/screenshots.rs)
   ansi_tests.rs    SGR colors (named, 256, truecolor), modifiers, dropped escapes, carriage returns
   engine_tests.rs  Flatpak ids / Snap paths, flatpak launch with @@ forwarding, permission parsing, snap access
+packaging/
+  PKGBUILD         pacman package built from the checkout's last commit (`cd packaging && makepkg -si`)
 examples/
   screenshots.rs   draws App into a TestBackend with demo data (temp $HOME, stub `uzdoom`) and writes SVGs
 ```

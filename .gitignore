@@ -1,3 +1,5 @@
 /target
 /uzdoom-loader.json
 /uzdoom-loader-bck.json
+/packaging/*
+!/packaging/PKGBUILD

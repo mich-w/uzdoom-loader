@@ -5,6 +5,7 @@
 ### Added
 - Conflict check: enabled addons that have the same map, or are two versions of the same mod, are marked in the
   list with what clashes.
+- `packaging/PKGBUILD`, to install with `pacman` on Arch and Manjaro.
 - *Custom* IWAD in Launch Options: type a path or a file name.
 - On terminals with fewer than 30 rows the header, tabs and footer take one line each: 6 more rows for the
   addon list.

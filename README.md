@@ -29,6 +29,12 @@ cargo install --path .          # installs ~/.cargo/bin/uzdoom-loader
 cargo build --release           # binary in target/release/uzdoom-loader
 ```
 
+On Arch and Manjaro, as a package that `pacman` manages (builds the last commit of the checkout):
+
+```bash
+cd packaging && makepkg -si
+```
+
 ## First run
 
 ```bash
