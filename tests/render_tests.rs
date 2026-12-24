@@ -1329,3 +1329,19 @@ fn test_welcome_mentions_import_and_history() {
     let mut app = app(Config::default());
     assert_shows(&render(&mut app, 120, 24), &["No addons yet.", "[I] imports the addons", "[L] lists past launches"]);
 }
+
+#[test]
+fn test_short_terminals_get_single_line_bars() {
+    let mut app = app(config());
+    let screen = render(&mut app, 100, 24);
+    let lines: Vec<&str> = screen.lines().collect();
+    assert!(lines[0].contains("UZDOOM LOADER") && lines[0].contains("addon"), "{}", screen);
+    assert!(lines[1].contains("Addons| Scan Paths") || lines[1].contains("Console"), "{}", screen);
+    assert!(lines[23].contains("[Q]uit"), "{}", screen);
+    click_text(&mut app, 100, 24, "Scan Paths");
+    assert_shows(&render(&mut app, 100, 24), &["Scan Paths (0 folders)"]);
+    click_text(&mut app, 100, 24, "[m]Menu");
+    assert_shows(&render(&mut app, 100, 24), &["Folder Commands"]);
+    press(&mut app, KeyCode::Esc);
+    assert!(render(&mut app, 100, 30).lines().next().unwrap().contains('╔'), "borders with enough rows");
+}

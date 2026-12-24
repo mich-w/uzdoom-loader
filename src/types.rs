@@ -121,6 +121,9 @@ pub const AUTOSAVE_INTERVAL_MS: u64 = 1000;
 /// Height of the header/title bar area
 pub const HEADER_HEIGHT: u16 = 3;
 
+/// On terminals with fewer rows, the header, message, tab bar and footer are single lines without borders.
+pub const COMPACT_BELOW_HEIGHT: u16 = 30;
+
 /// Height of the message display area
 pub const MESSAGE_HEIGHT: u16 = 3;
 

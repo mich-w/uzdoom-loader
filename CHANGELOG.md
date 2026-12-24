@@ -5,6 +5,8 @@
 ### Added
 - Conflict check: enabled addons that have the same map, or are two versions of the same mod, are marked in the
   list with what clashes.
+- On terminals with fewer than 30 rows the header, tabs and footer take one line each: 6 more rows for the
+  addon list.
 - Messages say `1 addon` and `2 addons` instead of `1 addons` or `file(s)`.
 - Short game names (Plutonia, TNT) in the header, the Launch History and the Profiles popup.
 - Path suggestions mark folders with a plain `+` instead of emoji, whose width differs between terminals.

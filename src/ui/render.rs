@@ -159,13 +159,16 @@ impl App {
     }
 
     pub(super) fn calculate_layout(&self, f: &Frame, is_add_mode: bool) -> Vec<ratatui::layout::Rect> {
-        let msg_height = if self.message.is_empty() { 0 } else { MESSAGE_HEIGHT };
-        let tab_bar_height = TAB_BAR_HEIGHT;
-        let footer_height = if is_add_mode { 0 } else { FOOTER_HEIGHT };
+        let compact = f.area().height < COMPACT_BELOW_HEIGHT;
+        let bar = |height: u16| if compact { 1 } else { height };
+        let header_height = bar(HEADER_HEIGHT);
+        let msg_height = if self.message.is_empty() { 0 } else { bar(MESSAGE_HEIGHT) };
+        let tab_bar_height = bar(TAB_BAR_HEIGHT);
+        let footer_height = if is_add_mode { 0 } else { bar(FOOTER_HEIGHT) };
 
         if is_add_mode {
             Layout::vertical([
-                Constraint::Length(HEADER_HEIGHT),
+                Constraint::Length(header_height),
                 Constraint::Length(tab_bar_height),
                 Constraint::Min(0),
             ])
@@ -173,7 +176,7 @@ impl App {
             .to_vec()
         } else {
             Layout::vertical([
-                Constraint::Length(HEADER_HEIGHT),
+                Constraint::Length(header_height),
                 Constraint::Length(msg_height),
                 Constraint::Length(tab_bar_height),
                 Constraint::Min(0),
@@ -235,7 +238,9 @@ impl App {
             spans.push(Span::styled(mode, Style::reset().fg(COLOR_ADD_MODE_TEXT).add_modifier(MODIFIER_BOLD)));
         }
         let fixed: usize = spans.iter().map(|s| s.width()).sum();
-        let width = chunks[0].width.saturating_sub(2) as usize;
+        // The borders, or the title in the same line.
+        let taken = if chunks[0].height < HEADER_HEIGHT { " UZDOOM LOADER ".len() as u16 } else { 2 };
+        let width = chunks[0].width.saturating_sub(taken) as usize;
         let mut kept = vec![true; facts.len()];
         let mut separator = "  |  ";
         loop {
@@ -272,6 +277,11 @@ impl App {
                 Style::reset().bg(Color::Reset),
             ),
         ]);
+        if chunks[0].height < HEADER_HEIGHT {
+            spans.insert(0, Span::styled(" UZDOOM LOADER ", Style::reset().fg(COLOR_TITLE_TEXT).bg(COLOR_TITLE_BAR_BG)));
+            f.render_widget(Paragraph::new(Line::from(spans)), chunks[0]);
+            return;
+        }
         let header_block = Block::default()
             .borders(Borders::ALL)
             .title(title_line)
@@ -284,8 +294,10 @@ impl App {
     pub(super) fn render_message(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect]) {
         if !self.message.is_empty() {
             self.add_click(chunks[1], ClickTarget::DismissMessage);
-            let msg = Paragraph::new(self.message.as_str())
-                .block(Block::default().borders(Borders::ALL).title(" Message "))
+            let compact = chunks[1].height < MESSAGE_HEIGHT;
+            let text = if compact { format!(" {}", self.message) } else { self.message.clone() };
+            let msg = Paragraph::new(text)
+                .block(if compact { Block::default() } else { Block::default().borders(Borders::ALL).title(" Message ") })
                 .style(Style::reset().fg(COLOR_MESSAGE_TEXT));
             f.render_widget(msg, chunks[1]);
         }
@@ -296,10 +308,11 @@ impl App {
         let tab_titles: Vec<String> = tabs.iter().map(|t| t.title().to_string()).collect();
         let area = chunks[if is_add_mode { 1 } else { 2 }];
         // No extra padding, so each title starts right after the previous divider.
-        let mut x = area.x + 1;
+        let border = u16::from(area.height >= TAB_BAR_HEIGHT);
+        let mut x = area.x + border;
         for (tab, title) in tabs.iter().zip(&tab_titles) {
             let width = title.chars().count() as u16;
-            self.add_click(Rect { x, y: area.y + 1, width, height: 1 }.intersection(area), ClickTarget::Tab(*tab));
+            self.add_click(Rect { x, y: area.y + border, width, height: 1 }.intersection(area), ClickTarget::Tab(*tab));
             x = x.saturating_add(width + 1);
         }
         let tab_bar = Tabs::new(tab_titles)
@@ -312,7 +325,7 @@ impl App {
             .highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED))
             .divider("|")
             .padding("", "")
-            .block(Block::default().borders(Borders::ALL).title(""));
+            .block(if border == 1 { Block::default().borders(Borders::ALL) } else { Block::default() });
         f.render_widget(tab_bar, area);
     }
 
@@ -1752,8 +1765,10 @@ impl App {
         };
         let area = chunks[4];
         let footer_line = Self::styled_title(&footer.fit(area.width.saturating_sub(2) as usize));
-        self.add_hint_clicks(&footer_line, area.x + 1, area.y + 1, area.right().saturating_sub(1));
-        let footer = Paragraph::new(footer_line).block(Block::default().borders(Borders::ALL));
+        let border = u16::from(area.height >= FOOTER_HEIGHT);
+        self.add_hint_clicks(&footer_line, area.x + border, area.y + border, area.right().saturating_sub(border));
+        let block = if border == 1 { Block::default().borders(Borders::ALL) } else { Block::default() };
+        let footer = Paragraph::new(footer_line).block(block);
         f.render_widget(footer, area);
     }
 
