@@ -307,7 +307,7 @@ save is in its own `~/.var/app/<id>`.
 **Launch warning** (`Popup::LaunchWarning`). `r` and the menu go through `App::launch_or_warn()`:
 `launch_warning()` reads the newest save of the configured IWAD and `savegame::load_problems()` compares it
 with the enabled addons, using the launch it was made in (or the disabled addons) to name what is
-missing. No warning once the same addons were launched after the save was written.
+missing; enabled addons whose file is gone (unmounted drive) are listed as "file not found". No warning once the same addons were launched after the save was written.
 `ImportPopup::back` holds the popup to return to (History or Save) when the preview is left with Esc.
 
 ## TUI (`src/ui/`)
@@ -350,7 +350,8 @@ in display rows, and with `follow` set stays at the bottom (scrolling to the bot
 Every scrollbar is drawn by `draw_scrollbar` (thumb = the visible part, nothing when everything fits;
 lists register their scrollbar click region only then). The footer is a `types::Footer` (status + hints
 with an importance) and `Footer::fit` leaves out the least important hints for narrow terminals; the
-header likewise drops the folder/addon counts, then the IWAD. The command menu, folder menu and help
+header likewise drops the folder/addon counts, then the IWAD. Below `COMPACT_BELOW_HEIGHT` rows the header,
+message, tab bar and footer are one line each without borders (render code checks the area's height). The command menu, folder menu and help
 (`render_list_popup`) are as tall as their rows, with the key column after the longest label.
 `get_menu_commands()` depends on the tab, and the Console gets a short menu.
 
@@ -413,7 +414,7 @@ returned an error.
 |                               | `r` rescan · `Delete` remove checked (or current) scan paths and their addons · `m` folder menu   |
 | Console                       | `↑↓`/`k j` `PgUp/PgDn` scroll · `g`/`Home` top · `G`/`End` bottom + autoscroll · `a` autoscroll    |
 | Add path / Add folder         | type path · `Tab` toggle suggestions · `↑↓` pick · `Enter` use pick / confirm · `Esc` cancel      |
-| Launch Options (`e`)          | `Tab`/`↑↓` focus · `←→` change executable / IWAD / skill (executable *Custom*: type a command, path or `flatpak:<id>`) · `Enter` save (Cancel button: discard) · `Esc` discard |
+| Launch Options (`e`)          | `Tab`/`↑↓` focus · `←→` change executable / IWAD / skill (executable *Custom*: type a command, path or `flatpak:<id>`; IWAD *Custom*: a path or file name) · `Enter` save (Cancel button: discard) · `Esc` discard |
 | Any text field                | `←→` `Home` `End` · `Ctrl+←/→` word · `Backspace`/`Delete` · `Ctrl+W` word · `Ctrl+U` to start   |
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |

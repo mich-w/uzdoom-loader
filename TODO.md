@@ -5,10 +5,8 @@
 ### Everyday use
 - [ ] Export / import a profile as a standalone JSON file
 
-### Release
-- [ ] Release 0.3.0: version bump, date in CHANGELOG
-
 ### Verify
+- [ ] *Play this save* and the launch warning with the real mods (the drive wasn't mounted; tested with small test mods)
 - [ ] Real launch with IWAD, skill and warp set (launches through the UZDoom Flatpak with `prime-run` work)
 - [ ] Quit the loader while the game is running and check that the game keeps going (output keeps
       landing in `~/.local/state/uzdoom-loader/game.log`)
@@ -35,6 +33,7 @@
 ## Done
 
 ### Docs and project
+- [x] Release 0.3.0
 - [x] `packaging/PKGBUILD` for `pacman`
 - [x] GitHub Actions run `scripts/check.sh` on every push
 - [x] Rename PROJECT.md to AGENTS.md and update it to match the code

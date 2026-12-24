@@ -47,7 +47,7 @@ from, or type or paste any path.
 
 1. Tick addons with `Space`, reorder with `W` / `S` (on a folder header this moves the whole group).
 2. Press `E` for **Launch Options**: pick the executable (Auto, each detected install, or *Custom* to
-   type a command or path), the IWAD and the skill with `←` / `→`, set a warp, add wrapper commands such
+   type a command or path), the IWAD (*Custom*: type a path or file name) and the skill with `←` / `→`, set a warp, add wrapper commands such
    as `prime-run` or `gamemoderun` in *Pre args*. These are saved, and profiles remember them too.
 3. Press `R` to launch. Output appears in the Console tab; `T` stops the game.
 4. Press `O` for **Profiles**, then `N` to save this setup under a name.
