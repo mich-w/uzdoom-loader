@@ -91,6 +91,22 @@ fn test_welcome_screen() {
 }
 
 #[test]
+fn test_tip_while_nothing_is_enabled() {
+    let mut app = app(config());
+    assert!(!render(&mut app, 120, 24).contains("Nothing is ticked"), "addons are enabled");
+    press(&mut app, KeyCode::Char('d'));
+    assert_shows(&render(&mut app, 120, 24), &["Nothing is ticked, so plain Doom starts. [Space] or a click"]);
+    assert_shows(&render(&mut app, 70, 24), &["Nothing is ticked yet: [Space] ticks an addon, [R] plays."]);
+    press(&mut app, KeyCode::Down); // on an addon
+    click_text(&mut app, 120, 24, "[Space] or a click");
+    let screen = render(&mut app, 120, 24);
+    assert!(!screen.contains("Nothing is ticked") && screen.contains("[x] "), "the key in the tip works:\n{}", screen);
+    press(&mut app, KeyCode::Char('d'));
+    click_text(&mut app, 120, 24, "[R] plays");
+    assert_shows(&render(&mut app, 120, 24), &["launched without addons"]);
+}
+
+#[test]
 fn test_welcome_follows_the_launch_options_and_folders() {
     let mut config = Config::default();
     config.settings.executable = "/no/such/engine".to_string();

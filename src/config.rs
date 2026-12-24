@@ -1082,9 +1082,9 @@ pub struct ScanSummary {
 }
 
 impl ScanSummary {
-    /// Short human-readable description, e.g. "3 new, 1 relocated".
+    /// Short human-readable description, e.g. "3 new addons, 1 relocated".
     pub fn describe(&self) -> String {
-        let mut parts = vec![format!("{} new", self.added)];
+        let mut parts = vec![format!("{} new addon{}", self.added, crate::utils::plural_s(self.added))];
         if self.relocated > 0 {
             parts.push(format!("{} relocated", self.relocated));
         }

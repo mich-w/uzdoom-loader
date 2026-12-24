@@ -199,6 +199,18 @@ impl Footer {
     }
 }
 
+/// The first of `texts` (longest first) that fits `width` columns.
+pub fn longest_fitting(texts: &[&'static str], width: usize) -> Option<&'static str> {
+    texts.iter().copied().find(|t| t.chars().count() <= width)
+}
+
+/// In the bottom border of the addon list while no addon is enabled.
+pub const TIP_NONE_ENABLED: [&str; 3] = [
+    " Nothing is ticked, so plain Doom starts. [Space] or a click on a box ticks an addon, [R] plays. ",
+    " Nothing is ticked yet: [Space] ticks an addon, [R] plays. ",
+    " [Space] ticks an addon ",
+];
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{} {}", n, if n == 1 { one } else { many })
 }

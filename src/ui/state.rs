@@ -438,7 +438,8 @@ impl App {
 
         let result = if path.is_dir() {
             let summary = self.config.add_folders(std::slice::from_ref(&path));
-            Ok(format!("Added folder {}: {}", path.display(), summary.describe()))
+            let off = if summary.added > 0 { " (off until you tick them)" } else { "" };
+            Ok(format!("Added folder {}: {}{}", display_path(&path.to_string_lossy()), summary.describe(), off))
         } else if !path.exists() {
             Err("path not found".to_string())
         } else if folders_only {
@@ -797,10 +798,10 @@ impl App {
             self.console_output.push(format!("! {}", warning));
         }
         self.message = format!(
-            "{}{} launched with {}",
+            "{}{} launched {}",
             game_name,
             if game.fake { " (fake)" } else { "" },
-            count_of(selected.len(), "addon")
+            if selected.is_empty() { "without addons".to_string() } else { format!("with {}", count_of(selected.len(), "addon")) }
         );
         if let Some(name) = save.and_then(Path::file_name) {
             self.message.push_str(&format!(", loading {}", name.to_string_lossy()));

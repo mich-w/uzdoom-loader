@@ -353,9 +353,13 @@ impl App {
         }
         let title = Line::from(title);
         self.add_hint_clicks(&title, content_chunk.x + 1, content_chunk.y, content_chunk.right().saturating_sub(1));
-        let tree_block = Block::default()
-            .borders(Borders::ALL)
-            .title(title);
+        let mut tree_block = Block::default().borders(Borders::ALL).title(title);
+        if let Some(tip) = self.tree_tip(content_chunk.width.saturating_sub(2) as usize) {
+            let tip = Self::styled_title(tip);
+            let y = content_chunk.bottom().saturating_sub(1);
+            self.add_hint_clicks(&tip, content_chunk.x + 1, y, content_chunk.right().saturating_sub(1));
+            tree_block = tree_block.title_bottom(tip);
+        }
         self.list_rect = Some(tree_block.inner(content_chunk));
         self.add_click(tree_block.inner(content_chunk), ClickTarget::TreeList);
 
@@ -390,6 +394,14 @@ impl App {
             };
             self.render_welcome(f, area);
         }
+    }
+
+    /// What to do next, for the bottom border of the addon list (`width` columns).
+    fn tree_tip(&self, width: usize) -> Option<&'static str> {
+        if !self.is_welcome() && self.config.selected_count() == 0 {
+            return longest_fitting(&TIP_NONE_ENABLED, width);
+        }
+        None
     }
 
     pub(super) fn build_list_items_owned(

@@ -700,7 +700,7 @@ fn test_rescan_relocates_moved_addon_and_keeps_same_named_files() {
     let same: Vec<String> = config.addons.keys().filter(|k| k.ends_with("same.pk3")).cloned().collect();
     assert_eq!(same.len(), 2);
     assert!(same.iter().all(|k| config.addon_label(k) == "same.pk3"));
-    assert_eq!(summary.describe(), "2 new, 1 relocated, disabled until you check them: moved.wad");
+    assert_eq!(summary.describe(), "2 new addons, 1 relocated, disabled until you check them: moved.wad");
 
     let again = config.rescan_configured_folders();
     assert_eq!((again.added, again.relocated), (0, 0));
