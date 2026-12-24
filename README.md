@@ -42,6 +42,10 @@ uzdoom-loader --folder ~/games/doom/mods    # register a mod folder (scanned rec
 uzdoom-loader                               # later: just open the TUI
 ```
 
+Without any addons yet, the Addons tab shows the steps to a first launch and what is already in place:
+
+![Welcome screen: engine and IWAD found, then add mods, tick them and play](docs/screenshots/welcome.png)
+
 You can also add folders or single files from inside the TUI with `P`: it lists your home folder to pick
 from, or type or paste any path.
 

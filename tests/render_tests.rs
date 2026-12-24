@@ -81,8 +81,44 @@ fn test_addons_tab() {
 
 #[test]
 fn test_welcome_screen() {
-    let screen = render(&mut app(Config::default()), 100, 24);
-    assert_shows(&screen, &["No addons yet", "uzdoom-loader --folder"]);
+    for (width, height) in [(100, 24), (80, 24)] {
+        let screen = render(&mut app(Config::default()), width, height);
+        assert_shows(&screen, &["No addons yet", "Getting started", "1. Game: ", "2. Base game (IWAD): ", "▸ 3. Add the folder with your mods: [P]", "5. Play: [R]", "uzdoom-loader --folder"]);
+    }
+    let mut app = app(Config::default());
+    click_text(&mut app, 100, 30, "[P]");
+    assert_shows(&render(&mut app, 100, 30), &["[ADD MODE]"]);
+}
+
+#[test]
+fn test_welcome_follows_the_launch_options_and_folders() {
+    let mut config = Config::default();
+    config.settings.executable = "/no/such/engine".to_string();
+    config.settings.iwad = "/no/such/DOOM2.WAD".to_string();
+    config.folders.insert("/empty".to_string(), uzdoom_loader::config::FolderInfo { expanded: true, selected: false });
+    let mut app = app(config);
+    assert_shows(
+        &render(&mut app, 100, 30),
+        &["✗ 1. Game: ", "✗ 2. Base game (IWAD): /no/such/DOOM2.WAD is missing", "▸ 3. No mods in /empty. Add another folder"],
+    );
+    click_text(&mut app, 100, 30, "[E]");
+    assert_shows(&render(&mut app, 100, 30), &["Launch Options"]);
+}
+
+#[test]
+fn test_welcome_lines() {
+    use uzdoom_loader::ui::{welcome_lines, IwadStep};
+    let text = |iwad: IwadStep| welcome_lines("UZDoom (Flatpak)", true, &iwad, &[]).join("\n");
+    let titles = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+    assert!(text(IwadStep::Chosen("Doom II".into())).contains("✓ 1. Game: UZDoom (Flatpak)\n  ✓ 2. Base game (IWAD): Doom II\n"));
+    assert!(text(IwadStep::Found(titles(&["TNT"]))).contains("✓ 2. Base game (IWAD): found TNT; [E] picks"));
+    assert!(text(IwadStep::Found(titles(&["TNT", "Doom II", "Hexen"]))).contains("found TNT and 2 more; [E]"));
+    assert!(text(IwadStep::None).contains("✗ 2. Base game (IWAD): none found."));
+    assert!(welcome_lines("UZDoom", false, &IwadStep::None, &[]).join("\n").contains("✗ 1. Game: UZDoom not found."));
+    // Everything fits an 80 column terminal, except long names.
+    for line in text(IwadStep::None).lines() {
+        assert!(line.chars().count() <= 76, "{}", line);
+    }
 }
 
 #[test]
@@ -1481,7 +1517,7 @@ fn test_empty_console_says_how_to_launch() {
 #[test]
 fn test_welcome_mentions_import_and_history() {
     let mut app = app(Config::default());
-    assert_shows(&render(&mut app, 120, 24), &["No addons yet.", "[I] imports the addons", "[L] lists past launches"]);
+    assert_shows(&render(&mut app, 120, 24), &["[I] imports the addons", "[L] lists past launches"]);
 }
 
 #[test]

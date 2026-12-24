@@ -110,6 +110,8 @@ fn main() {
     write_history(&home, &config);
 
     let config_file = home.join(".config/uzdoom-loader/config.json");
+    let mut first_run = App::new(Config::default(), config_file.clone(), "uzdoom", false);
+    shot(&mut first_run, &out, "welcome");
     let mut app = App::new(config, config_file, "uzdoom", false);
 
     // Cursor on an addon a few rows down.

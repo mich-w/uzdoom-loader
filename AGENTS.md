@@ -71,6 +71,7 @@ src/
     keys.rs    keyboard + mouse dispatch per tab and popup
     render.rs  all drawing
     details.rs details pane of the Addons tab (`V`): `DetailsPane`, reading addons in a thread, keys, drawing
+    welcome.rs welcome screen of the Addons tab (no addons yet): steps to a first launch, engine and IWAD check
     undo.rs    Ctrl+Z: `remember()` before a change, `action_undo()`
     scroll_text.rs ScrollText: wrapped, row-scrolled text box (Console, launch error, missing report)
   types.rs   colors, modifiers, layout sizes, timings, footers (`Footer::fit`), ADDON_EXTENSIONS

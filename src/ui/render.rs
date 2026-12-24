@@ -383,25 +383,12 @@ impl App {
         f.render_stateful_widget(list, list_content_area, &mut self.list_state);
         draw_scrollbar(f, list_scrollbar_area, items.len(), visible, self.list_state.offset());
         if self.is_welcome() && items.is_empty() {
-            let text = Style::reset().fg(COLOR_WELCOME_TEXT);
-            let welcome = vec![
-                Line::styled("No addons yet. Press [P] and type a folder (scanned recursively) or an addon file.", text),
-                Line::default(),
-                Line::styled("Or import from the command line:", text),
-                Line::styled(
-                    "uzdoom-loader --folder ~/doom/mods  /path/to/addon.pk3",
-                    Style::reset().fg(COLOR_WELCOME_ERROR),
-                ),
-                Line::default(),
-                Line::styled("Played before? [I] imports the addons from a launch command, a script or the last game's log.", text),
-                Line::styled("[L] lists past launches and savegames, and what each of them needs.", text),
-            ];
             let area = Rect {
                 x: list_content_area.x + 1,
                 width: list_content_area.width.saturating_sub(2),
                 ..list_content_area
             };
-            f.render_widget(Paragraph::new(welcome).wrap(ratatui::widgets::Wrap { trim: false }), area);
+            self.render_welcome(f, area);
         }
     }
 

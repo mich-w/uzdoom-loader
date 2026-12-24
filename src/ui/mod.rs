@@ -37,7 +37,7 @@ use crate::types::{
     COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT,
     CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, MAX_PATH_SUGGESTIONS, PATH_INPUT_START, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
-    DETAILS_BESIDE_MIN_WIDTH, DETAILS_LABEL_WIDTH, DETAILS_READING, IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, TREE_ARROW_WIDTH, TREE_CHECKBOX, SCAN_CHECKBOX, PAGE_JUMP_ITEMS,
+    DETAILS_BESIDE_MIN_WIDTH, DETAILS_LABEL_WIDTH, DETAILS_READING, IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, TREE_ARROW_WIDTH, WELCOME_CHECK_MS, TREE_CHECKBOX, SCAN_CHECKBOX, PAGE_JUMP_ITEMS,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, LAUNCH_ERROR_TAIL_LINES, HISTORY_PAGE_ROWS,
     HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS,
@@ -56,9 +56,11 @@ mod keys;
 mod render;
 mod scroll_text;
 mod undo;
+mod welcome;
 mod state;
 
 pub use state::launch_files;
+pub use welcome::{welcome_lines, IwadStep};
 
 use scroll_text::{draw_scrollbar, ScrollText};
 
@@ -116,6 +118,8 @@ pub struct App {
     save_view: ScrollText,
     /// The details pane of the Addons tab, when open.
     details: Option<details::DetailsPane>,
+    /// What the welcome screen last found (IWADs), while it is shown.
+    welcome: Option<welcome::WelcomeCheck>,
     /// Clashes between enabled addons (`contents::conflicts`), by addon key, for the addons in `conflicts_of`.
     conflicts: std::collections::BTreeMap<String, Vec<String>>,
     conflicts_of: Vec<(String, PathBuf)>,
