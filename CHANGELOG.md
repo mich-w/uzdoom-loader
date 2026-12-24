@@ -5,6 +5,7 @@
 ### Added
 - Conflict check: enabled addons that have the same map, or are two versions of the same mod, are marked in the
   list with what clashes.
+- The welcome screen mentions Import and the Launch History.
 - The command menu is narrower and no longer changes the header.
 - The empty Console says how to launch the game.
 - More addon types: `.pk7`, `.zip` (scans take only the ones that look like a mod) and DeHackEd patches

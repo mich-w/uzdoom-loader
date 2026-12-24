@@ -376,6 +376,9 @@ impl App {
                     "uzdoom-loader --folder ~/doom/mods  /path/to/addon.pk3",
                     Style::reset().fg(COLOR_WELCOME_ERROR),
                 ),
+                Line::default(),
+                Line::styled("Played before? [I] imports the addons from a launch command, a script or the last game's log.", text),
+                Line::styled("[L] lists past launches and savegames, and what each of them needs.", text),
             ];
             let area = Rect {
                 x: list_content_area.x + 1,

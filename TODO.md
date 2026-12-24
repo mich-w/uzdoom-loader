@@ -9,7 +9,6 @@
 - [ ] More rows for the addon list on short terminals (header, tab bar and footer take 9 of 24)
 - [ ] Type an IWAD path in Launch Options; only detected ones can be picked (workaround: add its folder as a
       scan path)
-- [ ] Mention Import and Launch History on the welcome screen
 - [ ] Short IWAD names ("Plutonia", "TNT") where space is tight, e.g. the history list at 80 columns
 - [ ] Plurals: "Scan Paths (1 folders)" and the "(s)" in messages
 - [ ] Path suggestions: a plain marker instead of 📁 / 📄 (their width differs between terminals)
@@ -101,6 +100,7 @@
 - [x] Add folders/addons from inside the TUI, including when the config is empty
 
 ### TUI
+- [x] Welcome screen mentions Import and Launch History
 - [x] Narrower command menu, no "[MENU]" label in the header
 - [x] Hint in the empty Console
 - [x] Addon details popup (`V`)

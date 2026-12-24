@@ -1323,3 +1323,9 @@ fn test_empty_console_says_how_to_launch() {
     press(&mut app, KeyCode::Char('r'));
     assert!(!render(&mut app, 100, 24).contains("Press [R] to launch it"));
 }
+
+#[test]
+fn test_welcome_mentions_import_and_history() {
+    let mut app = app(Config::default());
+    assert_shows(&render(&mut app, 120, 24), &["No addons yet.", "[I] imports the addons", "[L] lists past launches"]);
+}
