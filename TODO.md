@@ -5,9 +5,6 @@
 ### Everyday use
 - [ ] Export / import a profile as a standalone JSON file
 
-### Knowing the addons
-- [ ] More file types: `.pk7`, `.zip`, `.deh` (low priority; pk7 needs a 7z reader)
-
 ### Interface
 - [ ] More rows for the addon list on short terminals (header, tab bar and footer take 9 of 24)
 - [ ] Type an IWAD path in Launch Options; only detected ones can be picked (workaround: add its folder as a
@@ -97,6 +94,7 @@
 - [x] Deleted addons stay deleted after a rescan (`excluded_paths`)
 - [x] Removing a scan path removes the addons in its subfolders too
 - [x] Profiles (`O`, `--profile NAME`): save, load, update, rename and delete named setups
+- [x] `.pk7`, `.zip`, `.deh` and `.bex` addons
 - [x] Filter the Addons tree by file name (`/`)
 - [x] Moving a folder group works when folders are collapsed (`Config::move_run`)
 - [x] Clear Config (menu): clear addons & scan paths or reset everything, with a backup first

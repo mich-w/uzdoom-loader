@@ -84,6 +84,9 @@ pub fn parse_log(text: &str) -> Option<Imported> {
         .lines()
         .map(crate::ansi::strip)
         .filter_map(|line| {
+            if let Some(patch) = line.trim().strip_prefix("Adding dehacked patch ") {
+                return Some(PathBuf::from(patch));
+            }
             let rest = line.trim().strip_prefix("adding ")?;
             let (path, lumps) = rest.rsplit_once(", ")?;
             lumps.strip_suffix(" lumps").filter(|n| n.parse::<u64>().is_ok())?;
@@ -260,6 +263,10 @@ pub fn parse_command(text: &str, cwd: &Path) -> Result<Imported, String> {
                 imported.files.extend(values[1..].iter().map(|v| resolve(v, &dir)));
             }
             "-file" => imported.files.extend(values.iter().map(|v| resolve(v, &dir))),
+            // Patches are addons here; ones the loader wouldn't take as an addon stay post args.
+            "-deh" | "-bex" if values.iter().all(|v| crate::utils::has_extension(Path::new(v), crate::types::PATCH_EXTENSIONS)) => {
+                imported.files.extend(values.iter().map(|v| resolve(v, &dir)));
+            }
             "-skill" if !values.is_empty() => {
                 imported.skill = Some(values[0].parse::<u8>().ok().filter(|s| (1..=5).contains(s)));
             }

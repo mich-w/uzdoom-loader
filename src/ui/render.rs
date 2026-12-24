@@ -370,7 +370,7 @@ impl App {
         if self.is_welcome() && items.is_empty() {
             let text = Style::reset().fg(COLOR_WELCOME_TEXT);
             let welcome = vec![
-                Line::styled("No addons yet. Press [P] and type a folder (scanned recursively) or a .wad/.pk3 file.", text),
+                Line::styled("No addons yet. Press [P] and type a folder (scanned recursively) or an addon file.", text),
                 Line::default(),
                 Line::styled("Or import from the command line:", text),
                 Line::styled(

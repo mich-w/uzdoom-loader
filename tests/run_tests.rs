@@ -270,3 +270,11 @@ fn test_launch_command_loading_a_save() {
         "the name in its folder; nothing that starts another map or save"
     );
 }
+
+#[test]
+fn test_launch_command_passes_patches_with_deh() {
+    let addon = |f: &str| (f.to_string(), std::path::PathBuf::from(f));
+    let addons = [addon("/m/a.pk3"), addon("/m/fix.DEH"), addon("/m/b.zip"), addon("/m/more.bex")];
+    let cmd = LaunchCommand::new(&settings("", "+x"), "uzdoom", &addons).unwrap();
+    assert_eq!(cmd.args, ["-file", "/m/a.pk3", "/m/b.zip", "-deh", "/m/fix.DEH", "/m/more.bex", "+x"]);
+}

@@ -74,3 +74,22 @@ fn test_conflicts_same_maps_and_versions() {
     assert_eq!(notes["lex-v1.1.pk3"], ["another version is enabled too: lex-1.0.pk3"]);
     assert!(!notes.contains_key("lex-1.1.wad") && !notes.contains_key("alone.pk3"), "{:?}", notes);
 }
+
+#[test]
+fn test_scans_take_mod_zips_and_patches_but_not_any_archive() {
+    let d = temp_dir("types");
+    write_zip(&d.join("mod.zip"), &[("ZSCRIPT.txt", b"class A : Actor {}", true)]);
+    write_zip(&d.join("sprites.ZIP"), &[("sprites/a.png", b"x", false)]);
+    write_zip(&d.join("download.zip"), &[("mymod/mymod.pk3", b"x", false), ("readme.txt", b"x", false)]);
+    for file in ["patch.deh", "patch.bex", "mod.pk7", "notes.txt"] {
+        std::fs::write(d.join(file), b"Patch File for DeHackEd v3.0").unwrap();
+    }
+    let mut config = uzdoom_loader::config::Config::default();
+    config.add_folders(std::slice::from_ref(&d));
+    let names: Vec<String> = config.addon_order.iter().map(|k| config.addon_label(k)).collect();
+    assert_eq!(names, ["mod.pk7", "mod.zip", "patch.bex", "patch.deh", "sprites.ZIP"]);
+    // Any zip can still be added by hand.
+    config.add_files(&[d.join("download.zip")]).unwrap();
+    assert_eq!(config.addons.len(), 6);
+    let _ = std::fs::remove_dir_all(&d);
+}

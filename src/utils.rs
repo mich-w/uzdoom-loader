@@ -38,6 +38,11 @@ pub fn walk_visible(walker: walkdir::WalkDir) -> impl Iterator<Item = walkdir::D
         .filter_map(Result::ok)
 }
 
+/// Whether the file has one of `extensions` (lowercase, without the dot), in any case.
+pub fn has_extension(path: &std::path::Path, extensions: &[&str]) -> bool {
+    path.extension().is_some_and(|e| extensions.contains(&e.to_string_lossy().to_lowercase().as_str()))
+}
+
 /// A file size like `1.4 MB` (steps of 1024).
 pub fn format_size(bytes: u64) -> String {
     let mut size = bytes as f64;

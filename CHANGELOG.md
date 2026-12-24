@@ -5,6 +5,8 @@
 ### Added
 - Conflict check: enabled addons that have the same map, or are two versions of the same mod, are marked in the
   list with what clashes.
+- More addon types: `.pk7`, `.zip` (scans take only the ones that look like a mod) and DeHackEd patches
+  (`.deh`, `.bex`), which are passed with `-deh`.
 - Addon details (`V`): path, size, date, maps, ACS libraries, number of classes and the profiles using it.
 - Repeat the last launch with `Shift+R`: its engine, launch options and addons, whatever is enabled now.
 - Undo with `Ctrl+Z`: deleting, reordering, (de)selecting, removing scan paths, launch options, and

@@ -2,7 +2,7 @@
 
 A terminal UI for managing Doom addons (WAD/PK3) and launching **UZDoom** or **GZDoom** with them.
 
-- Keep your mod folders as **scan paths**; every WAD/PK3 inside them shows up in a tree, grouped by folder.
+- Keep your mod folders as **scan paths**; every WAD, PK3, PK7, mod ZIP and DeHackEd patch inside them shows up in a tree, grouped by folder.
 - Tick the addons you want, set their **load order**, pick an **IWAD**, skill and starting map.
 - Save setups as **profiles** and launch them from the TUI or straight from a desktop shortcut.
 - The game's output is shown in a **Console** tab; errors open a scrollable popup.
@@ -143,7 +143,7 @@ the IWAD to the sandbox through the document portal; files it can already read k
 needs `xdg-desktop-portal` (installed on most desktops). Without it, the files are passed as they are and
 the launch message tells you which folders to grant, e.g.
 `flatpak override --user --filesystem=/path/to/mods:ro org.zdoom.UZDoom`. Files used by your own *Post
-args* (e.g. `-deh`) aren't forwarded.
+args* aren't forwarded.
 
 **Snap** can only read files in your home folder (not in hidden folders such as `~/.local`) and, once
 connected, removable media. The launch message names files it can't reach and, for USB drives, the fix:
@@ -155,7 +155,7 @@ To pick one by hand: `--exec flatpak:org.zdoom.UZDoom` or *Custom* in Launch Opt
 ## Command line
 
 ```bash
-uzdoom-loader [FILES...] [--folder DIR]...   # add .wad/.pk3 files (enabled) / folders, then open the TUI
+uzdoom-loader [FILES...] [--folder DIR]...   # add addon files (enabled) / folders, then open the TUI
 uzdoom-loader --profile coop                 # open the TUI with a profile applied
 uzdoom-loader --profile coop --launch        # start the game directly, no TUI
 uzdoom-loader --profile coop --launch --fake-launch   # just print the command it would run

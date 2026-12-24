@@ -189,9 +189,15 @@ impl LaunchCommand {
             args.push("-warp".to_string());
             args.extend(warp);
         }
-        if !addons.is_empty() {
-            args.push("-file".to_string());
-            args.extend(files(addons.iter().map(|(_, p)| p.clone()).collect()));
+        let (patches, addons): (Vec<PathBuf>, Vec<PathBuf>) = addons
+            .iter()
+            .map(|(_, p)| p.clone())
+            .partition(|p| crate::utils::has_extension(p, crate::types::PATCH_EXTENSIONS));
+        for (option, paths) in [("-file", addons), ("-deh", patches)] {
+            if !paths.is_empty() {
+                args.push(option.to_string());
+                args.extend(files(paths));
+            }
         }
         if let Some((dir, name)) = save {
             args.extend(["-savedir".to_string(), dir.to_string_lossy().into_owned(), "-loadgame".to_string(), name]);

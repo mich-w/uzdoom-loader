@@ -2,7 +2,7 @@
 //! enabled addons get in each other's way: two that have the same map, or two versions of the same mod.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
 use crate::savegame::{self, WadLump};
@@ -127,4 +127,20 @@ pub fn conflicts(enabled: &[(String, PathBuf, Vec<String>)]) -> BTreeMap<String,
         }
     }
     notes
+}
+
+/// Whether a `.zip` is a mod for the engine rather than any archive: it has a lump or folder that mods
+/// have at its top level.
+pub fn is_mod_zip(path: &Path) -> bool {
+    const FOLDERS: [&str; 8] = ["maps", "sprites", "actors", "zscript", "flats", "patches", "acs", "filter"];
+    const LUMPS: [&str; 8] =
+        ["ZSCRIPT", "DECORATE", "MAPINFO", "ZMAPINFO", "GAMEINFO", "SNDINFO", "LOADACS", "GLDEFS"];
+    let mut magic = [0; 4];
+    let zip = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && magic.starts_with(b"PK");
+    zip && savegame::zip_entries(path).is_ok_and(|entries| {
+        entries.iter().any(|e| match e.name.split_once('/') {
+            Some((folder, _)) => FOLDERS.contains(&folder.to_ascii_lowercase().as_str()),
+            None => LUMPS.contains(&savegame::lump_name(&e.name).as_str()),
+        })
+    })
 }

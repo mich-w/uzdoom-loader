@@ -938,7 +938,7 @@ fn test_add_files_rejects_unusable_paths_without_changes() {
     assert_eq!(errors.len(), 4, "{:?}", errors);
     assert!(errors[0].contains("is a directory"), "{:?}", errors);
     assert!(errors[1].contains("missing.pk3: not found"), "{:?}", errors);
-    assert!(errors[2].contains("only .wad and .pk3"), "{:?}", errors);
+    assert!(errors[2].contains("only .wad, .pk3"), "{:?}", errors);
     assert!(errors[3].contains("IWAD"), "{:?}", errors);
     assert!(config.addons.is_empty() && config.folders.is_empty());
 }

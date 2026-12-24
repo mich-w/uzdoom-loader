@@ -28,11 +28,11 @@ fn test_flatpak_command_with_wrapper_forwarding_and_post_args() {
             source: "launch command".into(),
             executable: Some("flatpak:org.zdoom.UZDoom".into()),
             pre_args: Some("DXVK_HUD=1 prime-run".into()),
-            post_args: Some("+map MAP01 -deh /mods/x.deh".into()),
+            post_args: Some("+map MAP01".into()),
             iwad: Some("/games/DOOM2.WAD".into()),
             skill: Some(Some(4)),
             warp: Some("1 3".into()),
-            files: paths(&["/mods/a.pk3", "/mods/b c.pk3"]),
+            files: paths(&["/mods/a.pk3", "/mods/b c.pk3", "/mods/x.deh"]),
             base_dir: Some("/cwd".into()),
             located: vec![],
         }
@@ -346,4 +346,10 @@ fn test_portal_paths_in_a_log() {
     .unwrap();
     config.locate_imported_files(&mut imported);
     assert_eq!(imported.files, paths(&["/mods/lexicon.pk3"]));
+}
+
+#[test]
+fn test_log_with_a_dehacked_patch() {
+    let log = "adding /x/DOOM2.WAD, 2919 lumps\nadding /m/a.pk3, 1 lumps\nAdding dehacked patch /m/fix.deh\nPatch installed\n";
+    assert_eq!(parse_log(log).unwrap().files, paths(&["/m/a.pk3", "/m/fix.deh"]));
 }

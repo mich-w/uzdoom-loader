@@ -97,7 +97,10 @@ pub const MAX_PATH_SUGGESTIONS: usize = 500;
 pub const PATH_INPUT_START: &str = "~/";
 
 /// File extensions to recognize as game addons
-pub const ADDON_EXTENSIONS: &[&str] = &["wad", "pk3"];
+pub const ADDON_EXTENSIONS: &[&str] = &["wad", "pk3", "pk7", "zip", "deh", "bex"];
+
+/// The addon extensions that are DeHackEd patches: passed with `-deh`, not `-file`.
+pub const PATCH_EXTENSIONS: &[&str] = &["deh", "bex"];
 
 /// Directory names skipped during scans, besides hidden (`.`-prefixed) ones such as `.git`, `.Trash`
 /// and `.Trash-1000`, which `utils::walk_visible` always skips. Compared literally.

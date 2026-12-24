@@ -293,6 +293,9 @@ pub fn script_classes(text: &str) -> Vec<String> {
 /// The compiled ACS libraries in an addon, as (lump name, file size): `acs/` files of a pk3 (any
 /// depth, e.g. under the folder a pk3 is packed in), or lumps between `A_START` and `A_END` of a WAD.
 pub fn acs_libraries(path: &Path) -> std::io::Result<Vec<(String, u64)>> {
+    if crate::utils::has_extension(path, crate::types::PATCH_EXTENSIONS) {
+        return Ok(Vec::new()); // plain text
+    }
     if is_wad(path)? {
         return Ok(wad_lumps(path)?.into_iter().filter(|l| l.acs).map(|l| (l.name, l.size)).collect());
     }

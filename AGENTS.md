@@ -175,6 +175,9 @@ Things that are easy to get wrong:
   `excluded_paths`, so the next rescan doesn't re-add them. Deleting a tree folder that *is* a scan path
   calls `remove_scan_path`, which drops every addon under it recursively. Adding a folder explicitly
   (`add_folders`) clears exclusions under it; adding a file (`add_files`) clears only that file's.
+- **File types.** `types::ADDON_EXTENSIONS`. A scan takes a `.zip` only if `contents::is_mod_zip()`; adding one by
+  hand takes any. `PATCH_EXTENSIONS` (`.deh`, `.bex`) go after `-deh` instead of `-file`. `.pk7` (7z) can be loaded
+  but its contents aren't read.
 - **Adding files.** `Config::add_files()` (CLI `FILES` and the Add path input) first checks every path
   with `addon_file_problem()` (existing `.wad`/`.pk3`, not a directory, not an IWAD) and changes nothing
   if one fails; a missing file is never replaced by a same-named one found elsewhere. Paths go through

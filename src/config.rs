@@ -806,7 +806,8 @@ impl Config {
         }
     }
 
-    /// Absolute paths of all WAD/PK3 files under `folder` (IWADs excluded: they are picked in Launch
+    /// Absolute paths of all addon files under `folder` (`ADDON_EXTENSIONS`; a `.zip` only if it looks
+    /// like a mod, since any archive can be one; IWADs excluded: they are picked in Launch
     /// Options), skipping hidden and trash directories. Symlinked files count (as the link's path);
     /// symlinked directories are not entered.
     fn scan_folder_for_addons(folder: &std::path::Path) -> Vec<String> {
@@ -817,6 +818,7 @@ impl Config {
                     &e.path().extension().map(|ext| ext.to_string_lossy().to_lowercase()).as_deref().unwrap_or("")
                 )
                 && !crate::iwad::is_iwad(e.path())
+                && (!crate::utils::has_extension(e.path(), &["zip"]) || crate::contents::is_mod_zip(e.path()))
             })
             .map(|entry| entry.path().to_string_lossy().to_string())
             .collect()
@@ -990,7 +992,7 @@ impl Config {
     }
 
     /// Why `path` can't be added as an addon file, or `None` if it can: it must be an existing
-    /// `.wad`/`.pk3` file (symlinks are followed) that isn't an IWAD.
+    /// addon file (`ADDON_EXTENSIONS`, symlinks are followed) that isn't an IWAD.
     pub fn addon_file_problem(path: &Path) -> Option<String> {
         let is_addon = path
             .extension()
@@ -1000,7 +1002,7 @@ impl Config {
         } else if path.is_dir() {
             "is a directory (use --folder or add it as a folder)"
         } else if !path.is_file() || !is_addon {
-            "only .wad and .pk3 files can be added"
+            "only .wad, .pk3, .pk7, .zip, .deh and .bex files can be added"
         } else if crate::iwad::is_iwad(path) {
             "is an IWAD (pick it in Launch Options)"
         } else {

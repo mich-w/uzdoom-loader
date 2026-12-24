@@ -454,6 +454,12 @@ impl App {
         }
         let list = |items: Vec<String>| if items.is_empty() { "none".to_string() } else { items.join(", ") };
         match crate::contents::addon_maps(&path) {
+            Err(_) if crate::utils::has_extension(&path, crate::types::PATCH_EXTENSIONS) => {
+                lines.push("Contents:  a DeHackEd patch (passed to the engine with -deh)".to_string());
+            }
+            Err(_) if crate::utils::has_extension(&path, &["pk7"]) => {
+                lines.push("Contents:  not shown for .pk7 files (7z archives)".to_string());
+            }
             Ok(maps) => {
                 let count = maps.len();
                 lines.push(format!("Maps:      {}{}", if count > 1 { format!("{}: ", count) } else { String::new() }, list(maps)));
