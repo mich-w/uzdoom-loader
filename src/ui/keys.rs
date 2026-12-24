@@ -54,6 +54,7 @@ impl App {
             Some(Popup::Import(_)) => return self.handle_import_key(event),
             Some(Popup::History(_)) => return self.handle_history_key(event),
             Some(Popup::Save(_)) => return self.handle_save_key(event),
+            Some(Popup::LaunchWarning(_)) => return self.handle_launch_warning_key(key),
             None => {}
         }
         if self.filter_cursor.is_some() && self.current_tab == Tab::Addons {
@@ -409,6 +410,23 @@ impl App {
             KeyCode::PageUp => self.save_view.scroll_by(-page),
             KeyCode::PageDown => self.save_view.scroll_by(page),
             KeyCode::Home | KeyCode::Char('g') => self.save_view.top(),
+            _ => {}
+        }
+    }
+
+    fn handle_launch_warning_key(&mut self, key: KeyCode) {
+        let Some(Popup::LaunchWarning(warning)) = self.popup.as_mut() else {
+            return;
+        };
+        let count = LAUNCH_WARNING_BUTTONS.len();
+        match key {
+            KeyCode::Esc => self.popup = None,
+            KeyCode::Enter => {
+                let button = warning.button;
+                self.launch_warning_button(button);
+            }
+            KeyCode::Left | KeyCode::Up | KeyCode::BackTab => warning.button = (warning.button + count - 1) % count,
+            KeyCode::Right | KeyCode::Down | KeyCode::Tab => warning.button = (warning.button + 1) % count,
             _ => {}
         }
     }
@@ -828,6 +846,7 @@ impl App {
                     }
                 }
             }
+            ClickTarget::LaunchWarningButton(button) => self.launch_warning_button(button),
             ClickTarget::ProfileList => {
                 let double = self.is_double_click(mouse);
                 let count = self.config.profiles.len();

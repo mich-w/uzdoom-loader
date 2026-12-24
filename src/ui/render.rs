@@ -150,6 +150,7 @@ impl App {
             Some(Popup::Import(_)) => self.render_import_popup(f),
             Some(Popup::History(_)) => self.render_history_popup(f),
             Some(Popup::Save(_)) => self.render_save_popup(f),
+            Some(Popup::LaunchWarning(_)) => self.render_launch_warning(f),
             None => {}
         }
     }
@@ -1280,8 +1281,16 @@ impl App {
         if r.needed.is_empty() {
             lines.push("  (nothing found)".to_string());
         }
+        if !r.classes.is_empty() {
+            lines.push("Without ACS, but the save has objects (weapons, monsters, ...) they define:".to_string());
+            for (path, classes) in &r.classes {
+                let more = if classes.len() > 3 { ", ..." } else { "" };
+                let shown = classes[..classes.len().min(3)].join(", ");
+                lines.push(format!("  {} ({}: {}{})", label(path), classes.len(), shown, more));
+            }
+        }
         lines.push(
-            "Addons without ACS (weapons, sounds, HUDs) don't matter to the save: enable them afterwards if you like."
+            "Other addons (sounds, textures, most HUDs) don't matter to the save: enable them afterwards if you like."
                 .to_string(),
         );
         let unresolved = r.unresolved();
@@ -1310,6 +1319,62 @@ impl App {
             lines.push(format!("Couldn't read: {}", r.unreadable.join("; ")));
         }
         lines.join("\n")
+    }
+
+    /// Before a launch: which save won't load with the enabled addons, and what differs.
+    pub(super) fn render_launch_warning(&mut self, f: &mut Frame) {
+        let Some(Popup::LaunchWarning(warning)) = self.popup.as_ref() else {
+            return;
+        };
+        let warning = warning.clone();
+        let file = warning.save.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut text = vec![
+            "Your last save won't load with these addons:".to_string(),
+            format!(
+                "{} \"{}\", {}, {}",
+                file,
+                warning.title,
+                warning.map,
+                crate::history::format_time(warning.save.modified)
+            ),
+            String::new(),
+        ];
+        text.extend(warning.problems.iter().take(LAUNCH_WARNING_MAX_PROBLEMS).map(|p| format!("• {}", p)));
+        if let Some(more) = warning.problems.len().checked_sub(LAUNCH_WARNING_MAX_PROBLEMS).filter(|n| *n > 0) {
+            text.push(format!("  and {} more", more));
+        }
+        text.push(String::new());
+        text.push("The save itself is kept; Inspect save shows what it needs.".to_string());
+
+        let width = f.area().width.min(LAUNCH_WARNING_WIDTH);
+        let rows = super::scroll_text::wrap_rows(text.iter().map(String::as_str), width.saturating_sub(4) as usize);
+        let height = rows.len() as u16 + 4;
+        let rect = Self::centered_rect(f.area(), width, height);
+        f.render_widget(ClearRect::new(rect), rect);
+        self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
+        let title = Self::styled_title(" Launch - [←→]Choose [Enter]Confirm [Esc]Cancel ");
+        self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
+        let block = Block::default().borders(Borders::ALL).title(title).style(Style::reset().fg(COLOR_ERROR_BORDER));
+        let inner = block.inner(rect);
+        f.render_widget(block, rect);
+        let [text_area, _, buttons_area] =
+            Layout::vertical([Constraint::Min(1), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
+        let text_area = Rect { x: text_area.x.saturating_add(1), width: text_area.width.saturating_sub(2), ..text_area };
+        f.render_widget(Paragraph::new(rows).style(Style::reset()), text_area);
+
+        let mut spans = vec![Span::raw(" ")];
+        let mut x = buttons_area.x + 1;
+        for (i, label) in LAUNCH_WARNING_BUTTONS.iter().enumerate() {
+            let label = format!("[{}]", label);
+            let width = label.chars().count() as u16;
+            let area = Rect { x, y: buttons_area.y, width, height: 1 }.intersection(buttons_area);
+            self.add_click(area, ClickTarget::LaunchWarningButton(i));
+            let style = if i == warning.button { Style::reset().add_modifier(MODIFIER_REVERSED) } else { Style::reset() };
+            spans.push(Span::styled(label, style));
+            spans.push(Span::raw("   "));
+            x = x.saturating_add(width + 3);
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), buttons_area);
     }
 
     /// Save inspector: the report, a status line and the buttons.

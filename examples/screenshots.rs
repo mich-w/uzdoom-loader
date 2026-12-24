@@ -147,7 +147,10 @@ fn main() {
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Esc);
 
+    // The newest save doesn't fit the enabled addons: the warning comes first.
     press(&mut app, KeyCode::Char('r'));
+    shot(&mut app, &out, "launch-warning");
+    press(&mut app, KeyCode::Enter);
     for _ in 0..30 {
         std::thread::sleep(Duration::from_millis(50));
         app.check_console_output();

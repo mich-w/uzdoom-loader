@@ -38,7 +38,7 @@ use crate::types::{
     COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT,
     CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, MAX_PATH_SUGGESTIONS, PATH_INPUT_START, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
-    IMPORT_POPUP_WIDTH, MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS,
+    IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, MOUSE_DOUBLE_CLICK_MS, PAGE_JUMP_ITEMS,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, LAUNCH_ERROR_TAIL_LINES, HISTORY_PAGE_ROWS,
     HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS,
@@ -172,7 +172,25 @@ pub enum Popup {
     History(HistoryPopup),
     /// A savegame checked against the addons (opened from the History's Saves tab).
     Save(Box<SavePopup>),
+    /// Before a launch: the newest save won't load with the enabled addons.
+    LaunchWarning(LaunchWarning),
 }
+
+/// The newest save and why it wouldn't load with what is about to be launched.
+#[derive(Debug, Clone)]
+pub struct LaunchWarning {
+    pub save: crate::history::Save,
+    pub title: String,
+    pub map: String,
+    /// One line per addon that differs (`savegame::load_problems`).
+    pub problems: Vec<String>,
+    /// The selected button (`LAUNCH_WARNING_BUTTONS`).
+    pub button: usize,
+}
+
+pub const LAUNCH_WARNING_BUTTONS: [&str; 3] = ["Launch anyway", "Inspect save", "Cancel"];
+pub const LAUNCH_WARNING_LAUNCH: usize = 0;
+pub const LAUNCH_WARNING_INSPECT: usize = 1;
 
 /// Save inspector: what a savegame needs (its ACS modules and the files that have them).
 #[derive(Debug)]
@@ -180,6 +198,8 @@ pub struct SavePopup {
     pub report: crate::savegame::SaveReport,
     /// The launch the save was made during (index into `history.launches`).
     pub launch: Option<usize>,
+    /// The setup "Play this save" loads: its launch's, else the needed files; `None` if neither would do.
+    pub play: Option<crate::import::Imported>,
     /// The Launch History it was opened from, shown again on Esc.
     pub history: HistoryPopup,
     /// Files found by a search that aren't addons.
@@ -195,6 +215,8 @@ pub struct SavePopup {
 /// Save inspector buttons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveButton {
+    /// Load the save's setup and start the game in the save.
+    Play,
     /// Import preview with the files the save needs.
     UseAddons,
     /// Import preview with the launch the save was made during.
@@ -207,6 +229,7 @@ pub enum SaveButton {
 impl SaveButton {
     pub fn label(self) -> &'static str {
         match self {
+            SaveButton::Play => "Play this save",
             SaveButton::UseAddons => "Use these addons",
             SaveButton::RestoreLaunch => "Restore its launch",
             SaveButton::Search => "Search nearby folders",
@@ -216,9 +239,14 @@ impl SaveButton {
 }
 
 impl SavePopup {
-    /// The buttons that apply: restoring needs a recorded launch, searching unresolved modules.
+    /// The buttons that apply: playing needs a setup that loads the save, restoring a recorded launch,
+    /// searching unresolved modules.
     pub fn buttons(&self) -> Vec<SaveButton> {
-        let mut buttons = vec![SaveButton::UseAddons];
+        let mut buttons = Vec::new();
+        if self.play.is_some() {
+            buttons.push(SaveButton::Play);
+        }
+        buttons.push(SaveButton::UseAddons);
         if self.launch.is_some() {
             buttons.push(SaveButton::RestoreLaunch);
         }
@@ -385,6 +413,8 @@ pub enum ClickTarget {
     HistoryTab(bool),
     /// Save inspector button (index into `SavePopup::buttons`).
     SaveButton(usize),
+    /// Launch warning button (index into `LAUNCH_WARNING_BUTTONS`).
+    LaunchWarningButton(usize),
     SuggestionList,
     LaunchField(usize),
     /// ◀ / ▶ of a Launch Options selector: focus field, then press Left/Right.

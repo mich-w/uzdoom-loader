@@ -2,13 +2,6 @@
 
 ## To do
 
-### Next: saves
-- [ ] Play a save directly: "Play this save" in the Save inspector sets the needed addons and starts the game
-      in that save (`-loadgame`; first check that it works in a Flatpak, where the save's path has to be
-      readable inside the sandbox)
-- [ ] Warn before launching when the newest save wouldn't load with the enabled addons, naming what differs
-      (e.g. Lexicon 1.0 → 1.1)
-
 ### Everyday use
 - [ ] Quick relaunch: one key repeats the last launch; "last played" per profile (both from `launches.json`)
 - [ ] After a clean exit, offer to save the setup as a profile if none matches it
@@ -95,6 +88,8 @@
 - [x] Flatpak and Snap installs detected; a Flatpak gets the files through the document portal
 - [x] Launch history (`L`) with the saves made during each launch
 - [x] Save inspector: which addons, in which versions, a save needs
+- [x] "Play this save" in the Save inspector (`-savedir` + `-loadgame`, also in a Flatpak)
+- [x] Warning before launching when the newest save wouldn't load with the enabled addons
 - [x] Import a setup from a launch command, script or engine log (`I`, `--import`)
 - [x] Fake game process for testing (`--fake-launch`)
 - [x] `--launch` starts the game without the TUI (for desktop shortcuts); `--fake-launch` prints the command

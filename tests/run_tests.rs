@@ -254,3 +254,19 @@ fn test_launch_command_expands_tilde_like_find_in_path() {
     let cmd = LaunchCommand::new(&settings("", ""), "gzdoom", &[]).unwrap();
     assert_eq!(cmd.program, "gzdoom", "names are looked up in PATH, not expanded");
 }
+
+#[test]
+fn test_launch_command_loading_a_save() {
+    let mut s = settings("prime-run", "-loadgame old +map E1M1 +sv_cheats 1 -savedir /elsewhere -nomusic -warp 1 2");
+    s.skill = Some(4);
+    s.warp = "7".into();
+    let save = std::path::Path::new("/saves/doom.id.doom2/save01.zds");
+    let cmd = LaunchCommand::loading(&s, "uzdoom", &addons()[..1], save).unwrap();
+    assert_eq!(cmd.program, "prime-run");
+    let file = addons()[0].1.to_string_lossy().into_owned();
+    assert_eq!(
+        cmd.args,
+        ["uzdoom", "-file", &file, "-savedir", "/saves/doom.id.doom2", "-loadgame", "save01.zds", "+sv_cheats", "1", "-nomusic"],
+        "the name in its folder; nothing that starts another map or save"
+    );
+}

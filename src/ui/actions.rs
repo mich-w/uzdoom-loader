@@ -271,7 +271,7 @@ impl App {
     }
 
     pub(super) fn action_launch_doom(&mut self) {
-        self.run_uzdoom();
+        self.launch_or_warn();
     }
 
     pub(super) fn action_add_addon(&mut self) {
@@ -378,8 +378,7 @@ impl App {
 
     pub(super) fn open_history(&mut self, row: usize) {
         let launches = self.launches();
-        let mut dirs = self.save_dirs.clone();
-        dirs.extend(launches.iter().filter_map(|l| crate::history::savedir_arg(&l.settings)));
+        let dirs = self.all_save_dirs(&launches);
         let mut popup = HistoryPopup { saves: crate::history::find_saves(&dirs), launches, ..HistoryPopup::default() };
         if !popup.launches.is_empty() {
             popup.list_state.select(Some(row.min(popup.launches.len() - 1)));
@@ -434,6 +433,7 @@ impl App {
                 let launch = crate::history::launch_for_save(&history.launches, save.modified);
                 self.save_view = ScrollText::default();
                 self.popup = Some(Popup::Save(Box::new(SavePopup {
+                    play: self.play_setup(&report, launch.map(|i| &history.launches[i])),
                     report,
                     launch,
                     history,
@@ -450,6 +450,99 @@ impl App {
         }
     }
 
+    /// The configured IWAD, then the detected ones.
+    fn known_iwads(&self) -> Vec<PathBuf> {
+        let mut iwads: Vec<PathBuf> = Vec::new();
+        if !self.config.settings.iwad.trim().is_empty() {
+            iwads.push(PathBuf::from(self.config.settings.iwad.trim()));
+        }
+        let roots: Vec<PathBuf> = self.config.folders.keys().map(PathBuf::from).collect();
+        iwads.extend(crate::iwad::find_iwads(&roots).into_iter().map(|i| i.path));
+        iwads
+    }
+
+    /// The setup to play a save with: the one of the launch it was made during if its addons are still
+    /// there and unchanged, else the files the save needs if all were found.
+    fn play_setup(
+        &self,
+        report: &crate::savegame::SaveReport,
+        launch: Option<&crate::history::Launch>,
+    ) -> Option<crate::import::Imported> {
+        if let Some(launch) = launch {
+            let files: Vec<PathBuf> = launch.addons.iter().map(PathBuf::from).collect();
+            if files.iter().all(|f| f.is_file())
+                && crate::savegame::load_problems(&report.save, &files, Some(launch), &[]).is_empty()
+            {
+                let mut setup = crate::history::to_imported(launch);
+                // The engine it ran is the one in use (e.g. auto-detected): leave the setting alone.
+                if setup.executable.as_ref() == Some(&self.game_exec()) {
+                    setup.executable = None;
+                }
+                return Some(setup);
+            }
+        }
+        report.complete().then(|| crate::savegame::to_imported(report, &self.known_iwads()))
+    }
+
+    /// "Play this save": make its setup the current one and start the game in it. When it can't start,
+    /// the inspector stays open and says why.
+    fn play_save(&mut self, mut popup: Box<SavePopup>) {
+        let Some(setup) = popup.play.clone() else {
+            self.popup = Some(Popup::Save(popup));
+            return;
+        };
+        let save = popup.report.save.path.clone();
+        let problem = if self.game.is_some() {
+            Some("The game is already running. Stop it first (T).".to_string())
+        } else if !save.is_file() {
+            Some("The save is gone.".to_string())
+        } else {
+            None
+        };
+        if problem.is_some() {
+            popup.status = problem;
+            self.popup = Some(Popup::Save(popup));
+            return;
+        }
+        let anchor = self.cursor_anchor();
+        let result = self.config.import_setup(&setup);
+        if !result.problems.is_empty() {
+            popup.status = Some(format!("Not launched, can't use {}", result.problems.join(", ")));
+            self.popup = Some(Popup::Save(popup));
+            return;
+        }
+        // Keep the active profile when it already is this setup.
+        let before = (self.config.get_ordered_enabled(), self.config.settings.clone());
+        self.config.apply_profile_data(&result.profile);
+        if before != (self.config.get_ordered_enabled(), self.config.settings.clone()) {
+            self.config.active_profile = None;
+        }
+        self.config.check_addon_paths();
+        self.reselect(anchor);
+        self.popup = None;
+        self.start_game(Some(&save));
+    }
+
+    /// Run a launch warning button.
+    pub(super) fn launch_warning_button(&mut self, button: usize) {
+        let Some(Popup::LaunchWarning(warning)) = self.popup.take() else {
+            return;
+        };
+        match button {
+            LAUNCH_WARNING_LAUNCH => self.run_uzdoom(),
+            LAUNCH_WARNING_INSPECT => {
+                self.open_history(0);
+                if let Some(Popup::History(mut history)) = self.popup.take() {
+                    history.saves_tab = true;
+                    let row = history.saves.iter().position(|s| s.path == warning.save.path);
+                    history.save_state.select(row);
+                    self.open_save_inspector(history);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Run a save inspector button.
     pub(super) fn save_button(&mut self, button: SaveButton) {
         let Some(Popup::Save(mut popup)) = self.popup.take() else {
@@ -457,14 +550,9 @@ impl App {
         };
         match button {
             SaveButton::Back => self.popup = Some(Popup::History(popup.history)),
+            SaveButton::Play => self.play_save(popup),
             SaveButton::UseAddons => {
-                let mut iwads: Vec<PathBuf> = Vec::new();
-                if !self.config.settings.iwad.trim().is_empty() {
-                    iwads.push(PathBuf::from(self.config.settings.iwad.trim()));
-                }
-                let roots: Vec<PathBuf> = self.config.folders.keys().map(PathBuf::from).collect();
-                iwads.extend(crate::iwad::find_iwads(&roots).into_iter().map(|i| i.path));
-                let imported = crate::savegame::to_imported(&popup.report, &iwads);
+                let imported = crate::savegame::to_imported(&popup.report, &self.known_iwads());
                 self.open_import_preview(imported, Popup::Save(popup));
             }
             SaveButton::RestoreLaunch => match popup.launch {
@@ -518,12 +606,10 @@ impl App {
 
     /// Follow a running save inspector search; when it's done, check the save again with what it found.
     pub fn check_save_search(&mut self) {
-        let Some(Popup::Save(popup)) = self.popup.as_mut() else {
+        let Some(Popup::Save(mut popup)) = self.popup.take_if(|p| matches!(p, Popup::Save(s) if s.search.is_some())) else {
             return;
         };
-        let Some(search) = popup.search.as_mut() else {
-            return;
-        };
+        let search = popup.search.as_mut().expect("checked above");
         let mut done = None;
         loop {
             match search.events.try_recv() {
@@ -536,6 +622,7 @@ impl App {
             }
         }
         let Some(found) = done else {
+            self.popup = Some(Popup::Save(popup));
             return;
         };
         let cancelled = search.cancel.load(Ordering::SeqCst);
@@ -548,6 +635,7 @@ impl App {
             }
         }
         popup.report = crate::savegame::inspect(popup.report.save.clone(), &self.config, &popup.found);
+        popup.play = self.play_setup(&popup.report, popup.launch.map(|i| &popup.history.launches[i]));
         let after = popup.report.unresolved().len();
         let map_found = if map_was_missing && !popup.report.map_wad_missing() { ", and the Map WAD" } else { "" };
         popup.status = Some(match (cancelled, found.len()) {
@@ -562,6 +650,7 @@ impl App {
             ),
         });
         popup.button = 0;
+        self.popup = Some(Popup::Save(popup));
     }
 
     pub(super) fn action_import(&mut self) {

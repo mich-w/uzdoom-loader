@@ -222,6 +222,12 @@ fn test_no_panic_at_any_size() {
             press(a, KeyCode::Tab);
             press(a, KeyCode::Enter);
         }),
+        ("launch warning", |a| {
+            let (app, _) = app_with_playable_save("no-panic-warning");
+            *a = app;
+            press(a, KeyCode::Char('r'));
+            assert_shows(&render(a, 100, 30), &["Your last save won't load"]);
+        }),
         ("history restore", |a| {
             press(a, KeyCode::Char('r'));
             press(a, KeyCode::Char('l'));
@@ -940,7 +946,8 @@ fn test_saves_tab_and_save_inspector() {
     assert!(!screen.contains("[Search nearby folders]"), "nothing left to search for");
 
     // Use these addons: the Import preview adds the new file; Esc comes back here, then to the Saves tab.
-    press(&mut app, KeyCode::Enter);
+    assert_shows(&screen, &["[Play this save]"]); // everything it needs was found
+    click_text(&mut app, 130, 40, "[Use these addons]");
     assert_shows(&render(&mut app, 130, 40), &["Read from a savegame save01.zds", "✓ ", "core.pk3", "+ ", "lib9-v1.pk3 (new, will be added)"]);
     press(&mut app, KeyCode::Esc);
     assert_shows(&render(&mut app, 130, 40), &["✓ LIB9"]);
@@ -954,6 +961,135 @@ fn test_saves_tab_and_save_inspector() {
     let enabled: Vec<String> = config.get_ordered_enabled().into_iter().map(|(_, p)| p.file_name().unwrap().to_string_lossy().into()).collect();
     assert_eq!(enabled, ["core.pk3"], "reopened: the earlier search result is not kept");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A save made with core-1.0.pk3 and guns.pk3 (its recorded launch); core-1.1.pk3 is enabled instead.
+fn app_with_playable_save(name: &str) -> (App, std::path::PathBuf) {
+    app_with_playable_save_and_iwad(name, "")
+}
+
+fn app_with_playable_save_and_iwad(name: &str, iwad: &str) -> (App, std::path::PathBuf) {
+    use uzdoom_loader::history::{save, Launch};
+    let dir = std::env::temp_dir().join(format!("uzdoom-render-play-{}-{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (saves, mods) = (dir.join("savegames/doom.id.doom2"), dir.join("mods"));
+    std::fs::create_dir_all(&saves).unwrap();
+    std::fs::create_dir_all(&mods).unwrap();
+    for (file, size) in [("core-1.0.pk3", 116), ("core-1.1.pk3", 130)] {
+        common::write_zip(&mods.join(file), &[("LOADACS", b"Core", false), ("acs/Core.o", &vec![0; size], true)]);
+    }
+    common::write_zip(&mods.join("guns.pk3"), &[("zscript.txt", b"class BigGun : Weapon {}", true)]);
+    let zds = saves.join("save01.zds");
+    common::write_save_with(&zds, "MAP07", "DOOM2.WAD", &[("CORE", 100)], &["BigGun", "Zombieman"]);
+    let t0 = 1_800_000_000;
+    common::set_mtime(&zds, t0 + 600);
+    let path = |f: &str| mods.join(f).to_string_lossy().into_owned();
+    let mut launch = Launch {
+        started: t0,
+        ended: Some(t0 + 1800),
+        executable: "uzdoom".into(),
+        addons: vec![path("core-1.0.pk3"), path("guns.pk3")],
+        ..Default::default()
+    };
+    launch.settings.warp = "7".into();
+    let file = dir.join("launches.json");
+    save(&file, &[launch]).unwrap();
+    let mut config = Config::default();
+    config.add_folders(std::slice::from_ref(&mods));
+    config.settings.iwad = iwad.to_string();
+    for addon in config.addons.values_mut() {
+        addon.enabled = addon.path.ends_with("core-1.1.pk3");
+    }
+    (app(config).with_history(Some(file), vec![dir.join("savegames")]), dir)
+}
+
+#[test]
+fn test_launch_warns_when_the_last_save_would_not_load() {
+    let (mut app, dir) = app_with_playable_save("warning");
+    press(&mut app, KeyCode::Char('r'));
+    let screen = render(&mut app, 100, 30);
+    assert_shows(
+        &screen,
+        &[
+            "Your last save won't load with these addons:",
+            "save01.zds \"test\", MAP07",
+            "• core-1.0.pk3 → core-1.1.pk3",
+            "• guns.pk3 isn't enabled",
+            "[Launch anyway]",
+        ],
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(app.launches().len() == 1, "cancelled");
+    press(&mut app, KeyCode::Char('r'));
+    click_text(&mut app, 100, 30, "[Launch anyway]");
+    assert_eq!(app.launches().len(), 2, "launched");
+    assert_eq!(app.config().get_ordered_enabled().len(), 1, "the setup stays as it was");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_launch_warning_only_once_per_setup_and_only_for_the_same_iwad() {
+    use uzdoom_loader::history::{record, Launch};
+    let (mut app, dir) = app_with_playable_save_and_iwad("once", "/doom/plutonia.wad");
+    press(&mut app, KeyCode::Char('r'));
+    assert_shows(&render(&mut app, 100, 30), &["launched with 1 addons"]);
+
+    // The same addons were launched after the save was made: no warning again.
+    let (mut app, dir2) = app_with_playable_save("once-more");
+    let addons = app.config().get_ordered_enabled().iter().map(|(_, p)| p.to_string_lossy().into_owned()).collect();
+    record(&dir2.join("launches.json"), &Launch { started: 1_800_009_000, addons, ..Default::default() }).unwrap();
+    press(&mut app, KeyCode::Char('r'));
+    assert_shows(&render(&mut app, 100, 30), &["launched with 1 addons"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir2);
+}
+
+#[test]
+fn test_play_save_from_the_launch_warning() {
+    let (mut app, dir) = app_with_playable_save("play");
+    press(&mut app, KeyCode::Char('r'));
+    click_text(&mut app, 100, 30, "[Inspect save]");
+    assert_shows(&render(&mut app, 130, 40), &["✓ CORE  core-1.0.pk3", "guns.pk3 (1: biggun)", "[Play this save]"]);
+    click_text(&mut app, 130, 40, "[Play this save]");
+    let screen = render(&mut app, 200, 30);
+    assert_shows(&screen, &["launched with 2 addons, loading save01.zds", "-loadgame save01.zds"]);
+    assert!(!screen.contains("-warp"), "the save decides the map:\n{}", screen);
+    let enabled: Vec<String> =
+        app.config().get_ordered_enabled().iter().map(|(_, p)| p.file_name().unwrap().to_string_lossy().into()).collect();
+    assert_eq!(enabled, ["core-1.0.pk3", "guns.pk3"]);
+
+    // While it runs, the inspector says why the save can't be started.
+    press(&mut app, KeyCode::Char('l'));
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, 130, 40), &["The game is already running"]);
+    assert_eq!(app.launches().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_play_save_without_its_launch_uses_the_needed_files() {
+    let (mut app, dir) = app_with_playable_save("no-launch");
+    std::fs::remove_file(dir.join("launches.json")).unwrap();
+    press(&mut app, KeyCode::Char('l'));
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter); // Play this save
+    assert_shows(&render(&mut app, 200, 30), &["launched with 2 addons, loading save01.zds"]);
+    assert_eq!(app.launches()[0].addons.len(), 2);
+
+    // Its version of core is gone: nothing would load the save, so there is no Play button.
+    let (mut app, dir2) = app_with_playable_save("incomplete");
+    std::fs::remove_file(dir2.join("mods/core-1.0.pk3")).unwrap();
+    press(&mut app, KeyCode::Char('l'));
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Enter);
+    let screen = render(&mut app, 130, 40);
+    assert_shows(&screen, &["≠ CORE", "[Use these addons]"]);
+    assert!(!screen.contains("[Play this save]"), "{}", screen);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir2);
 }
 
 #[test]

@@ -2,14 +2,16 @@
 //! time) and `<map>.map.json`, whose `acsmodules` list every ACS module that was loaded, in order, with
 //! its name and size. The engine refuses the save unless the same modules load in the same order, so
 //! matching them against the ACS libraries inside the addons tells which addons (and which versions)
-//! the save needs.
+//! the save needs. It also refuses a save with an object of a class it doesn't know, so addons whose
+//! ZScript / DECORATE defines classes of the save's objects (weapons, monsters, ...) are needed too.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use crate::config::Config;
+use crate::history::Launch;
 
 /// Largest file inside a savegame that is decompressed (map json of a big map is a few MB).
 const MAX_ENTRY_SIZE: usize = 256 * 1024 * 1024;
@@ -20,6 +22,12 @@ pub const ACS_SIZE_OFFSET: u64 = 16;
 
 /// Source files kept next to compiled ACS in addons; they aren't modules.
 const ACS_SOURCE_EXTENSIONS: [&str; 6] = ["acs", "c", "txt", "h", "bcs", "md"];
+
+/// Extensions of files that can hold ZScript or DECORATE code (`#include`d files have any name).
+const SCRIPT_EXTENSIONS: [&str; 7] = ["", "txt", "zs", "zsc", "zc", "dec", "zscript"];
+
+/// Larger text files aren't searched for classes.
+const MAX_SCRIPT_SIZE: u64 = 8 * 1024 * 1024;
 
 // ---- Zip ----------------------------------------------------------------------------------------
 
@@ -114,8 +122,19 @@ pub fn zip_read(path: &Path, entry: &ZipEntry) -> std::io::Result<Vec<u8>> {
 
 // ---- WAD ----------------------------------------------------------------------------------------
 
-/// The lumps of a WAD: (name, size, inside the ACS namespace `A_START`..`A_END`).
-pub fn wad_lumps(path: &Path) -> std::io::Result<Vec<(String, u64, bool)>> {
+/// One lump of a WAD.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WadLump {
+    /// Uppercase.
+    pub name: String,
+    pub offset: u64,
+    pub size: u64,
+    /// Inside the ACS namespace (`A_START`..`A_END`).
+    pub acs: bool,
+}
+
+/// The lumps of a WAD, without the ACS namespace markers.
+pub fn wad_lumps(path: &Path) -> std::io::Result<Vec<WadLump>> {
     let mut file = File::open(path)?;
     let mut header = [0; 12];
     file.read_exact(&mut header)?;
@@ -138,7 +157,7 @@ pub fn wad_lumps(path: &Path) -> std::io::Result<Vec<(String, u64, bool)>> {
         match name.as_str() {
             "A_START" => in_acs = true,
             "A_END" => in_acs = false,
-            _ => lumps.push((name, u32_at(entry, 4) as u64, in_acs)),
+            _ => lumps.push(WadLump { name, offset: u32_at(entry, 0) as u64, size: u32_at(entry, 4) as u64, acs: in_acs }),
         }
     }
     Ok(lumps)
@@ -152,14 +171,126 @@ pub fn lump_name(file_name: &str) -> String {
     stem.chars().take(8).collect::<String>().to_ascii_uppercase()
 }
 
+/// Whether the file is a WAD (otherwise a zip). The content decides, like in the engine: some `.wad`
+/// files are zips and some `.pk3` are WADs.
+fn is_wad(path: &Path) -> std::io::Result<bool> {
+    let mut magic = [0; 4];
+    File::open(path)?.read_exact(&mut magic)?;
+    Ok(&magic == b"PWAD" || &magic == b"IWAD")
+}
+
+/// The text files of an addon that `wanted` accepts, by (folder, lump name, extension): a pk3's files, or
+/// a WAD's lumps (no folder or extension).
+fn read_texts(path: &Path, wanted: impl Fn(&str, &str, &str) -> bool) -> std::io::Result<Vec<String>> {
+    let mut texts = Vec::new();
+    if is_wad(path)? {
+        let mut file = File::open(path)?;
+        for lump in wad_lumps(path)? {
+            if !lump.acs && lump.size <= MAX_SCRIPT_SIZE && wanted("", &lump.name, "") {
+                let mut data = vec![0; lump.size as usize];
+                file.seek(SeekFrom::Start(lump.offset))?;
+                file.read_exact(&mut data)?;
+                texts.push(String::from_utf8_lossy(&data).into_owned());
+            }
+        }
+        return Ok(texts);
+    }
+    for entry in zip_entries(path)? {
+        let (dir, file) = entry.name.rsplit_once('/').unwrap_or(("", &entry.name));
+        let ext = file.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
+        if !file.is_empty() && entry.size <= MAX_SCRIPT_SIZE && wanted(dir, &lump_name(file), &ext) {
+            // One file that can't be unpacked doesn't hide the others.
+            if let Ok(data) = zip_read(path, &entry) {
+                texts.push(String::from_utf8_lossy(&data).into_owned());
+            }
+        }
+    }
+    Ok(texts)
+}
+
+/// The ACS libraries an addon always loads, whatever the map: the names in its `LOADACS` lumps. (Others
+/// only load with a map that imports them.)
+pub fn autoloaded_modules(path: &Path) -> std::io::Result<Vec<String>> {
+    // A pk3 can be packed inside one folder, which the engine strips.
+    let texts = read_texts(path, |dir, name, _| name == "LOADACS" && !dir.contains('/'))?;
+    let mut names: Vec<String> = Vec::new();
+    for word in texts.iter().flat_map(|t| t.lines()).flat_map(|l| l.split("//").next().unwrap_or("").split_whitespace()) {
+        let name = lump_name(word.trim_matches('"'));
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
+/// The classes (lowercase) an addon defines in ZScript or DECORATE.
+pub fn addon_classes(path: &Path) -> std::io::Result<BTreeSet<String>> {
+    let wad = is_wad(path)?;
+    let texts = read_texts(path, |dir, name, ext| {
+        if wad {
+            name == "ZSCRIPT" || name == "DECORATE"
+        } else {
+            let in_acs = dir.split('/').any(|d| d.eq_ignore_ascii_case("acs"));
+            !in_acs && (SCRIPT_EXTENSIONS.contains(&ext) || name == "ZSCRIPT" || name == "DECORATE")
+        }
+    })?;
+    Ok(texts.iter().flat_map(|t| script_classes(t)).collect())
+}
+
+/// The names (lowercase) after `class` (ZScript) or `actor` (DECORATE) where a definition can start: on
+/// a new line, or after `;` or `}`. Comments are skipped; `extend class` and `class<Type>` don't count.
+pub fn script_classes(text: &str) -> Vec<String> {
+    let mut classes = Vec::new();
+    let b = text.as_bytes();
+    let is_word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let mut i = 0;
+    let mut at_start = true;
+    let mut after_keyword = false;
+    while i < b.len() {
+        let c = b[i];
+        if b[i..].starts_with(b"//") {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+        } else if b[i..].starts_with(b"/*") {
+            i += 2;
+            while i < b.len() && !b[i..].starts_with(b"*/") {
+                i += 1;
+            }
+            i += 2;
+        } else if is_word(c) {
+            let start = i;
+            while i < b.len() && is_word(b[i]) {
+                i += 1;
+            }
+            let word = text[start..i].to_ascii_lowercase();
+            if after_keyword {
+                classes.push(word);
+                after_keyword = false;
+            } else {
+                after_keyword = at_start && (word == "class" || word == "actor");
+            }
+            at_start = false;
+        } else {
+            if c == b'\n' || c == b';' || c == b'}' {
+                at_start = true;
+            } else if !c.is_ascii_whitespace() {
+                at_start = false;
+            }
+            if !c.is_ascii_whitespace() && c != b'"' {
+                after_keyword = false;
+            }
+            i += 1;
+        }
+    }
+    classes
+}
+
 /// The compiled ACS libraries in an addon, as (lump name, file size): `acs/` files of a pk3 (any
 /// depth, e.g. under the folder a pk3 is packed in), or lumps between `A_START` and `A_END` of a WAD.
 pub fn acs_libraries(path: &Path) -> std::io::Result<Vec<(String, u64)>> {
-    // The content decides, like in the engine: some `.wad` files are zips and some `.pk3` are WADs.
-    let mut magic = [0; 4];
-    File::open(path)?.read_exact(&mut magic)?;
-    if &magic == b"PWAD" || &magic == b"IWAD" {
-        return Ok(wad_lumps(path)?.into_iter().filter(|(_, _, acs)| *acs).map(|(n, s, _)| (n, s)).collect());
+    if is_wad(path)? {
+        return Ok(wad_lumps(path)?.into_iter().filter(|l| l.acs).map(|l| (l.name, l.size)).collect());
     }
     Ok(zip_entries(path)?
         .into_iter()
@@ -194,6 +325,8 @@ pub struct SaveGame {
     pub creation_time: String,
     /// ACS modules of the current map, in load order.
     pub modules: Vec<AcsModule>,
+    /// Classes (lowercase) of the objects on the current map: the engine's and the addons'.
+    pub classes: BTreeSet<String>,
 }
 
 fn find_key<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
@@ -223,7 +356,7 @@ pub fn read_save(path: &Path) -> Result<SaveGame, String> {
         map_wad: text("Map WAD"),
         current_map: text("Current Map"),
         creation_time: text("Creation Time"),
-        modules: Vec::new(),
+        ..Default::default()
     };
     let map_name = format!("{}.map.json", save.current_map.to_lowercase());
     let map = entries
@@ -241,6 +374,12 @@ pub fn read_save(path: &Path) -> Result<SaveGame, String> {
                         size: m.get("modsize")?.as_u64()?,
                     })
                 })
+                .collect();
+        }
+        if let Some(serde_json::Value::Array(objects)) = find_key(&map, "objects") {
+            save.classes = objects
+                .iter()
+                .filter_map(|o| Some(o.get("classtype")?.as_str()?.to_ascii_lowercase()))
                 .collect();
         }
     }
@@ -265,12 +404,14 @@ pub struct SaveReport {
     pub save: SaveGame,
     /// Each module of the save and where it is.
     pub modules: Vec<(AcsModule, ModuleMatch)>,
-    /// Files that make up the save's modules, in the order they have to load; the Map WAD first when
-    /// it has no modules of its own.
+    /// Files that make up the save's modules, in the order they have to load, the Map WAD first when
+    /// it has no modules of its own; and the files that define classes of its objects (`classes`).
     pub needed: Vec<PathBuf>,
+    /// Files needed only for their classes: (file, the classes of the save it defines).
+    pub classes: Vec<(PathBuf, Vec<String>)>,
     /// The file named as the save's Map WAD.
     pub map_wad: Option<PathBuf>,
-    /// Enabled addons that would add modules the save doesn't have: (file, module names).
+    /// Enabled addons that load modules the save doesn't have (`autoloaded_modules`): (file, module names).
     pub extra: Vec<(PathBuf, Vec<String>)>,
     /// Files that couldn't be read, with the reason.
     pub unreadable: Vec<String>,
@@ -290,6 +431,11 @@ impl SaveReport {
     /// The save's Map WAD (when it isn't the IWAD) is in none of the files checked.
     pub fn map_wad_missing(&self) -> bool {
         self.map_wad.is_none() && !self.save.map_wad.trim().is_empty() && !self.map_in_iwad()
+    }
+
+    /// Every module and the map were found, so loading `needed` should load the save.
+    pub fn complete(&self) -> bool {
+        self.unresolved().is_empty() && !self.map_wad_missing()
     }
 }
 
@@ -357,19 +503,175 @@ pub fn inspect(save: SaveGame, config: &Config, more: &[PathBuf]) -> SaveReport 
         }
     }
 
-    let names: BTreeSet<&str> = save.modules.iter().map(|m| m.name.as_str()).collect();
-    for (i, (path, enabled)) in candidates.iter().enumerate() {
-        if !enabled || report.needed.contains(path) {
-            continue;
+    // Modules each file loads on every map that the save doesn't have in that version: it wasn't loaded.
+    let foreign: Vec<Vec<String>> = candidates
+        .iter()
+        .enumerate()
+        .map(|(i, (path, _))| {
+            let mut names = if libraries[i].is_empty() { Vec::new() } else { autoloaded_modules(path).unwrap_or_default() };
+            names.retain(|name| {
+                libraries[i].iter().any(|(n, _)| n == name) && !save.modules.iter().any(|m| m.name == *name && has(i, m))
+            });
+            names
+        })
+        .collect();
+
+    // Files with classes of the save's objects that nothing needed so far defines. Classes no file
+    // defines are the engine's (or lost, which can't be told apart here).
+    if !save.classes.is_empty() {
+        let defined: Vec<BTreeSet<String>> = candidates
+            .iter()
+            .map(|(p, _)| addon_classes(p).unwrap_or_default().intersection(&save.classes).cloned().collect())
+            .collect();
+        let mut left = save.classes.clone();
+        for (i, (path, _)) in candidates.iter().enumerate() {
+            if report.needed.contains(path) {
+                left.retain(|c| !defined[i].contains(c));
+            }
         }
-        let extra: Vec<String> =
-            libraries[i].iter().filter(|(n, _)| !names.contains(n.as_str())).map(|(n, _)| n.clone()).collect();
-        if !extra.is_empty() {
+        let sets: Vec<(usize, &BTreeSet<String>)> = (0..candidates.len())
+            .filter(|&i| foreign[i].is_empty() && !report.needed.contains(&candidates[i].0))
+            .map(|i| (i, &defined[i]))
+            .collect();
+        for (i, classes) in cover(left, sets, |i| (!candidates[i].1, i)) {
+            report.classes.push((candidates[i].0.clone(), classes));
+            report.needed.push(candidates[i].0.clone());
+        }
+        // Their place in the load order isn't in the save: the current order, if it fits the modules'.
+        let position = |p: &PathBuf| candidates.iter().position(|(c, _)| c == p);
+        let modules_end = report.needed.len() - report.classes.len();
+        if !report.classes.is_empty() && report.needed[..modules_end].is_sorted_by_key(position) {
+            report.needed.sort_by_key(position);
+        }
+    }
+
+    for (i, (path, enabled)) in candidates.iter().enumerate() {
+        let names = save.modules.iter().map(|m| m.name.as_str()).collect::<BTreeSet<_>>();
+        let extra: Vec<String> = foreign[i].iter().filter(|n| !names.contains(n.as_str())).cloned().collect();
+        if *enabled && !report.needed.contains(path) && !extra.is_empty() {
             report.extra.push((path.clone(), extra));
         }
     }
     report.save = save;
     report
+}
+
+/// Pick from `sets` (file, classes) until nothing more of `left` can be covered: the file with the most
+/// of them first, then the lowest `rank`. Returns each picked file with the classes it adds.
+fn cover<K: Ord>(
+    mut left: BTreeSet<String>,
+    sets: Vec<(usize, &BTreeSet<String>)>,
+    rank: impl Fn(usize) -> K,
+) -> Vec<(usize, Vec<String>)> {
+    let mut picked = Vec::new();
+    loop {
+        let best = sets
+            .iter()
+            .map(|(i, set)| (*i, set.intersection(&left).cloned().collect::<Vec<_>>()))
+            .filter(|(_, classes)| !classes.is_empty())
+            .min_by_key(|(i, classes)| (std::cmp::Reverse(classes.len()), rank(*i)));
+        let Some((i, classes)) = best else {
+            return picked;
+        };
+        left.retain(|c| !classes.contains(c));
+        picked.push((i, classes));
+    }
+}
+
+/// Why the engine would refuse `save` with the `enabled` addons (in load order), one line per addon
+/// involved; empty if nothing speaks against it. What the save was made with comes from the `launch` it
+/// was written during, when recorded; otherwise from the `others` (addons that aren't enabled).
+pub fn load_problems(save: &SaveGame, enabled: &[PathBuf], launch: Option<&Launch>, others: &[PathBuf]) -> Vec<String> {
+    let name = |p: &Path| p.file_name().map_or(p.to_string_lossy(), |n| n.to_string_lossy()).into_owned();
+    let enabled: Vec<PathBuf> = enabled.iter().filter(|p| p.is_file()).cloned().collect();
+    let made_with: Vec<PathBuf> = launch.map(|l| l.addons.iter().map(PathBuf::from).collect()).unwrap_or_default();
+    let gone: Vec<&PathBuf> = if launch.is_some() { made_with.iter().collect() } else { others.iter().collect() };
+    let gone: Vec<&PathBuf> = gone.into_iter().filter(|p| !enabled.contains(p) && p.is_file()).collect();
+    let libraries = |p: &Path| acs_libraries(p).unwrap_or_default();
+    let enabled_libs: Vec<Vec<(String, u64)>> = enabled.iter().map(|p| libraries(p)).collect();
+    let gone_libs: Vec<Vec<(String, u64)>> = gone.iter().map(|p| libraries(p)).collect();
+
+    // Addon the save needs → what is enabled instead of it (another version), if anything.
+    let mut missing: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let mut replaced: Vec<usize> = Vec::new();
+    let mut problems: Vec<String> = Vec::new();
+    for module in &save.modules {
+        // The last file with the library is the one the engine uses.
+        let current = (0..enabled.len())
+            .rev()
+            .find_map(|i| enabled_libs[i].iter().find(|(n, _)| *n == module.name).map(|(_, size)| (i, *size)));
+        if current.is_some_and(|(_, size)| same_module(size, module)) {
+            continue;
+        }
+        let from = (0..gone.len()).find(|&g| gone_libs[g].iter().any(|(n, s)| *n == module.name && same_module(*s, module)));
+        match (from, current) {
+            (Some(g), current) => {
+                let instead = current.map(|(i, _)| i);
+                replaced.extend(instead);
+                let entry = missing.entry(name(gone[g])).or_default();
+                *entry = entry.take().or(instead.map(|i| name(&enabled[i])));
+            }
+            (None, Some((i, _))) => {
+                replaced.push(i);
+                let problem = format!("{} is another version than the save's", name(&enabled[i]));
+                if !problems.contains(&problem) {
+                    problems.push(problem);
+                }
+            }
+            (None, None) => problems.push(format!("no enabled addon has the script module {}", module.name)),
+        }
+    }
+
+    if !save.classes.is_empty() && !gone.is_empty() {
+        let mut left = save.classes.clone();
+        for path in &enabled {
+            let classes = addon_classes(path).unwrap_or_default();
+            left.retain(|c| !classes.contains(c));
+        }
+        let sets: Vec<BTreeSet<String>> = gone.iter().map(|p| addon_classes(p).unwrap_or_default()).collect();
+        for (g, _) in cover(left, sets.iter().enumerate().collect(), |g| (!missing.contains_key(&name(gone[g])), g)) {
+            missing.entry(name(gone[g])).or_default();
+        }
+    }
+
+    let map_wad = save.map_wad.trim();
+    let has_name = |p: &PathBuf| name(p).eq_ignore_ascii_case(map_wad);
+    if !map_wad.is_empty() && !map_wad.eq_ignore_ascii_case(save.game_wad.trim()) && !enabled.iter().any(has_name) {
+        missing.entry(map_wad.to_string()).or_default();
+    }
+
+    for (i, path) in enabled.iter().enumerate() {
+        if replaced.contains(&i) || enabled_libs[i].is_empty() {
+            continue;
+        }
+        let extra = autoloaded_modules(path)
+            .unwrap_or_default()
+            .iter()
+            .any(|m| enabled_libs[i].iter().any(|(n, _)| n == m) && !save.modules.iter().any(|s| s.name == *m));
+        if extra {
+            problems.push(format!("{} wasn't loaded", name(path)));
+        }
+    }
+
+    let mut lines: Vec<String> = missing
+        .into_iter()
+        .map(|(file, instead)| match instead {
+            Some(other) => format!("{} → {}", file, other),
+            None => format!("{} isn't enabled", file),
+        })
+        .collect();
+    lines.extend(problems);
+
+    // Same addons, other order: only the ones with ACS matter.
+    if lines.is_empty() {
+        let with_acs = |p: &&PathBuf| enabled.iter().position(|e| e == *p).is_some_and(|i| !enabled_libs[i].is_empty());
+        let now: Vec<&PathBuf> = enabled.iter().filter(with_acs).filter(|p| made_with.contains(p)).collect();
+        let then: Vec<&PathBuf> = made_with.iter().filter(with_acs).collect();
+        if launch.is_some() && now != then {
+            lines.push("the addons load in another order".to_string());
+        }
+    }
+    lines
 }
 
 /// Progress of `search_libraries`.

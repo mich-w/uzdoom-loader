@@ -93,10 +93,36 @@ impl LaunchCommand {
         Self::with_launcher(settings, &Launcher::for_exec(binary), addons)
     }
 
+    /// Like `new`, but the game starts in the savegame `save` (see `build`).
+    pub fn loading(settings: &Settings, binary: &str, addons: &[(String, PathBuf)], save: &Path) -> Result<Self, String> {
+        Self::build(settings, &Launcher::for_exec(binary), addons, Some(save))
+    }
+
     /// Build the command line for a given launcher. A Flatpak with `forward_files` gets the IWAD and the
     /// addons (symlinks resolved) between `@@` markers, so Flatpak passes them through the document portal.
     pub fn with_launcher(settings: &Settings, launcher: &Launcher, addons: &[(String, PathBuf)]) -> Result<Self, String> {
-        let (pre_args, post_args) = split_args(settings)?;
+        Self::build(settings, launcher, addons, None)
+    }
+
+    /// Build the command line, starting in `save` if given: `-savedir <its folder> -loadgame <its name>`.
+    /// The engine looks `-loadgame` up in its save folder (a full path isn't accepted: UZDoom 5, GZDoom
+    /// 4.11), so the folder has to be given too; new saves then land next to this one. A Flatpak gets that
+    /// folder for this run (`--filesystem`) unless it is the app's own. Skill, warp and post args that
+    /// would start another map are left out.
+    pub fn build(
+        settings: &Settings,
+        launcher: &Launcher,
+        addons: &[(String, PathBuf)],
+        save: Option<&Path>,
+    ) -> Result<Self, String> {
+        let (pre_args, mut post_args) = split_args(settings)?;
+        let save = save.map(|s| {
+            let dir = s.parent().unwrap_or(Path::new("/")).to_path_buf();
+            (dir, s.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+        });
+        if save.is_some() {
+            post_args = without_start_args(post_args);
+        }
 
         let env_count = pre_args.iter().take_while(|a| is_env_assignment(a)).count();
         let env = pre_args[..env_count]
@@ -112,6 +138,12 @@ impl LaunchCommand {
                 let mut game = vec!["flatpak".to_string(), "run".to_string()];
                 if *forward_files {
                     game.push("--file-forwarding".to_string());
+                }
+                if let Some((dir, _)) = &save {
+                    if !dir.starts_with(crate::engine::flatpak_data_dir(app_id)) {
+                        let dir = dir.to_string_lossy().replace('\\', "\\\\").replace(':', "\\:");
+                        game.push(format!("--filesystem={}", dir));
+                    }
                 }
                 game.push(app_id.clone());
                 (game, *forward_files)
@@ -148,18 +180,21 @@ impl LaunchCommand {
                 None => args.push(iwad.to_string()),
             }
         }
-        if let Some(skill) = settings.skill {
+        if let Some(skill) = settings.skill.filter(|_| save.is_none()) {
             args.push("-skill".to_string());
             args.push(skill.to_string());
         }
         let warp: Vec<String> = settings.warp.split_whitespace().map(str::to_string).collect();
-        if !warp.is_empty() {
+        if !warp.is_empty() && save.is_none() {
             args.push("-warp".to_string());
             args.extend(warp);
         }
         if !addons.is_empty() {
             args.push("-file".to_string());
             args.extend(files(addons.iter().map(|(_, p)| p.clone()).collect()));
+        }
+        if let Some((dir, name)) = save {
+            args.extend(["-savedir".to_string(), dir.to_string_lossy().into_owned(), "-loadgame".to_string(), name]);
         }
         args.extend(post_args);
 
@@ -189,6 +224,22 @@ impl LaunchCommand {
         cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
         cmd
     }
+}
+
+/// `args` without the ones that pick what the game starts with (and their values): they would replace
+/// the savegame being loaded, or the folder it is in.
+fn without_start_args(args: Vec<String>) -> Vec<String> {
+    const START_ARGS: [&str; 9] =
+        ["+map", "+load", "-loadgame", "-savedir", "-warp", "+warp", "-skill", "-playdemo", "-record"];
+    let mut dropping = false;
+    args.into_iter()
+        .filter(|arg| {
+            if arg.starts_with(['-', '+']) {
+                dropping = START_ARGS.iter().any(|a| a.eq_ignore_ascii_case(arg));
+            }
+            !dropping
+        })
+        .collect()
 }
 
 /// A program as `utils::find_in_path` resolves it: a name without `/` is looked up in `PATH` (left

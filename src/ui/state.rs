@@ -646,7 +646,57 @@ impl App {
         );
     }
 
+    /// Launch, or first show how the enabled addons differ from what the newest save needs.
+    pub(super) fn launch_or_warn(&mut self) {
+        match self.launch_warning() {
+            Some(warning) if self.game.is_none() => self.popup = Some(Popup::LaunchWarning(warning)),
+            _ => self.run_uzdoom(),
+        }
+    }
+
+    /// The newest save (of the configured IWAD), if it wouldn't load with the enabled addons. Not again
+    /// once these addons were launched after it was made: then the change is on purpose.
+    fn launch_warning(&self) -> Option<LaunchWarning> {
+        let launches = self.launches();
+        let iwad = Path::new(self.config.settings.iwad.trim()).file_name().map(|n| n.to_string_lossy().into_owned());
+        let (save, game) = crate::history::find_saves(&self.all_save_dirs(&launches))
+            .into_iter()
+            .take(LAUNCH_CHECK_MAX_SAVES)
+            .filter_map(|save| Some((crate::savegame::read_save(&save.path).ok()?, save)).map(|(game, save)| (save, game)))
+            .find(|(_, game)| iwad.as_ref().is_none_or(|i| i.eq_ignore_ascii_case(game.game_wad.trim())))?;
+        let enabled: Vec<PathBuf> = self.config.get_ordered_enabled().into_iter().map(|(_, p)| p).collect();
+        let launched_since = launches.iter().any(|l| {
+            l.started > save.modified && l.addons.iter().map(Path::new).eq(enabled.iter().map(PathBuf::as_path))
+        });
+        if launched_since {
+            return None;
+        }
+        let launch = crate::history::launch_for_save(&launches, save.modified).map(|i| &launches[i]);
+        let others: Vec<PathBuf> =
+            self.config.addons.values().filter(|a| !a.enabled).map(|a| PathBuf::from(&a.path)).collect();
+        let problems = crate::savegame::load_problems(&game, &enabled, launch, &others);
+        (!problems.is_empty()).then_some(LaunchWarning {
+            save,
+            title: game.title,
+            map: game.current_map,
+            problems,
+            button: LAUNCH_WARNING_LAUNCH,
+        })
+    }
+
+    /// The engines' save folders and any `-savedir` used in `launches`.
+    pub(super) fn all_save_dirs(&self, launches: &[crate::history::Launch]) -> Vec<PathBuf> {
+        let mut dirs = self.save_dirs.clone();
+        dirs.extend(launches.iter().filter_map(|l| crate::history::savedir_arg(&l.settings)));
+        dirs
+    }
+
     pub fn run_uzdoom(&mut self) {
+        self.start_game(None);
+    }
+
+    /// Launch the game with the enabled addons, in the savegame `save` if given.
+    pub(super) fn start_game(&mut self, save: Option<&Path>) {
         if self.game.is_some() {
             self.message = "The game is already running. Stop it first (T or menu: Stop Game).".to_string();
             return;
@@ -660,7 +710,11 @@ impl App {
         let exec = self.game_exec();
         let game_name = crate::utils::engine_name(&exec);
         let game_name = game_name.as_str();
-        let command = match run::LaunchCommand::new(&self.config.settings, &exec, &selected) {
+        let command = match save {
+            Some(save) => run::LaunchCommand::loading(&self.config.settings, &exec, &selected, save),
+            None => run::LaunchCommand::new(&self.config.settings, &exec, &selected),
+        };
+        let command = match command {
             Ok(command) => command,
             Err(e) => {
                 self.message = format!("Not launched: {} (fix it in Launch Options, E)", e);
@@ -678,7 +732,12 @@ impl App {
         self.console_output.clear();
         self.console_view = ScrollText::following();
         self.console_output.push(format!("$ {}", game.launch_command));
-        let warning = crate::engine::access_warning(&exec, &launch_files(&self.config.settings, &selected));
+        let mut files = launch_files(&self.config.settings, &selected);
+        // A Flatpak gets the save's folder with the launch (`LaunchCommand::build`); a Snap can't.
+        if !matches!(crate::engine::sandbox_of(&exec), crate::engine::Sandbox::Flatpak(_)) {
+            files.extend(save.map(Path::to_path_buf));
+        }
+        let warning = crate::engine::access_warning(&exec, &files);
         if let Some(warning) = &warning {
             self.console_output.push(format!("! {}", warning));
         }
@@ -688,6 +747,9 @@ impl App {
             if game.fake { " (fake)" } else { "" },
             selected.len()
         );
+        if let Some(name) = save.and_then(Path::file_name) {
+            self.message.push_str(&format!(", loading {}", name.to_string_lossy()));
+        }
         if !missing.is_empty() {
             let names: Vec<String> = missing.iter().map(|(key, _)| self.config.addon_label(key)).collect();
             self.message.push_str(&format!(" (skipped missing: {})", names.join(", ")));

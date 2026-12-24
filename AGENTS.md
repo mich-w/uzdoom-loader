@@ -280,9 +280,24 @@ skipped) or WAD lumps between `A_START`/`A_END`; the format comes from the first
 extension. Names are 8-character lump names (`lump_name`), and a library file is `ACS_SIZE_OFFSET` (16)
 bytes bigger than the save's `modsize`. `inspect()` matches by name and size (`ModuleMatch::Found` /
 `OtherVersion` / `Missing`), picks per module the file with most of the save's modules, and builds
-`needed` (Map WAD first, then files in module order) and `extra` (enabled addons with modules the save
-lacks). The Search button runs `search_libraries()` in a thread over `search_roots()` (each scan path's
+`needed` (Map WAD first, then files in module order) and `extra` (enabled addons that always load modules
+the save lacks: `autoloaded_modules()`, the `LOADACS` lump; other libraries load only with a map that imports
+them). The engine also gives up on a save with an object of an unknown class ("Unknown object class … in
+savegame", checked with UZDoom 5.0.4), so files defining classes of `SaveGame::classes`
+(`addon_classes()`: ZScript/DECORATE definitions) are in `needed` too, listed in `classes`. Classes no file
+defines are taken for the engine's own. The Search button runs `search_libraries()` in a thread over `search_roots()` (each scan path's
 parent folder, unless that is `/`, home or a drive root) and re-inspects with what it found.
+"Play this save" (`SavePopup::play`, set by `App::play_setup`; no button when it is `None`) uses the recorded
+launch if its files still fit the save, else `needed` when `SaveReport::complete()`; it applies the setup and calls
+`start_game(Some(save))`. `LaunchCommand::build()` then adds `-savedir <folder> -loadgame <name>`: UZDoom and
+GZDoom 4.11+ look the name up in the save folder and don't take a path. Skill, warp and post args that
+start another map or save are left out, and a Flatpak gets `--filesystem=<folder>` for that run unless the
+save is in its own `~/.var/app/<id>`.
+
+**Launch warning** (`Popup::LaunchWarning`). `r` and the menu go through `App::launch_or_warn()`:
+`launch_warning()` reads the newest save of the configured IWAD and `savegame::load_problems()` compares it
+with the enabled addons, using the launch it was made in (or the disabled addons) to name what is
+missing. No warning once the same addons were launched after the save was written.
 `ImportPopup::back` holds the popup to return to (History or Save) when the preview is left with Esc.
 
 ## TUI (`src/ui/`)
@@ -292,7 +307,7 @@ module are `pub(super)`. `App` fields are private to `ui` and visible to all of 
 
 `run_tui()` polls every `TUI_POLL_INTERVAL_MS` (16 ms) and redraws every iteration. Whatever is on top of
 the tabs is `App::popup: Option<Popup>` (menu, folder menu, help, missing report, launch error, Clear
-Config confirmation, Profiles, Launch Options, or the Add path input), so at most one is open. `handle_key()`,
+Config confirmation, Profiles, Launch Options, launch warning, or the Add path input), so at most one is open. `handle_key()`,
 `draw()` and the mouse wheel each `match` on it first, and fall through to tab switching and the
 per-tab handlers when it is `None`. `is_popup_active()` means any popup except the path input
 (`is_add_mode()`). A failed game exit opens `Popup::LaunchError` (`show_launch_error`) only when no popup holding
@@ -389,6 +404,7 @@ returned an error.
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (both cancel a running scan first) · `←→` · `Enter` |
 | Launch History (`l`)          | `Tab` Launches/Saves · `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` restore launch / inspect save · `Esc`/`q`/`l` close · double-click = Enter |
 | Save inspector                | `Tab`/`←→` button · `Enter` run · `↑↓` `PgUp/PgDn` `g` scroll · `Esc` stop search / back      |
+| Launch warning                | `←→`/`Tab` button · `Enter` run (Launch anyway / Inspect save / Cancel) · `Esc` cancel            |
 | Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: type profile name · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |
 | Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · double-click toggles / loads a profile · click outside menu/help closes it |
 

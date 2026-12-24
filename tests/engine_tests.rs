@@ -164,3 +164,25 @@ fn test_engine_descriptions() {
     let missing = Engine { exec: "uzdoom".into(), sandbox: Sandbox::None, path: None };
     assert_eq!(missing.describe(), "uzdoom - not found");
 }
+
+#[test]
+fn test_flatpak_gets_the_folder_of_the_save() {
+    let launcher = Launcher::Flatpak { app_id: "org.zdoom.UZDoom".into(), forward_files: true };
+    let args = |save: &Path| LaunchCommand::build(&Settings::default(), &launcher, &[], Some(save)).unwrap().args;
+    assert_eq!(
+        args(Path::new("/old: saves/save01.zds")),
+        [
+            "run",
+            "--file-forwarding",
+            "--filesystem=/old\\: saves",
+            "org.zdoom.UZDoom",
+            "-savedir",
+            "/old: saves",
+            "-loadgame",
+            "save01.zds"
+        ]
+    );
+    let own = uzdoom_loader::engine::flatpak_data_dir("org.zdoom.UZDoom").join("data/games/uzdoom/savegames");
+    let own_args = args(&own.join("save01.zds"));
+    assert!(!own_args.iter().any(|a| a.starts_with("--filesystem")), "its own folder needs nothing: {:?}", own_args);
+}

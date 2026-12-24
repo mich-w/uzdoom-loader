@@ -90,9 +90,24 @@ size differs) or nowhere (`✗`), and lists the files to load, in order. **Searc
 through the folders your scan paths are in for other versions that have the missing modules (often
 an older release of a mod sitting next to the new one). **Use these addons** takes the list to the
 Import preview; **Restore its launch** does the same with the recorded launch, when there is one.
-Addons without ACS (most weapon, sound and HUD mods) don't affect loading a save.
+The engine also refuses a save with weapons, monsters or items it doesn't know, so addons without ACS that
+define some of the save's objects are listed too. Others (sounds, textures, most HUDs) don't matter.
+
+**Play this save** does it in one step: it makes the save's setup the current one (its recorded launch,
+or else the files it needs) and starts the game right in the save. The button is there when everything
+the save needs was found. New saves go to the same folder as the played one. It works in UZDoom and in
+GZDoom 4.11 or newer; older versions expect `-loadgame` in another form.
 
 ![Save inspector: the save's ACS modules, where each one is, and the files to load](docs/screenshots/savegame.png)
+
+### Launch warning
+
+When you press `R` and your newest save wouldn't load with the enabled addons, the loader says what differs
+(`lexicon-1.0.pk3 → lexicon-1.1.pk3`, an addon that isn't enabled, another load order) before it
+launches. **Launch anyway** goes on; it won't ask again for the same addons until you save again.
+**Inspect save** opens the save inspector. Saves of another IWAD than the one in Launch Options don't count.
+
+![Launch warning: the last save and the addons that differ](docs/screenshots/launch-warning.png)
 
 ## Keys
 

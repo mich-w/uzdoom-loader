@@ -45,6 +45,12 @@ pub fn write_zip(path: &Path, files: &[(&str, &[u8], bool)]) {
     std::fs::write(path, out).unwrap();
 }
 
+/// Set a file's last write (Unix time).
+pub fn set_mtime(path: &Path, secs: u64) {
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+    std::fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+}
+
 /// A PWAD with `lumps` (name, size: zero bytes); names starting with `acs:` go between A_START and A_END.
 pub fn write_wad(path: &Path, lumps: &[(&str, usize)]) {
     let mut data: Vec<u8> = Vec::new();
@@ -80,13 +86,19 @@ pub fn write_wad(path: &Path, lumps: &[(&str, usize)]) {
 
 /// A savegame (`.zds`) with this info and these ACS modules (name, size) on `map`.
 pub fn write_save(path: &Path, map: &str, map_wad: &str, modules: &[(&str, u64)]) {
+    write_save_with(path, map, map_wad, modules, &[]);
+}
+
+/// `write_save` with objects of these classes on the map.
+pub fn write_save_with(path: &Path, map: &str, map_wad: &str, modules: &[(&str, u64)], classes: &[&str]) {
     let info = format!(
         r#"{{"Software":"UZDoom 5.0.4","Title":"test","Current Map":"{}","Game WAD":"DOOM2.WAD","Map WAD":"{}","Creation Time":"2026-12-20 23:10:00","Comment":"{} - Test\nTime: 00:01:00"}}"#,
         map, map_wad, map
     );
     let modules: Vec<String> =
         modules.iter().map(|(n, s)| format!(r#"{{"modname":"{}","modsize":{},"variables":[]}}"#, n, s)).collect();
-    let level = format!(r#"{{"level":{{"acsmodules":[{}]}}}}"#, modules.join(","));
+    let objects: Vec<String> = classes.iter().map(|c| format!(r#"{{"classtype":"{}","health":10}}"#, c)).collect();
+    let level = format!(r#"{{"acsmodules":[{}],"objects":[{}]}}"#, modules.join(","), objects.join(","));
     let map_json = format!("{}.map.json", map.to_lowercase());
     write_zip(
         path,

@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Added
+- *Play this save* in the save inspector: loads the save's addons and starts the game in the save. Works
+  with Flatpak engines too (UZDoom, GZDoom 4.11 or newer).
+- Launching warns when the newest save wouldn't load with the enabled addons, and names what differs
+  (another version, an addon that isn't enabled, another order). Asked once per addon setup.
+- The save inspector also lists addons without ACS whose weapons, monsters or items are in the save: the
+  engine refuses the save without them. It used to say they don't matter.
 - The path inputs (`P`) start in the home folder (`~/`) and list its contents right away; typing or
   pasting an absolute path replaces the `~/`, and an empty input lists `/`. The suggestions scroll with
   the wheel and a scrollbar.

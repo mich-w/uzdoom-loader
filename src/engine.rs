@@ -365,10 +365,19 @@ fn flatpak_warning(exec: &str, app_id: &str, files: &[PathBuf], home: &Path) -> 
     ))
 }
 
+/// Where a Flatpak app keeps its own data, under the home folder.
+const FLATPAK_DATA_DIR: &str = ".var/app";
+
+/// The folder with the app's own data (`~/.var/app/<id>`), which it can always use.
+pub fn flatpak_data_dir(app_id: &str) -> PathBuf {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    home.join(FLATPAK_DATA_DIR).join(app_id)
+}
+
 /// Folders holding `files` that `granted` (plus the app's own `~/.var/app/<id>`) doesn't cover, with
 /// folders inside another one left out.
 pub fn flatpak_missing_grants(granted: &[PathBuf], home: &Path, app_id: &str, files: &[PathBuf]) -> Vec<PathBuf> {
-    let own = home.join(".var/app").join(app_id);
+    let own = home.join(FLATPAK_DATA_DIR).join(app_id);
     let mut dirs: Vec<PathBuf> = files
         .iter()
         .filter(|f| !f.starts_with(&own) && !granted.iter().any(|g| f.starts_with(g)))

@@ -259,6 +259,12 @@ pub fn footer_welcome() -> Footer {
 
 /// Width of the Import popup (narrower terminals: their width).
 pub const IMPORT_POPUP_WIDTH: u16 = 110;
+/// Width of the warning that the newest save won't load.
+pub const LAUNCH_WARNING_WIDTH: u16 = 84;
+/// Addons named in that warning; the rest are counted.
+pub const LAUNCH_WARNING_MAX_PROBLEMS: usize = 8;
+/// Newest saves read before a launch to find one of the configured IWAD.
+pub const LAUNCH_CHECK_MAX_SAVES: usize = 5;
 
 /// Rows PageUp/PageDown move in the Launch History.
 pub const HISTORY_PAGE_ROWS: usize = 10;
