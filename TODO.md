@@ -6,7 +6,6 @@
 - [ ] Export / import a profile as a standalone JSON file
 
 ### Verify
-- [ ] *Play this save* and the launch warning with the real mods (the drive wasn't mounted; tested with small test mods)
 - [ ] Real launch with IWAD, skill and warp set (launches through the UZDoom Flatpak with `prime-run` work)
 - [ ] Quit the loader while the game is running and check that the game keeps going (output keeps
       landing in `~/.local/state/uzdoom-loader/game.log`)
@@ -58,6 +57,7 @@
 - [x] Config in `~/.config/uzdoom-loader/config.json` (old `./uzdoom-loader.json` copied once)
 
 ### Launching
+- [x] Launch warning and `-loadgame` checked with the real Lexicon setup: a copy of the save loads in the UZDoom Flatpak
 - [x] Correct command line: binary and addons no longer passed twice; pre-args work as an env/wrapper prefix
 - [x] Game output goes to a log file that the Console follows; quitting the loader no longer kills the game
 - [x] Exit status reported; failed exits open the error popup; `T` stops the running game
