@@ -55,7 +55,8 @@ src/
   cli.rs     clap `AppArgs`
   ansi.rs    game output with ANSI escape codes → styled runs (SGR colors kept, other escapes dropped)
   config.rs  Config / Settings / AddonInfo / FolderInfo, JSON load/save, scanning, ordering, missing-file logic
-  contents.rs maps inside an addon (`addon_maps`)
+  contents.rs maps inside an addon (`addon_maps`), clashes between enabled ones (`conflicts`, by map and
+             `mod_version` of the file name; `App::update_conflicts` recomputes when the enabled set changes)
   history.rs launch history (`launches.json`), savegame search, matching saves to launches
   savegame.rs savegame inspector: zip/WAD readers (miniz_oxide inflate), ACS modules of a save vs. addons
   import.rs  parse a launch command / script / engine log (`adding …, N lumps`) into `Imported`
@@ -87,7 +88,7 @@ tests/
   path_input_tests.rs path input start, suggestions and scrolling, with a fake $HOME
   import_tests.rs  command/script/log parsing, Config::import_setup
   history_tests.rs recording, save matching, finding saves, launch → import
-  contents_tests.rs maps of WADs and pk3s
+  contents_tests.rs maps of WADs and pk3s, mod versions, conflicts
   savegame_tests.rs zip/WAD reading, ACS libraries, module matching, nearby search
   common/mod.rs    test helpers: write_zip, write_wad, write_save (also used by examples/screenshots.rs)
   ansi_tests.rs    SGR colors (named, 256, truecolor), modifiers, dropped escapes, carriage returns

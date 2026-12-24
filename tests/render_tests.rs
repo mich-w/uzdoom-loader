@@ -1296,3 +1296,21 @@ fn test_addon_details() {
     assert_shows(&render(&mut app, 100, 30), &["Classes:   1 ("]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_clashing_addons_are_marked_in_the_tree() {
+    let (mut app, dir) = app_with_playable_save("clash");
+    assert!(!render(&mut app, 120, 30).contains(" ! "), "one version enabled: nothing to say");
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char(' ')); // core-1.0.pk3 too
+    assert_shows(
+        &render(&mut app, 120, 30),
+        &["core-1.0.pk3  ! another version is enabled too: core-1.1.pk3", "core-1.1.pk3  ! another version"],
+    );
+    press(&mut app, KeyCode::Char('v'));
+    assert_shows(&render(&mut app, 120, 30), &["Clashes with other enabled addons:"]);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char(' '));
+    assert!(!render(&mut app, 120, 30).contains(" ! "));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -31,3 +31,46 @@ fn test_addon_maps_of_wads_and_pk3s() {
     assert!(addon_maps(&d.join("bad.pk3")).is_err());
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn test_mod_version() {
+    let split = |s: &str| {
+        let (name, version) = mod_version(s);
+        (name, version.unwrap_or_default())
+    };
+    for (stem, name, version) in [
+        ("lexicon-core-v1.1", "lexiconcore", "1.1"),
+        ("Lexicon_Core_1.0", "lexiconcore", "1.0"),
+        ("DoomBlade_v1_2b", "doomblade", "1.2b"),
+        ("PB_3.0.4-final", "pbfinal", "3.0.4"),
+        ("mod v2", "mod", "2"),
+        ("speedmaps-vol1", "speedmapsvol1", ""),
+        ("map01", "map01", ""),
+        ("doom2_01", "doom201", ""),
+        ("1.0", "", "1.0"),
+        ("vanilla", "vanilla", ""),
+    ] {
+        assert_eq!(split(stem), (name.to_string(), version.to_string()), "{}", stem);
+    }
+}
+
+#[test]
+fn test_conflicts_same_maps_and_versions() {
+    let addon = |file: &str, maps: &[&str]| {
+        (file.to_string(), PathBuf::from("/mods").join(file), maps.iter().map(|m| m.to_string()).collect::<Vec<_>>())
+    };
+    let notes = conflicts(&[
+        addon("a.wad", &["MAP01", "MAP02", "MAP03"]),
+        addon("b.wad", &["MAP02"]),
+        addon("c.wad", &["MAP01", "MAP02", "MAP03", "MAP04"]),
+        addon("lex-1.0.pk3", &[]),
+        addon("lex-v1.1.pk3", &[]),
+        addon("lex-1.1.wad", &[]), // another kind of file: goes with the pk3
+        addon("alone.pk3", &["MAP09"]),
+    ]);
+    assert_eq!(notes["a.wad"], ["MAP02 replaced by b.wad", "3 maps replaced by c.wad"]);
+    assert_eq!(notes["b.wad"], ["replaces MAP02 of a.wad", "MAP02 replaced by c.wad"]);
+    assert_eq!(notes["lex-1.0.pk3"], ["another version is enabled too: lex-v1.1.pk3"]);
+    assert_eq!(notes["lex-v1.1.pk3"], ["another version is enabled too: lex-1.0.pk3"]);
+    assert!(!notes.contains_key("lex-1.1.wad") && !notes.contains_key("alone.pk3"), "{:?}", notes);
+}

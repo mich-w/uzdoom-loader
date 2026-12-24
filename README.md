@@ -124,6 +124,9 @@ launches. **Launch anyway** goes on; it won't ask again for the same addons unti
 Scrollbars can be clicked or dragged. Double-click toggles an addon, a scan path checkbox, or loads a
 profile. Clicking outside the menu or help closes it.
 
+**Clashes:** an enabled addon is marked with `!` when another one replaces its maps (the later in the list
+wins) or is another version of the same mod, judged by the file names. `V` lists every clash.
+
 **Starting over:** `M` → *Clear Config…* removes all addons and scan paths (launch options and profiles
 are kept), or resets everything. The current config is backed up to `config.json.before-clear-<time>`
 first. To drop just one oversized folder, select it in the Scan Paths tab and press `Del`.

@@ -96,6 +96,7 @@ impl App {
 
     pub fn draw(&mut self, f: &mut Frame, items: &[TreeItem]) {
         self.sync_selection(items);
+        self.update_conflicts();
         self.click_regions.clear();
 
         let is_add_mode = self.is_add_mode();
@@ -127,6 +128,7 @@ impl App {
                         selected_item,
                         missing_addons,
                         missing_scan_paths,
+                        &self.conflicts,
                     )
                 };
                 self.render_addons_content(f, items, content_chunk, list_items);
@@ -391,6 +393,7 @@ impl App {
         selected_item: usize,
         missing_addons: Vec<String>,
         missing_scan_paths: Vec<String>,
+        conflicts: &std::collections::BTreeMap<String, Vec<String>>,
     ) -> Vec<ListItem<'static>> {
         if welcome && items.is_empty() {
             return Vec::new(); // render_addons_content draws the welcome text instead
@@ -466,8 +469,12 @@ impl App {
                             ]);
                             ListItem::new(line)
                         } else {
-                            let text = format!("{} {} {}", prefix, checkbox, label);
-                            ListItem::new(text).style(normal_style)
+                            let mut line = vec![Span::styled(format!("{} {} {}", prefix, checkbox, label), normal_style)];
+                            if let Some(notes) = conflicts.get(name) {
+                                let more = if notes.len() > 1 { format!(" (+{}, V shows all)", notes.len() - 1) } else { String::new() };
+                                line.push(Span::styled(format!("  ! {}{}", notes[0], more), Style::reset().fg(COLOR_MESSAGE_TEXT)));
+                            }
+                            ListItem::new(Line::from(line))
                         }
                     }
                 };

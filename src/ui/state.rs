@@ -56,6 +56,9 @@ impl App {
             import_view: ScrollText::default(),
             save_view: ScrollText::default(),
             details_view: ScrollText::default(),
+            conflicts: Default::default(),
+            conflicts_of: Vec::new(),
+            maps_read: Default::default(),
             history_file: (!fake_launch).then(crate::history::default_path),
             history: Vec::new(),
             save_dirs: crate::history::save_dirs(),
@@ -228,6 +231,34 @@ impl App {
                 self.message.push_str(". Press N to save this setup as a profile.");
             }
         }
+    }
+
+    /// Check the enabled addons for clashes when they changed. An addon is read once, unless its file changes.
+    pub(super) fn update_conflicts(&mut self) {
+        let enabled = self.config.get_ordered_enabled();
+        if enabled == self.conflicts_of {
+            return;
+        }
+        let with_maps: Vec<(String, PathBuf, Vec<String>)> = enabled
+            .iter()
+            .map(|(key, path)| (key.clone(), path.clone(), self.maps_of(path)))
+            .collect();
+        self.conflicts = crate::contents::conflicts(&with_maps);
+        self.conflicts_of = enabled;
+    }
+
+    fn maps_of(&mut self, path: &Path) -> Vec<String> {
+        let Ok(changed) = std::fs::metadata(path).and_then(|m| m.modified()) else {
+            return Vec::new();
+        };
+        if let Some((read, maps)) = self.maps_read.get(path) {
+            if *read == changed {
+                return maps.clone();
+            }
+        }
+        let maps = crate::contents::addon_maps(path).unwrap_or_default();
+        self.maps_read.insert(path.to_path_buf(), (changed, maps.clone()));
+        maps
     }
 
     /// The setup just played is still the current one and no profile has it.

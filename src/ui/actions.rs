@@ -479,6 +479,11 @@ impl App {
             .map(|(name, _)| name.clone())
             .collect();
         lines.push(format!("Profiles:  {}", list(profiles)));
+        if let Some(notes) = self.conflicts.get(key) {
+            lines.push(String::new());
+            lines.push("Clashes with other enabled addons:".to_string());
+            lines.extend(notes.iter().map(|n| format!("  ! {}", n)));
+        }
         lines.join("\n")
     }
 

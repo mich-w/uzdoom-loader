@@ -115,6 +115,11 @@ pub struct App {
     /// Save inspector report.
     save_view: ScrollText,
     details_view: ScrollText,
+    /// Clashes between enabled addons (`contents::conflicts`), by addon key, for the addons in `conflicts_of`.
+    conflicts: std::collections::BTreeMap<String, Vec<String>>,
+    conflicts_of: Vec<(String, PathBuf)>,
+    /// Maps of the addons read so far, with the file's last change when it was read.
+    maps_read: std::collections::HashMap<PathBuf, (std::time::SystemTime, Vec<String>)>,
     /// Launch history file; `None` with `--fake-launch` (kept in `history` only, never written).
     history_file: Option<PathBuf>,
     /// Launches of this session when there's no history file.

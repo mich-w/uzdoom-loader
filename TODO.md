@@ -6,7 +6,6 @@
 - [ ] Export / import a profile as a standalone JSON file
 
 ### Knowing the addons
-- [ ] Conflict check: enabled addons that replace the same map, or two versions of the same mod
 - [ ] More file types: `.pk7`, `.zip`, `.deh` (low priority; pk7 needs a 7z reader)
 
 ### Interface
@@ -107,6 +106,7 @@
 
 ### TUI
 - [x] Addon details popup (`V`)
+- [x] Conflict check: same maps or two versions of a mod, marked in the list
 - [x] Undo (`Ctrl+Z`)
 - [x] Terminal restored after a crash; logs no longer garble the screen
 - [x] Text fields: `q`/`j`/`k` can be typed, correct cursor/Backspace, Home/End, word jumps
