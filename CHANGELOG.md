@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-24)
 
 ### Added
 - Conflict check: enabled addons that have the same map, or are two versions of the same mod, are marked in the

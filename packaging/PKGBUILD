@@ -1,6 +1,6 @@
 # Builds the committed state of the checkout this file is in: cd packaging && makepkg -si
 pkgname=uzdoom-loader
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc="Terminal UI addon manager and launcher for UZDoom / GZDoom"
 arch=('x86_64' 'aarch64')
