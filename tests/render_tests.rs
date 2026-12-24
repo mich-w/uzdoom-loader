@@ -1115,7 +1115,7 @@ fn test_footer_and_header_fit_a_narrow_terminal() {
     let mut wide = app(config());
     let mut config = config();
     config.save_profile("a-rather-long-profile-name");
-    config.settings.iwad = "/doom/plutonia.wad".to_string();
+    config.settings.iwad = "/doom/some-long-iwad-name.wad".to_string();
     let mut app = app(config);
     let screen = render(&mut app, 80, 24);
     assert_shows(&screen, &["[m]Menu", "[H]elp", "[Q]uit", "[R]un", "Profile: a-rather-long-profile-name* | [UZDOOM"]);

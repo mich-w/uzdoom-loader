@@ -75,3 +75,12 @@ fn test_flatpak_iwad_dirs_include_dot_config() {
     assert!(!dirs.iter().any(|d| d.starts_with(home.join(".var/app/org.example.Other"))));
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[test]
+fn test_short_names() {
+    let short = |p: &str| uzdoom_loader::iwad::Iwad::short_name(std::path::Path::new(p));
+    assert_eq!(short("/x/PLUTONIA.WAD"), "Plutonia");
+    assert_eq!(short("tnt.wad"), "TNT");
+    assert_eq!(short("doom2.wad"), "Doom II");
+    assert_eq!(short("mine.wad"), "mine.wad");
+}

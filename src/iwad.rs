@@ -30,6 +30,19 @@ const KNOWN_IWADS: &[(&str, &str)] = &[
     ("square1.pk3", "The Adventures of Square"),
 ];
 
+/// A game title cut down for lists and the header: `Final Doom: The Plutonia Experiment` → `Plutonia`.
+pub fn short_title(title: &str) -> &str {
+    match title {
+        "The Ultimate Doom" => "Ultimate Doom",
+        "Final Doom: TNT Evilution" => "TNT",
+        "Final Doom: The Plutonia Experiment" => "Plutonia",
+        "Freedoom: Phase 1" => "Freedoom 1",
+        "Freedoom: Phase 2" => "Freedoom 2",
+        "The Adventures of Square" => "Square",
+        other => other,
+    }
+}
+
 /// Whether the file name is a known IWAD (no need for the file to exist).
 pub fn is_known_iwad_name(path: &Path) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -44,6 +57,11 @@ pub struct Iwad {
 }
 
 impl Iwad {
+    /// `short_title` of the IWAD at `path`.
+    pub fn short_name(path: &Path) -> String {
+        short_title(&Self::from_path(path).title).to_string()
+    }
+
     pub fn from_path(path: &Path) -> Self {
         let file_name = path
             .file_name()

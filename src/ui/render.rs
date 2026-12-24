@@ -205,7 +205,7 @@ impl App {
         }
         let iwad = self.config.settings.iwad.trim();
         if !iwad.is_empty() {
-            let title = crate::iwad::Iwad::from_path(Path::new(iwad)).title;
+            let title = crate::iwad::Iwad::short_name(Path::new(iwad));
             facts.push((format!("IWAD: {}", title), 2));
         }
         let mut spans = Vec::new();
@@ -917,7 +917,7 @@ impl App {
                 let iwad = if p.settings.iwad.trim().is_empty() {
                     "default IWAD".to_string()
                 } else {
-                    crate::iwad::Iwad::from_path(Path::new(p.settings.iwad.trim())).title
+                    crate::iwad::Iwad::short_name(Path::new(p.settings.iwad.trim()))
                 };
                 let skill = p.settings.skill.map(|s| format!(" · skill {}", s)).unwrap_or_default();
                 let count = p.enabled.len();
@@ -1006,7 +1006,7 @@ impl App {
     fn history_launch_rows(popup: &HistoryPopup, game_running: bool) -> (Vec<String>, Option<String>) {
         let iwad_title = |iwad: &str| match iwad.trim() {
             "" => "default IWAD".to_string(),
-            i => crate::iwad::Iwad::from_path(Path::new(i)).title,
+            i => crate::iwad::Iwad::short_name(Path::new(i)),
         };
         let last = popup.launches.len().saturating_sub(1);
         // Columns: start - end, addons, IWAD, saves, profile; each as wide as its longest value.
