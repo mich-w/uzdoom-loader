@@ -16,7 +16,7 @@ cargo run -- --folder ~/doom/mods   # import a folder (recursive scan), save con
 cargo run -- a.pk3 b.wad            # add files (enabled), register their folders unless already scanned, then TUI
 cargo test                          # all tests (tests/*.rs, run against the lib crate)
 cargo clippy --all-targets          # lint (keep it warning-free)
-./scripts/check.sh                  # clippy with -D warnings + all tests; run before committing
+./scripts/check.sh                  # clippy with -D warnings + all tests; run before committing (CI: .github/workflows/check.yml)
 ./coverage.sh                       # cargo-llvm-cov → target/coverage/{lcov.info,html/}
 ./scripts/screenshots.sh            # README screenshots → docs/screenshots/*.png (examples/screenshots.rs + rsvg-convert)
 ```

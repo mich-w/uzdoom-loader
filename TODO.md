@@ -8,7 +8,6 @@
 ### Release
 - [ ] Release 0.3.0: version bump, date in CHANGELOG
 - [ ] `PKGBUILD`, to install it with `pacman`
-- [ ] GitHub Actions: run `scripts/check.sh` on every push
 
 ### Verify
 - [ ] Real launch with IWAD, skill and warp set (launches through the UZDoom Flatpak with `prime-run` work)
@@ -37,6 +36,7 @@
 ## Done
 
 ### Docs and project
+- [x] GitHub Actions run `scripts/check.sh` on every push
 - [x] Rename PROJECT.md to AGENTS.md and update it to match the code
 - [x] README (install, first run, keys, CLI, desktop shortcut, files), CHANGELOG, version 0.2.0, `--version`
 - [x] AGENTS.md: stdout for non-TTY, full config example; Launch Options naming in `input.rs`
