@@ -807,10 +807,11 @@ impl App {
             }
             ClickTarget::ScanList => {
                 let index = row_in(self.folder_list_state.offset());
-                let double = self.is_double_click(mouse);
+                let on_checkbox = SCAN_CHECKBOX.contains(&(mouse.column - area.x));
+                let toggle = self.is_control_or_double_click(on_checkbox, mouse);
                 if let Some(path) = self.config.folders.keys().nth(index).cloned() {
                     self.scan_selected = index;
-                    if double {
+                    if toggle {
                         self.config.toggle_folder_selection(&path);
                     }
                 }
@@ -928,6 +929,15 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Whether a click acts on its row: on the row's arrow or checkbox (`on_control`) every click does (never
+    /// as half of a double-click, and the rows may move under it), elsewhere a double-click.
+    fn is_control_or_double_click(&mut self, on_control: bool, mouse: MouseEvent) -> bool {
+        if on_control {
+            self.last_mouse_click = None;
+        }
+        on_control || self.is_double_click(mouse)
     }
 
     /// Two clicks on the same cell within `MOUSE_DOUBLE_CLICK_MS`.
@@ -1051,19 +1061,19 @@ impl App {
     }
 
     /// Click on an Addons tree row: select it. A click on a folder's arrow, or a double-click on its name,
-    /// expands/collapses it; a double-click toggles an addon.
+    /// expands/collapses it; a click on an addon's checkbox, or a double-click on its name, toggles it.
     fn click_tree(&mut self, mouse: MouseEvent, area: Rect) {
         let index = (mouse.row - area.y) as usize + self.list_state.offset();
         let Some(item) = self.get_tree_items().get(index).cloned() else {
             return;
         };
         self.select_item(index);
-        let on_arrow = matches!(item, TreeItem::Folder { .. }) && mouse.column - area.x < TREE_ARROW_WIDTH;
-        if on_arrow {
-            // Never half of a double-click: each click on the arrow counts, and the rows may move under it.
-            self.last_mouse_click = None;
-        }
-        if on_arrow || self.is_double_click(mouse) {
+        let column = mouse.column - area.x;
+        let on_control = match item {
+            TreeItem::Folder { .. } => column < TREE_ARROW_WIDTH,
+            TreeItem::File { .. } => TREE_CHECKBOX.contains(&column),
+        };
+        if self.is_control_or_double_click(on_control, mouse) {
             match &item {
                 TreeItem::Folder { name, expanded, .. } => self.action_toggle_folder(name, *expanded),
                 TreeItem::File { name, .. } => self.toggle_addon(name),

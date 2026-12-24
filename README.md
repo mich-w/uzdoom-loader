@@ -136,8 +136,8 @@ launches. **Launch anyway** goes on; it won't ask again for the same addons unti
 `H` shows the full list.
 
 **Mouse:** click tabs, rows, menu items, buttons and any `[X]` key hint in the footer or a popup title.
-Scrollbars can be clicked or dragged. Click a folder's arrow to expand or collapse it. Double-click
-toggles an addon, a folder or a scan path checkbox, or loads a profile. Clicking outside the menu or help closes it.
+Scrollbars can be clicked or dragged. Click a checkbox to toggle it and a folder's arrow to
+expand or collapse it; double-clicking the name does the same. Double-click a profile to load it. Clicking outside the menu or help closes it.
 
 **Clashes:** an enabled addon is marked with `!` when another one replaces its maps (the later in the list
 wins) or is another version of the same mod, judged by the file names. `V` lists every clash.

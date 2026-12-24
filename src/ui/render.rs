@@ -445,7 +445,7 @@ impl App {
 
                         if is_missing_folder {
                             let line = Line::from(vec![
-                                Span::styled(format!("{} {} ({}): ", prefix, icon, child_count), style),
+                                Span::styled(format!("{}{} ({}): ", prefix, icon, child_count), style),
                                 Span::styled(format!("{} ", display_path(name)), Style::reset()
                                     .fg(COLOR_MISSING_ADDON_NAME)
                                     .add_modifier(MODIFIER_CROSSED_OUT)),
@@ -1831,7 +1831,7 @@ impl App {
 
                     if is_missing {
                         let line = Line::from(vec![
-                            Span::styled(format!("{} {} ", prefix, checkbox), base_style),
+                            Span::styled(format!("{}{} ", prefix, checkbox), base_style),
                             Span::styled(
                                 format!("{} ", display_path(path)),
                                 Style::reset()

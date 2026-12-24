@@ -161,6 +161,9 @@ pub const MOUSE_SCROLL_LINES: usize = 3;
 /// Columns at the start of a folder row in the addon tree (cursor marker, arrow, space) where one click
 /// expands or collapses the folder.
 pub const TREE_ARROW_WIDTH: u16 = 4;
+/// Columns of the checkbox in an addon row, and in a row of the scan paths: one click toggles it.
+pub const TREE_CHECKBOX: std::ops::Range<u16> = 3..6;
+pub const SCAN_CHECKBOX: std::ops::Range<u16> = 2..5;
 /// Duration in milliseconds for double-click detection
 pub const MOUSE_DOUBLE_CLICK_MS: u64 = 500;
 

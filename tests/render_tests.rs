@@ -478,7 +478,7 @@ fn test_exec_override_wins_and_is_shown() {
 fn test_double_click_tree_toggles_addon_and_folder() {
     let mut app = app(config());
     let screen = render(&mut app, 100, 24);
-    let (x, y) = find(&screen, "[ ] maps.wad");
+    let (x, y) = find(&screen, "maps.wad");
     click_at(&mut app, x, y);
     assert!(cursor_row(&render(&mut app, 100, 24)).contains("maps.wad"), "single click selects");
     assert_shows(&render(&mut app, 100, 24), &["[ ] maps.wad"]);
@@ -491,6 +491,34 @@ fn test_double_click_tree_toggles_addon_and_folder() {
     click_at(&mut app, fx, fy);
     let screen = render(&mut app, 100, 24);
     assert!(screen.contains("▶ /doom/mods") && !screen.contains("maps.wad"), "double-click collapses:\n{}", screen);
+}
+
+#[test]
+fn test_click_on_a_checkbox_toggles_it() {
+    let mut config = config();
+    config.folders.insert("/doom/mods".to_string(), uzdoom_loader::config::FolderInfo { expanded: true, selected: false });
+    config.folders.insert("/gone".to_string(), uzdoom_loader::config::FolderInfo { expanded: true, selected: false });
+    config.missing_scan_paths = vec!["/gone".to_string()];
+    let mut app = app(config);
+    let (x, y) = find(&render(&mut app, 100, 24), "[ ] maps.wad");
+    // Any of its three cells; every click counts, however fast they come.
+    for (cell, shown) in [(0, "[x] maps.wad"), (0, "[ ] maps.wad"), (1, "[x] maps.wad"), (2, "[ ] maps.wad")] {
+        click_at(&mut app, x + cell, y);
+        assert_shows(&render(&mut app, 100, 24), &[shown]);
+    }
+    for beside in [x - 1, x + 3] {
+        click_at(&mut app, beside, y);
+        assert_shows(&render(&mut app, 100, 24), &["[ ] maps.wad"]);
+    }
+
+    press(&mut app, KeyCode::Tab);
+    for path in ["/doom/mods", "/gone"] {
+        let (x, y) = find(&render(&mut app, 100, 24), &format!("[ ] {}", path));
+        click_at(&mut app, x, y);
+        assert_shows(&render(&mut app, 100, 24), &[&format!("[x] {}", path)]);
+        click_at(&mut app, x + 2, y);
+        assert_shows(&render(&mut app, 100, 24), &[&format!("[ ] {}", path)]);
+    }
 }
 
 #[test]

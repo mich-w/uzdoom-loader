@@ -4,6 +4,7 @@
 
 ### Added
 - Clicking the arrow of a folder in the addon list expands or collapses it.
+- Clicking a checkbox toggles it, in the addon list and in Scan Paths.
 
 ### Fixed
 - Collapsing a folder that is listed more than once moved the cursor to another row.
