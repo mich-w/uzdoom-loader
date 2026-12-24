@@ -28,7 +28,7 @@ fn test_menu_commands_list() {
     let commands = app.get_menu_commands();
     assert!(!commands.is_empty());
     let action_names: Vec<_> = commands.iter().map(|(name, _, _)| *name).collect();
-    assert!(action_names.contains(&"Toggle Selection"));
+    assert!(action_names.contains(&"Enable / Disable"));
     assert!(action_names.contains(&"Play"));
     assert!(action_names.contains(&"Quit"));
     assert!(action_names.contains(&"Move Up"));
@@ -52,9 +52,9 @@ fn test_help_items_list() {
     let items = App::get_help_items();
     assert!(!items.is_empty());
     let names: Vec<_> = items.iter().map(|(name, _)| *name).collect();
-    assert!(names.contains(&"Navigate Up"));
+    assert!(names.contains(&"Move the Cursor"));
     assert!(names.contains(&"Quit"));
-    assert!(names.contains(&"Toggle Selection"));
+    assert!(names.contains(&"Enable / Disable an Addon or Folder"));
     assert!(names.contains(&"Play (Launch the Game)"));
 }
 

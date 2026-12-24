@@ -992,87 +992,132 @@ impl App {
 
     /// Command menu for the current tab (the Scan Paths tab has its own folder menu).
     pub fn get_menu_commands(&self) -> Vec<(&'static str, &'static str, MenuAction)> {
-        let mut commands = if self.current_tab == Tab::Console {
-            vec![
-                ("Play", "R   ", MenuAction::LaunchDoom),
-                ("Repeat Last Launch", "Shift+R", MenuAction::Relaunch),
-                ("Launch Options", "E   ", MenuAction::LaunchConfig),
-                ("Toggle Autoscroll", "A   ", MenuAction::ToggleConsoleAutoscroll),
-                ("Profiles", "O   ", MenuAction::Profiles),
-                ("Launch History", "L   ", MenuAction::History),
-            ]
-        } else {
-            vec![
-                ("Toggle Selection", "Space", MenuAction::ToggleSelection),
-                ("Expand Folder", "→   ", MenuAction::ExpandFolder),
-                ("Collapse Folder", "←   ", MenuAction::CollapseFolder),
-                ("Expand All", "+/= ", MenuAction::ExpandAll),
-                ("Collapse All", "-   ", MenuAction::CollapseAll),
-                ("Move Up", "W   ", MenuAction::MoveUp),
-                ("Move Down", "S   ", MenuAction::MoveDown),
-                ("Select All", "A   ", MenuAction::SelectAll),
-                ("Deselect All", "D   ", MenuAction::DeselectAll),
-                ("Delete", "Del ", MenuAction::Delete),
-                ("Undo", "Ctrl+Z", MenuAction::Undo),
-                ("Addon Details", "V   ", MenuAction::Details),
-                ("Play", "R   ", MenuAction::LaunchDoom),
-                ("Repeat Last Launch", "Shift+R", MenuAction::Relaunch),
-                ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
-                ("Toggle Path Suggestions", "    ", MenuAction::ToggleSuggestions),
-                ("Check Missing Files", "    ", MenuAction::RescanMissing),
-                ("Clear Config…", "    ", MenuAction::ClearConfig),
-                ("Launch Options", "E   ", MenuAction::LaunchConfig),
-                ("Profiles", "O   ", MenuAction::Profiles),
-                ("Import Command or Log…", "I   ", MenuAction::Import),
-                ("Launch History", "L   ", MenuAction::History),
-            ]
-        };
+        let mut commands = vec![
+            ("Play", "R   ", MenuAction::LaunchDoom),
+            ("Repeat Last Launch", "Shift+R", MenuAction::Relaunch),
+            ("Launch Options", "E   ", MenuAction::LaunchConfig),
+        ];
         if self.game.is_some() {
             commands.push(("Stop Game", "T   ", MenuAction::StopGame));
+        }
+        if self.current_tab == Tab::Console {
+            commands.push(("Toggle Autoscroll", "A   ", MenuAction::ToggleConsoleAutoscroll));
+        } else {
+            commands.extend([
+                ("Enable / Disable", "Space", MenuAction::ToggleSelection),
+                ("Move Up", "W   ", MenuAction::MoveUp),
+                ("Move Down", "S   ", MenuAction::MoveDown),
+                ("Expand Folder", "→   ", MenuAction::ExpandFolder),
+                ("Collapse Folder", "←   ", MenuAction::CollapseFolder),
+                ("Details", "V   ", MenuAction::Details),
+                ("Delete", "Del ", MenuAction::Delete),
+                ("Enable All", "A   ", MenuAction::SelectAll),
+                ("Disable All", "D   ", MenuAction::DeselectAll),
+                ("Expand All", "+/= ", MenuAction::ExpandAll),
+                ("Collapse All", "-   ", MenuAction::CollapseAll),
+                ("Undo", "Ctrl+Z", MenuAction::Undo),
+            ]);
+        }
+        commands.extend([
+            ("Profiles", "O   ", MenuAction::Profiles),
+            ("Launch History", "L   ", MenuAction::History),
+        ]);
+        if self.current_tab != Tab::Console {
+            commands.extend([
+                ("Import Command or Log…", "I   ", MenuAction::Import),
+                ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
+                ("Check Missing Files", "    ", MenuAction::RescanMissing),
+                ("Toggle Path Suggestions", "    ", MenuAction::ToggleSuggestions),
+                ("Clear Config…", "    ", MenuAction::ClearConfig),
+            ]);
         }
         commands.push(("Quit", "Q   ", MenuAction::Quit));
         commands
     }
 
-    pub fn get_help_items() -> Vec<(&'static str, &'static str)> {
+    /// All keys as (group, [(what it does, key)]), the ones to start with first.
+    pub fn help_groups() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
         vec![
-            ("Navigate Up", "↑ / K"),
-            ("Navigate Down", "↓ / J"),
-            ("Jump 10 Up / Down", "PageUp / PageDown"),
-            ("First / Last", "Home / End (G / Shift+G)"),
-            ("Toggle Selection", "Space"),
-            ("Toggle Addon / Folder", "Enter"),
-            ("Expand / Collapse Folder", "→ / ←"),
-            ("Expand / Collapse All", "+ / -"),
-            ("Move Up / Down", "W / S"),
-            ("Filter Addons", "/ (Esc clears)"),
-            ("Select All", "A"),
-            ("Deselect All", "D"),
-            ("Delete", "Delete"),
-            ("Undo", "Ctrl+Z"),
-            ("Details of the Item (maps, scripts, size)", "V (Shift+V: scroll there)"),
-            ("Play (Launch the Game)", "R"),
-            ("Repeat the Last Launch", "Shift+R"),
-            ("Stop Game", "T"),
-            ("Add Addon/Folder", "P"),
-            ("Launch Options (engine, IWAD, skill, args)", "E"),
-            ("Profiles (save/load setups)", "O"),
-            ("Save the Setup as a Profile", "N"),
-            ("Import Launch Command / Script / Game Log", "I"),
-            ("Launch History (restore a save's addons)", "L"),
-            ("Toggle Menu", "M"),
-            ("Toggle Help", "H"),
-            ("Switch Tabs", "Tab / Shift+Tab"),
-            ("Mod Folders: Add Folder", "P"),
-            ("Mod Folders: Rescan", "R"),
-            ("Mod Folders: Remove", "Delete (checked or current)"),
-            ("Mod Folders: Folder Menu", "M"),
-            ("Console: Scroll", "↑ ↓ / PageUp PageDown"),
-            ("Console: Top / Bottom", "G / Shift+G"),
-            ("Console: Autoscroll", "A"),
-            ("Path Input: Suggestions", "Tab toggle, ↑↓ pick"),
-            ("Text: Word / Line", "Ctrl+←→, Ctrl+W, Ctrl+U"),
-            ("Quit", "Q / Ctrl+C"),
+            (
+                "Basics",
+                vec![
+                    ("Move the Cursor", "↑ / ↓ (K / J)"),
+                    ("Enable / Disable an Addon or Folder", "Space"),
+                    ("Play (Launch the Game)", "R"),
+                    ("Add a Mod Folder or File", "P"),
+                    ("Undo", "Ctrl+Z"),
+                    ("Switch Tabs", "Tab / Shift+Tab"),
+                    ("Menu / Help", "M / H"),
+                    ("Quit", "Q / Ctrl+C"),
+                ],
+            ),
+            (
+                "Mouse",
+                vec![
+                    ("Enable / Disable", "click the box"),
+                    ("Expand / Collapse a Folder", "click the arrow"),
+                    ("Any Key Shown Like [R]", "click it"),
+                ],
+            ),
+            (
+                "Load order",
+                vec![("Move an Addon or Folder Up / Down", "W / S"), ("Later Addons Override Earlier Ones", "")],
+            ),
+            (
+                "Addon list",
+                vec![
+                    ("Enable / Disable All", "A / D"),
+                    ("Expand / Collapse a Folder", "→ / ← or Enter"),
+                    ("Expand / Collapse All", "+ / -"),
+                    ("Filter by Name", "/ (Esc clears)"),
+                    ("Details (Maps, Scripts, Size)", "V (Shift+V: scroll it)"),
+                    ("Delete from the List", "Delete"),
+                    ("Jump 10 Up / Down", "PageUp / PageDown"),
+                    ("First / Last", "Home / End"),
+                ],
+            ),
+            (
+                "Launching",
+                vec![
+                    ("Launch Options (Engine, IWAD, Skill)", "E"),
+                    ("Repeat the Last Launch", "Shift+R"),
+                    ("Stop the Game", "T"),
+                    ("Profiles (Save / Load Setups)", "O"),
+                    ("Save the Setup as a Profile", "N"),
+                ],
+            ),
+            (
+                "Saves",
+                vec![
+                    ("Launch History, What a Save Needs", "L"),
+                    ("Import a Command, Script or Game Log", "I"),
+                ],
+            ),
+            (
+                "Mod Folders",
+                vec![
+                    ("Add a Folder", "P"),
+                    ("Look for New Files", "R"),
+                    ("Remove the Checked or Current One", "Delete"),
+                    ("Folder Menu", "M"),
+                ],
+            ),
+            (
+                "Console",
+                vec![
+                    ("Scroll", "↑ ↓ PageUp PageDown"),
+                    ("Top / Bottom", "G / Shift+G"),
+                    ("Follow New Output", "A"),
+                ],
+            ),
+            (
+                "Typing",
+                vec![("Path Suggestions", "↑ ↓ pick, Tab hides"), ("Word / Line", "Ctrl+← →, Ctrl+W / U")],
+            ),
         ]
+    }
+
+    pub fn get_help_items() -> Vec<(&'static str, &'static str)> {
+        Self::help_groups().into_iter().flat_map(|(_, rows)| rows).collect()
     }
 }

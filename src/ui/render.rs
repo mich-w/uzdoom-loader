@@ -507,15 +507,15 @@ impl App {
         let rows = self
             .get_menu_commands()
             .iter()
-            .map(|(cmd, shortcut, _)| (*cmd, *shortcut))
+            .map(|(cmd, shortcut, action)| (action.group(), *cmd, *shortcut))
             .collect();
         self.render_list_popup(f, ListPopup::Menu, " Commands - [M] to close ", ACTION_MENU_WIDTH, rows);
     }
 
     pub(super) fn render_help_popup(&mut self, f: &mut Frame) {
-        let rows = Self::get_help_items()
-            .iter()
-            .map(|(cmd, shortcut)| (*cmd, *shortcut))
+        let rows = Self::help_groups()
+            .into_iter()
+            .flat_map(|(group, rows)| rows.into_iter().map(move |(cmd, shortcut)| (group, cmd, shortcut)))
             .collect();
         self.render_list_popup(f, ListPopup::Help, " Help - [H] to close ", HELP_MENU_WIDTH, rows);
     }
@@ -523,20 +523,33 @@ impl App {
     pub(super) fn render_folder_menu(&mut self, f: &mut Frame) {
         let rows = Self::get_folder_menu_commands()
             .iter()
-            .map(|(cmd, shortcut, _)| (*cmd, *shortcut))
+            .map(|(cmd, shortcut, _)| ("", *cmd, *shortcut))
             .collect();
         self.render_list_popup(f, ListPopup::FolderMenu, " Folder Commands - [M] to close ", ACTION_MENU_WIDTH, rows);
     }
 
-    /// A centered list popup of (label, key) rows in two columns, at least `width` wide (wider for long
+    /// A centered list popup of (group, label, key) rows in columns (the group only in its first row, and no
+    /// column for it when no row has one), at least `width` wide (wider for long
     /// rows) and as tall as its rows (a scrollbar when the screen is too short), with the selection
     /// highlighted and click regions. Clicking outside it closes it.
-    fn render_list_popup(&mut self, f: &mut Frame, which: ListPopup, title: &str, width: u16, rows: Vec<(&str, &str)>) {
+    fn render_list_popup(&mut self, f: &mut Frame, which: ListPopup, title: &str, width: u16, rows: Vec<(&str, &str, &str)>) {
         let area = f.area();
-        let label_width = rows.iter().map(|(label, _)| label.chars().count()).max().unwrap_or(0) + 2;
-        let key_width = rows.iter().map(|(_, key)| key.chars().count()).max().unwrap_or(0);
-        let rows: Vec<String> = rows.iter().map(|(label, key)| format!("{:<label_width$}{}", label, key)).collect();
-        let width = width.max((label_width + key_width + 3) as u16);
+        let label_width = rows.iter().map(|(_, label, _)| label.chars().count()).max().unwrap_or(0) + 2;
+        let key_width = rows.iter().map(|(_, _, key)| key.chars().count()).max().unwrap_or(0);
+        let group_width = rows.iter().map(|(group, _, _)| group.chars().count()).max().filter(|w| *w > 0).map_or(0, |w| w + 2);
+        let mut last_group = "";
+        let rows: Vec<Line> = rows
+            .iter()
+            .map(|(group, label, key)| {
+                let shown = if *group == last_group { "" } else { *group };
+                last_group = group;
+                Line::from(vec![
+                    Span::styled(format!("{:<group_width$}", shown), Style::default().add_modifier(MODIFIER_BOLD)),
+                    Span::raw(format!("{:<label_width$}{}", label, key)),
+                ])
+            })
+            .collect();
+        let width = width.max((group_width + label_width + key_width + 3) as u16);
         let rect = area.centered(Constraint::Length(width), Constraint::Length((rows.len() as u16).saturating_add(2)));
         f.render_widget(ClearRect::new(rect), rect);
 
@@ -568,7 +581,7 @@ impl App {
             .into_iter()
             .enumerate()
             .map(|(i, text)| {
-                let item = ListItem::new(Line::from(text));
+                let item = ListItem::new(text);
                 if i == selected {
                     item.style(Style::reset().add_modifier(MODIFIER_REVERSED))
                 } else {

@@ -12,6 +12,7 @@
 - Clicking a checkbox toggles it, in the addon list and in Mod Folders.
 
 ### Changed
+- Help and the command menu are grouped by topic, with the keys to start with first.
 - Clearer wording: *Scan Paths* is now *Mod Folders*, *Selected* is *Enabled*, *Run* is *Play*, and the title of the addon
   list says that later addons override earlier ones.
 

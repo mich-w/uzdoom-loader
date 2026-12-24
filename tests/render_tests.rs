@@ -179,7 +179,7 @@ fn test_profiles_popup() {
 fn test_help_popup() {
     let mut app = app(config());
     press(&mut app, KeyCode::Char('h'));
-    assert_shows(&render(&mut app, 100, 40), &["Help", "Navigate Up", "Profiles"]);
+    assert_shows(&render(&mut app, 100, 40), &["Help", "Move the Cursor", "Profiles"]);
 }
 
 #[test]
@@ -1309,6 +1309,29 @@ fn test_footer_follows_the_cursor() {
     press(&mut app, KeyCode::BackTab);
     let line = footer(&mut app);
     assert!(line.contains("[T]Stop") && !line.contains("[R]Play"), "the game is running: {}", line);
+}
+
+#[test]
+fn test_help_and_menu_are_grouped() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('h'));
+    let screen = render(&mut app, 80, 60);
+    assert_shows(&screen, &["Basics", "Load order", "Mod Folders", "Later Addons Override Earlier Ones"]);
+    assert_eq!(screen.matches("Basics").count(), 1, "the group is in its first row only:\n{}", screen);
+    // Nothing is cut off on 80 columns.
+    for (label, key) in App::get_help_items() {
+        assert!(screen.lines().any(|l| l.contains(label) && l.contains(key)), "{} {}\n{}", label, key, screen);
+    }
+    press(&mut app, KeyCode::Char('h'));
+
+    press(&mut app, KeyCode::Char('m'));
+    let screen = render(&mut app, 80, 40);
+    assert_shows(&screen, &["Play      Play", "Selected  Enable / Disable", "Setups    Profiles"]);
+    for group in ["Selected", "Setups"] {
+        assert_eq!(screen.matches(group).count(), 1, "{} is one block:\n{}", group, screen);
+    }
+    click_text(&mut app, 80, 40, "Disable All");
+    assert_shows(&render(&mut app, 100, 40), &["Enabled: 0/3"]);
 }
 
 #[test]

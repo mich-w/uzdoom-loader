@@ -750,6 +750,33 @@ pub enum MenuAction {
     Quit,
 }
 
+impl MenuAction {
+    /// The group it is listed under in the command menu.
+    pub fn group(self) -> &'static str {
+        match self {
+            MenuAction::LaunchDoom | MenuAction::Relaunch | MenuAction::LaunchConfig | MenuAction::StopGame => "Play",
+            MenuAction::ToggleSelection
+            | MenuAction::MoveUp
+            | MenuAction::MoveDown
+            | MenuAction::ExpandFolder
+            | MenuAction::CollapseFolder
+            | MenuAction::Details
+            | MenuAction::Delete => "Selected",
+            MenuAction::SelectAll
+            | MenuAction::DeselectAll
+            | MenuAction::ExpandAll
+            | MenuAction::CollapseAll
+            | MenuAction::Undo => "List",
+            MenuAction::Profiles | MenuAction::History | MenuAction::Import => "Setups",
+            MenuAction::AddAddon | MenuAction::RescanMissing | MenuAction::ToggleSuggestions | MenuAction::ClearConfig => {
+                "Files"
+            }
+            MenuAction::ToggleConsoleAutoscroll => "Console",
+            MenuAction::Quit => "App",
+        }
+    }
+}
+
 pub fn run_tui(
     config: Config,
     config_file: &Path,
