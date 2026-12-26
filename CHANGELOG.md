@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Ready-made downloads: every release comes with a build for 64-bit Linux that runs on any distribution.
 - Drag and drop in the addon list: drag a folder past other folders, or an addon within its folder, to change the load
   order. A line shows where it lands, the list scrolls at its edges, `Esc` cancels and `Ctrl+Z` undoes.
 - The welcome screen shows the steps to a first launch: whether the engine and an IWAD were found (and what to do if

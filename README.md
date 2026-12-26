@@ -18,7 +18,10 @@ Linux only. Needs a GZDoom-family engine: UZDoom, GZDoom, VKDoom or LZDoom, inst
 
 ## Install
 
-Needs Rust 1.88 or newer ([rustup](https://rustup.rs)).
+Download the archive for your system from the [Releases page](https://github.com/mich-w/uzdoom-loader/releases), unpack
+it and run `uzdoom-loader`. The Linux build runs on any 64-bit distribution.
+
+Or build it yourself with Rust 1.88 or newer ([rustup](https://rustup.rs)):
 
 ```bash
 cargo install --path .          # installs ~/.cargo/bin/uzdoom-loader

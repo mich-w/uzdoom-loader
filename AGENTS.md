@@ -17,6 +17,7 @@ cargo run -- a.pk3 b.wad            # add files (enabled), register their folder
 cargo test                          # all tests (tests/*.rs, run against the lib crate)
 cargo clippy --all-targets          # lint (keep it warning-free)
 ./scripts/check.sh                  # clippy with -D warnings + all tests; run before committing (CI: .github/workflows/check.yml)
+./scripts/package.sh x86_64-unknown-linux-musl linux-x86_64   # release archive → dist/ (needs the rustup target)
 ./coverage.sh                       # cargo-llvm-cov → target/coverage/{lcov.info,html/}
 ./scripts/screenshots.sh            # README screenshots → docs/screenshots/*.png, docs/art/demo.gif (examples/screenshots.rs + rsvg-convert)
 ./scripts/readme_art.py             # animated README logo → docs/art/logo.gif (Pillow, NumPy, ImageMagick, freedoom2.wad)
@@ -46,6 +47,14 @@ exits with code 2.
 
 If stdout is not a TTY, the app prints the load order (`[x]`/`[ ]` + path) to stdout and exits instead
 of starting the TUI.
+
+### Releases
+
+Set the version in `Cargo.toml` and give `CHANGELOG.md` its `## <version> (<date>)` heading (it becomes the release notes),
+commit, then push a tag `v<version>`. `.github/workflows/release.yml` runs the checks, builds the archives with
+`scripts/package.sh` and publishes them as a GitHub release; it stops if the tag and `Cargo.toml` differ. Started by
+hand (Actions tab) it only builds, for trying the archives. They include the licences of all crates
+(`scripts/third_party_licenses.py`).
 
 ## Layout
 

@@ -3,3 +3,4 @@
 /uzdoom-loader-bck.json
 /packaging/*
 !/packaging/PKGBUILD
+/dist/
