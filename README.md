@@ -86,7 +86,9 @@ See [AGENTS.md](AGENTS.md) for the architecture, data model and conventions. Run
 before committing. `./scripts/screenshots.sh` redraws the screenshots and the demo from the real UI, and
 `./scripts/readme_art.py` the logo.
 
-## Credits
+## License and credits
+
+uzdoom-loader is free software under the [MIT license](LICENSE).
 
 The torches in the logo come from [Freedoom](https://freedoom.github.io), under its [BSD licence](docs/art/CREDITS.md).
 This is a fan-made tool, not affiliated with id Software or the UZDoom and GZDoom projects. DOOM is a trademark of

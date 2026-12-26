@@ -20,7 +20,7 @@ cargo build --release --locked --target "$target"
 
 rm -rf "dist/$folder"
 mkdir -p "dist/$folder"
-cp "target/$target/release/$exe" CHANGELOG.md docs/MANUAL.md "dist/$folder/"
+cp "target/$target/release/$exe" LICENSE CHANGELOG.md docs/MANUAL.md "dist/$folder/"
 "$python" scripts/third_party_licenses.py "$target" > "dist/$folder/THIRD-PARTY-LICENSES.txt"
 
 cd dist

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- The project has a license: MIT.
 - Ready-made downloads: every release comes with a build for 64-bit Linux that runs on any distribution, and one for
   Windows.
 - Windows support (experimental): finds the engine next to the loader, in `PATH` or in Program Files, IWADs next to the

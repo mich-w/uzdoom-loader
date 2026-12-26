@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc="Terminal UI addon manager and launcher for UZDoom / GZDoom"
 arch=('x86_64' 'aarch64')
 url="https://github.com/mich-w/uzdoom-loader"
-license=('unknown')
+license=('MIT')
 depends=('gcc-libs' 'glibc')
 makedepends=('cargo' 'git')
 optdepends=(
@@ -31,4 +31,5 @@ package() {
   cd "$pkgname"
   install -Dm755 target/release/uzdoom-loader "$pkgdir/usr/bin/uzdoom-loader"
   install -Dm644 README.md CHANGELOG.md docs/MANUAL.md -t "$pkgdir/usr/share/doc/$pkgname"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

@@ -53,7 +53,7 @@ of starting the TUI.
 Set the version in `Cargo.toml` and give `CHANGELOG.md` its `## <version> (<date>)` heading (it becomes the release notes),
 commit, then push a tag `v<version>`. `.github/workflows/release.yml` runs the checks, builds the archives with
 `scripts/package.sh` and publishes them as a GitHub release; it stops if the tag and `Cargo.toml` differ. Started by
-hand (Actions tab) it only builds, for trying the archives. They include the licences of all crates
+hand (Actions tab) it only builds, for trying the archives. They include `LICENSE` (MIT) and the licences of all crates
 (`scripts/third_party_licenses.py`).
 
 ## Layout
