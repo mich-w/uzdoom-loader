@@ -37,7 +37,7 @@ jobs:
       - run: rustup default stable
       # Without the examples: the screenshots are only drawn on Linux.
       - run: cargo clippy --lib --bins --tests -- -D warnings
-      - run: cargo test --lib --bins --tests
+      - run: cargo test --lib --bins --tests --no-fail-fast
         env:
           # The default has a short name in it (RUNNER~1), which paths in the tests are not compared with.
           TEMP: ${{ runner.temp }}

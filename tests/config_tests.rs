@@ -329,7 +329,7 @@ fn test_check_addon_paths_existing() {
 #[test]
 fn test_check_addon_paths_missing() {
     let mut config = Config::default();
-    config.addons.insert("existing.wad".to_string(), AddonInfo { path: "/etc/hosts".to_string(), enabled: true });
+    config.addons.insert("existing.wad".to_string(), AddonInfo { path: concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml").to_string(), enabled: true });
     config.addon_order.push("existing.wad".to_string());
     config.addons.insert("missing.wad".to_string(), AddonInfo { path: "/nonexistent/path.wad".to_string(), enabled: true });
     config.addon_order.push("missing.wad".to_string());
