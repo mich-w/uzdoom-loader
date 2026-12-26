@@ -58,5 +58,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          awk -v heading="## ${GITHUB_REF_NAME#v} " 'index($0, "## ") == 1 { on = index($0 " ", heading) == 1; next } on' CHANGELOG.md > notes.md
+          awk -v heading="## ${GITHUB_REF_NAME#v} " 'index($0, "## ") == 1 { on = index($0 " ", heading) == 1; next } on' CHANGELOG.md |
+            perl -0pe 's/\n  (?=\S)/ /g' > notes.md  # a release shows every line break, so join wrapped lines
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "uzdoom-loader ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*
