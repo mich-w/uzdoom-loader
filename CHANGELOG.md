@@ -8,8 +8,9 @@
   Windows.
 - Windows support (experimental): finds the engine next to the loader, in `PATH` or in Program Files, IWADs next to the
   engine and in Steam's games, saves in *Saved Games* or a portable engine's `Save` folder, and imports `.bat` files.
-- Drag and drop in the addon list: drag a folder past other folders, or an addon within its folder, to change the load
-  order. A line shows where it lands, the list scrolls at its edges, `Esc` cancels and `Ctrl+Z` undoes.
+- Drag and drop in the addon list: drag a folder past other folders, or an addon to any place in the list, to change the
+  load order. A line shows where it lands, the list scrolls at its edges, `Esc` cancels and `Ctrl+Z` undoes. An addon
+  dropped outside its folder gets a folder row of its own there; its file stays where it is.
 - The welcome screen shows the steps to a first launch: whether the engine and an IWAD were found (and what to do if
   not), then add mods, tick them, play. Its keys can be clicked.
 - While no addon is ticked, the addon list says what to do next; adding a folder says that its addons start switched off.

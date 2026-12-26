@@ -1103,15 +1103,18 @@ fn test_move_run_to_any_gap() {
 }
 
 #[test]
-fn test_move_addon_beside() {
+fn test_move_addon_to() {
     let mut config = runs_config();
-    config.move_addon_beside("/a/1.pk3", "/a/2.pk3", true);
+    config.move_addon_to("/a/1.pk3", 2);
     assert_eq!(config.addon_order[..2], ["/a/2.pk3", "/a/1.pk3"]);
-    config.move_addon_beside("/c/1.pk3", "/a/2.pk3", false);
+    config.move_addon_to("/c/1.pk3", 0);
     assert_eq!(config.addon_order, ["/c/1.pk3", "/a/2.pk3", "/a/1.pk3", "/b/1.pk3", "/a/3.pk3"]);
     let before = config.addon_order.clone();
-    config.move_addon_beside("/c/1.pk3", "/c/1.pk3", true);
-    config.move_addon_beside("/c/1.pk3", "/gone.pk3", true);
-    config.move_addon_beside("/gone.pk3", "/c/1.pk3", true);
+    config.move_addon_to("/c/1.pk3", 0);
+    config.move_addon_to("/c/1.pk3", 1);
+    config.move_addon_to("/c/1.pk3", 6);
+    config.move_addon_to("/gone.pk3", 1);
     assert_eq!(config.addon_order, before);
+    config.move_addon_to("/c/1.pk3", 5);
+    assert_eq!(config.addon_order.last().unwrap(), "/c/1.pk3");
 }

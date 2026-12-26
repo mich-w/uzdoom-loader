@@ -975,16 +975,14 @@ impl Config {
         self.folder_runs().iter().position(|(_, range)| range.contains(&at))
     }
 
-    /// Move addon `key` in the load order to right before (or `after`) the addon `other`.
-    pub fn move_addon_beside(&mut self, key: &str, other: &str, after: bool) {
-        let position = |order: &[String], key: &str| order.iter().position(|k| k == key);
-        if key == other || position(&self.addon_order, other).is_none() {
+    /// Move addon `key` to before what is at `place` in the load order now (its length: to the end).
+    pub fn move_addon_to(&mut self, key: &str, place: usize) {
+        let Some(from) = self.addon_order.iter().position(|k| k == key) else {
             return;
-        }
-        if let Some(from) = position(&self.addon_order, key) {
+        };
+        if place <= self.addon_order.len() {
             let moved = self.addon_order.remove(from);
-            let at = position(&self.addon_order, other).map_or(from, |i| i + usize::from(after));
-            self.addon_order.insert(at, moved);
+            self.addon_order.insert(place - usize::from(place > from), moved);
         }
     }
 

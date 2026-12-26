@@ -121,8 +121,11 @@ launches. **Launch anyway** goes on; it won't ask again for the same addons unti
 **Mouse:** click tabs, rows, menu items, buttons and any `[X]` key hint in the footer or a popup title.
 Scrollbars can be clicked or dragged. Click a checkbox to toggle it and a folder's arrow to
 expand or collapse it; double-clicking the name does the same. Double-click a profile to load it.
-Drag a folder past other folders, or an addon within its folder, to change the load order; a line shows where it will
-land. `Esc` cancels, `Ctrl+Z` undoes. Clicking outside the menu or help closes it.
+Drag a folder past other folders, or an addon to any place in the list, to change the load order; a line shows where
+it will land. `Esc` cancels, `Ctrl+Z` undoes. Clicking outside the menu or help closes it.
+An addon dropped outside its folder gets a folder row of its own there, because the list always shows the load order:
+the same folder can be listed more than once. The file itself is never moved, and dragging the addon back next to its
+folder joins them again.
 
 **Clashes:** an enabled addon is marked with `!` when another one replaces its maps (the later in the list
 wins) or is another version of the same mod, judged by the file names. `V` lists every clash.

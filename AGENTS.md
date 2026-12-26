@@ -413,7 +413,8 @@ empties the steps (it writes a backup).
 
 **Drag and drop** (`drag.rs`). A left press on a tree row (not on its arrow or checkbox) sets `App::tree_drag`; it becomes a
 drag when the pointer reaches another row. `drop_target()` works out where the item lands: a folder before/after the
-folder under the pointer (`Config::move_run_to`), an addon only within its run (`Config::move_addon_beside`). The drop
+folder under the pointer (`Config::move_run_to`), an addon anywhere in the load order (`Config::move_addon_to`): outside
+its run it gets a header of its own (splitting the run it is dropped into), next to a run of its folder it joins that. The drop
 line is an extra list row, so `retarget_drag` takes it into account when mapping the pointer to a tree row, and only runs
 when the pointer moves or the list scrolls. While dragging, the list is drawn without a selection, so that it stays at
 the offset the drag scrolled to. The move (and its undo step) happens on release; any key, a popup, a tab change or a

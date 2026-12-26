@@ -1366,6 +1366,13 @@ fn undo(app: &mut App) {
     app.handle_key(KeyCode::Char('z'), KeyModifiers::CONTROL);
 }
 
+/// Undo a drag and click its message away: it names the addon and moves the list down.
+fn undo_drag(app: &mut App) {
+    undo(app);
+    click_text(app, 100, 34, "Undone:");
+    render(app, 100, 34);
+}
+
 fn enabled_names(app: &App) -> Vec<String> {
     let name = |p: &std::path::Path| p.file_name().unwrap().to_string_lossy().into_owned();
     app.config().get_ordered_enabled().iter().map(|(_, p)| name(p)).collect()
@@ -1751,14 +1758,103 @@ fn test_drag_an_addon_within_its_folder() {
     assert_shows(&drag(&mut app, "a3.wad", "/doom/a"), &["Release to move a3.wad before a2.wad."]);
     release(&mut app);
     assert_eq!(order(&app), "a3 a2 a1 b1 b2 c1 d1 d2");
-    // Not into another folder.
-    let screen = drag(&mut app, "a3.wad", "b1.wad");
-    assert_shows(&screen, &["Addons are dragged within their folder; W/S moves them out"]);
+    // Back on its own row: nothing to do, and no undo step.
+    drag(&mut app, "a3.wad", "a2.wad");
+    let (x, y) = find(&render(&mut app, 100, 34), "/doom/a");
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), x, y + 1);
+    let screen = render(&mut app, 100, 34);
+    assert_shows(&screen, &["Drag a3.wad up or down to where it should load."]);
     assert!(!screen.contains("drop here"), "{}", screen);
     release(&mut app);
     assert_eq!(order(&app), "a3 a2 a1 b1 b2 c1 d1 d2");
     undo(&mut app);
     assert_eq!(order(&app), "a2 a1 a3 b1 b2 c1 d1 d2", "a drag that moved nothing is no undo step");
+}
+
+#[test]
+fn test_drag_an_addon_out_of_its_folder() {
+    let mut app = app_with_folders();
+    // Between two folders: a header of its own.
+    let screen = drag(&mut app, "a1.wad", "/doom/c");
+    assert_shows(&screen, &["Release to load a1.wad after b (the file stays in a)."]);
+    release(&mut app);
+    assert_eq!(order(&app), "a2 a3 b1 b2 a1 c1 d1 d2");
+    let screen = render(&mut app, 100, 34);
+    assert!(cursor_row(&screen).contains("a1.wad"), "{}", screen);
+    assert_eq!(screen.matches("/doom/a ").count(), 2, "{}", screen);
+    // Into another folder's addons.
+    assert_shows(&drag(&mut app, "a3.wad", "b1.wad"), &["Release to load a3.wad after b1.wad, splitting b."]);
+    release(&mut app);
+    assert_eq!(order(&app), "a2 b1 a3 b2 a1 c1 d1 d2");
+    // Back next to its folder: it joins it again.
+    assert_shows(&drag(&mut app, "a3.wad", "b1.wad"), &["Release to move a3.wad after a2.wad."]);
+    release(&mut app);
+    assert_eq!(order(&app), "a2 a3 b1 b2 a1 c1 d1 d2");
+    for before in ["a2 b1 a3 b2 a1 c1 d1 d2", "a2 a3 b1 b2 a1 c1 d1 d2", "a1 a2 a3 b1 b2 c1 d1 d2"] {
+        undo_drag(&mut app);
+        assert_eq!(order(&app), before);
+    }
+    // Past a collapsed folder: after all of it.
+    let (x, y) = find(&render(&mut app, 100, 34), "/doom/b");
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), x, y);
+    release(&mut app);
+    press(&mut app, KeyCode::Left);
+    assert!(!render(&mut app, 100, 34).contains("b1.wad"));
+    assert_shows(&drag(&mut app, "a1.wad", "/doom/b"), &["Release to move a1.wad after a3.wad."]);
+    press(&mut app, KeyCode::Esc);
+    let screen = drag(&mut app, "a1.wad", "/doom/c"); // the line has moved b down a row
+    assert_shows(&screen, &["Release to load a1.wad after b (the file stays in a)."]);
+    release(&mut app);
+    assert_eq!(order(&app), "a2 a3 b1 b2 a1 c1 d1 d2");
+}
+
+#[test]
+fn test_an_addon_lands_where_the_drop_line_was() {
+    let start = "a1 a2 a3 b1 b2 c1 d1 d2";
+    let file = |line: &str| line.split_whitespace().find_map(|w| w.strip_suffix(".wad")).map(str::to_string);
+    for collapsed in [None, Some("/doom/b")] {
+        let mut app = app_with_folders();
+        if let Some(folder) = collapsed {
+            let (x, y) = find(&render(&mut app, 100, 34), folder);
+            mouse(&mut app, MouseEventKind::Down(MouseButton::Left), x, y);
+            release(&mut app);
+            press(&mut app, KeyCode::Left);
+        }
+        let screen = render(&mut app, 100, 34);
+        let (top, bottom) = (find(&screen, "/doom/a").1, find(&screen, "d2.wad").1);
+        let mut drops = 0;
+        for name in ["a1", "a2", "a3", "c1", "d1", "d2"] {
+            let (x, y) = find(&screen, &format!("{}.wad", name));
+            for row in top..=bottom + 1 {
+                mouse(&mut app, MouseEventKind::Down(MouseButton::Left), x + row % 2, y); // no double-click
+                mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), x, row);
+                let shown = render(&mut app, 100, 34);
+                let lines: Vec<&str> = shown.lines().collect();
+                let line = lines.iter().position(|l| l.contains("drop here"));
+                release(&mut app);
+                let Some(line) = line else {
+                    assert_eq!(order(&app), start, "{} at row {}", name, row);
+                    continue;
+                };
+                drops += 1;
+                // The addons listed above and below the line, without the dragged one, are its neighbours.
+                let not_dragged = |l: &&str| file(l).filter(|f| f != name);
+                let above = lines[..line].iter().rev().find_map(not_dragged);
+                let below = lines[line..].iter().find_map(not_dragged);
+                let after = order(&app);
+                assert_ne!(after, start, "{} at row {}", name, row);
+                let after: Vec<&str> = after.split(' ').filter(|f| collapsed.is_none() || !f.starts_with('b')).collect();
+                let at = after.iter().position(|f| *f == name).unwrap();
+                let context = format!("{} at row {}: {:?}\n{}", name, row, after, shown);
+                assert_eq!(at.checked_sub(1).map(|i| after[i].to_string()), above, "{}", context);
+                assert_eq!(after.get(at + 1).map(|f| f.to_string()), below, "{}", context);
+                assert!(cursor_row(&render(&mut app, 100, 34)).contains(name), "{}", context);
+                undo_drag(&mut app);
+                assert_eq!(order(&app), start);
+            }
+        }
+        assert!(drops > 40, "{} drops", drops);
+    }
 }
 
 #[test]
@@ -1816,7 +1912,7 @@ fn test_drop_line_stays_put_while_the_pointer_rests() {
     let screen = render(&mut app, 100, 34);
     let (x, top) = find(&screen, "/doom/a");
     let (_, bottom) = find(&screen, "d2.wad");
-    for from in ["/doom/a", "/doom/b", "/doom/c", "/doom/d", "a2.wad"] {
+    for from in ["/doom/a", "/doom/b", "/doom/c", "/doom/d", "a2.wad", "b1.wad", "c1.wad", "d2.wad"] {
         let (_, y) = find(&screen, from);
         mouse(&mut app, MouseEventKind::Down(MouseButton::Left), x, y);
         for row in (top..=bottom).chain((top..=bottom).rev()) {

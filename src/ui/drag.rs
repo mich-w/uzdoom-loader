@@ -1,5 +1,6 @@
-//! Drag and drop in the addon list: a folder between other folders, an addon within its folder. Nothing
-//! changes before the button is released; a line in the list and the bottom border show where it would land.
+//! Drag and drop in the addon list: a folder between other folders, an addon anywhere in the load order (outside
+//! its folder it gets a header of its own). Nothing changes before the button is released; a line in the list and
+//! the bottom border show where it would land.
 
 use super::*;
 
@@ -21,18 +22,17 @@ pub(super) struct TreeDrag {
 struct DropTarget {
     /// The drop line is drawn before this row of the tree.
     line: usize,
-    /// The row it lands next to, and on which side.
-    neighbour: String,
-    after: bool,
     to: DropTo,
+    /// What releasing the button does, for the bottom border.
+    tip: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DropTo {
     /// `Config::move_run_to`.
     Run { run: usize, gap: usize },
-    /// `Config::move_addon_beside`: next to this addon.
-    Beside(String),
+    /// `Config::move_addon_to`: before this place in the load order.
+    Place(usize),
 }
 
 impl TreeDrag {
@@ -52,43 +52,65 @@ fn short_name(item: &TreeItem) -> String {
 }
 
 /// Where the item at `source` lands when it is dropped on `hover`: past it in the direction of the drag.
-/// `None` where dropping changes nothing or isn't possible (an addon outside its folder).
-fn drop_target(items: &[TreeItem], source: usize, hover: usize) -> Option<DropTarget> {
+/// `None` where dropping changes nothing.
+fn drop_target(config: &Config, items: &[TreeItem], source: usize, hover: usize) -> Option<DropTarget> {
     let is_header = |i: &usize| matches!(items[*i], TreeItem::Folder { .. });
     let headers: Vec<usize> = (0..items.len()).filter(is_header).collect();
     let run_of = |index: usize| headers.partition_point(|h| *h <= index).checked_sub(1);
     let (run, hover_run) = (run_of(source)?, run_of(hover)?);
     let after = hover > source;
-    match &items[source] {
-        TreeItem::Folder { .. } => {
-            if run == hover_run {
-                return None;
-            }
-            let gap = if after { hover_run + 1 } else { hover_run };
-            Some(DropTarget {
-                line: headers.get(gap).copied().unwrap_or(items.len()),
-                neighbour: short_name(&items[headers[hover_run]]),
-                after,
-                to: DropTo::Run { run, gap },
-            })
+    let side = if after { "after" } else { "before" };
+    let TreeItem::File { name, label, .. } = &items[source] else {
+        if run == hover_run {
+            return None;
         }
-        TreeItem::File { .. } => {
-            // On its folder's header: the first place in the folder.
-            let hover = if is_header(&hover) { hover + 1 } else { hover };
-            if run != hover_run || hover == source {
-                return None;
-            }
-            let TreeItem::File { name, .. } = items.get(hover)? else {
-                return None;
-            };
-            Some(DropTarget {
-                line: if after { hover + 1 } else { hover },
-                neighbour: short_name(&items[hover]),
-                after,
-                to: DropTo::Beside(name.clone()),
-            })
-        }
+        let gap = if after { hover_run + 1 } else { hover_run };
+        return Some(DropTarget {
+            line: headers.get(gap).copied().unwrap_or(items.len()),
+            to: DropTo::Run { run, gap },
+            tip: format!("move {} {} {}", short_name(&items[source]), side, short_name(&items[headers[hover_run]])),
+        });
+    };
+
+    // An addon goes anywhere in the load order. Each header is one of the runs.
+    let runs = config.folder_runs();
+    let place_of = |key: &String| config.addon_order.iter().position(|k| k == key);
+    let from = place_of(name)?;
+    let place = match &items[hover] {
+        TreeItem::File { name, .. } => place_of(name)? + usize::from(after),
+        // Past a collapsed folder as a whole; an open one is entered row by row.
+        TreeItem::Folder { expanded: false, .. } if after => runs.get(hover_run)?.1.end,
+        TreeItem::Folder { .. } => runs.get(hover_run)?.1.start,
+    };
+    if place == from || place == from + 1 {
+        return None;
     }
+
+    // Between two folders it joins the one it belongs to, or gets a header of its own there.
+    let own = &runs.get(run)?.0;
+    let is_own = |run: Option<usize>| run.and_then(|r| runs.get(r)).is_some_and(|(folder, _)| folder == own);
+    let next = runs.partition_point(|(_, range)| range.start < place);
+    let previous = next.checked_sub(1);
+    let next_header = headers.get(next).copied().unwrap_or(items.len());
+    let inside = previous.filter(|r| place < runs[*r].1.end);
+    let line = match inside {
+        Some(run) => headers[run] + 1 + place - runs[run].1.start,
+        None if !is_own(previous) && is_own(Some(next)) => next_header + 1,
+        None => next_header,
+    };
+    let beside = |line: usize| short_name(&items[if after { line - 1 } else { line }]);
+    let folder = |run: usize| short_name(&items[headers[run]]);
+    let tip = match inside {
+        _ if is_own(inside) => format!("move {} {} {}", label, side, beside(line)),
+        Some(run) => format!("load {} {} {}, splitting {}", label, side, beside(line), folder(run)),
+        None if is_own(previous) => format!("move {} after {}", label, short_name(&items[line - 1])),
+        None if is_own(Some(next)) => format!("move {} before {}", label, short_name(&items[line])),
+        None => {
+            let neighbour = if after { previous? } else { next };
+            format!("load {} {} {} (the file stays in {})", label, side, folder(neighbour), folder(run))
+        }
+    };
+    Some(DropTarget { line, to: DropTo::Place(place), tip })
 }
 
 impl App {
@@ -150,7 +172,7 @@ impl App {
             }
             index -= usize::from(index > target.line);
         }
-        drag.target = drop_target(&items, drag.source, index.min(items.len() - 1));
+        drag.target = drop_target(&self.config, &items, drag.source, index.min(items.len() - 1));
     }
 
     /// Scroll the list by `delta` rows under the drag, which keeps the cursor's row out of it.
@@ -203,9 +225,9 @@ impl App {
                     self.select_run(run);
                 }
             }
-            (TreeItem::File { name, .. }, DropTo::Beside(other)) => {
+            (TreeItem::File { name, .. }, DropTo::Place(place)) => {
                 let anchor = self.cursor_anchor();
-                self.config.move_addon_beside(name, &other, target.after);
+                self.config.move_addon_to(name, place);
                 self.reselect(anchor);
             }
             _ => {}
@@ -223,12 +245,9 @@ impl App {
         let drag = self.tree_drag.as_ref().filter(|d| d.active)?;
         let name = short_name(&drag.item);
         Some(match (&drag.target, &drag.item) {
-            (Some(target), _) => {
-                let side = if target.after { "after" } else { "before" };
-                format!(" Release to move {} {} {}. [Esc]Cancel ", name, side, target.neighbour)
-            }
+            (Some(target), _) => format!(" Release to {}. [Esc]Cancel ", target.tip),
             (None, TreeItem::Folder { .. }) => format!(" Drag {} onto another folder to move it there. [Esc]Cancel ", name),
-            (None, TreeItem::File { .. }) => " Addons are dragged within their folder; W/S moves them out of it. [Esc]Cancel ".to_string(),
+            (None, TreeItem::File { .. }) => format!(" Drag {} up or down to where it should load. [Esc]Cancel ", name),
         })
     }
 }
