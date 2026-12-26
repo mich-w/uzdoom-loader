@@ -5,7 +5,7 @@ fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("uzdoom-loader-iwad-{}-{}", name, std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(d.join("sub")).unwrap();
-    d.canonicalize().unwrap()
+    uzdoom_loader::platform::canonicalize(&d).unwrap()
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn test_find_iwads_in_scan_roots_with_titles() {
     std::fs::write(d.join("sub/DOOM2.WAD"), b"IWAD....").unwrap();
     std::fs::write(d.join("custom.wad"), b"IWAD....").unwrap();
     std::fs::write(d.join("pwad.wad"), b"PWAD....").unwrap();
-    let found: Vec<Iwad> = find_iwads(std::slice::from_ref(&d))
+    let found: Vec<Iwad> = find_iwads(std::slice::from_ref(&d), None)
         .into_iter()
         .filter(|i| i.path.starts_with(&d))
         .collect();
@@ -51,13 +51,14 @@ fn test_scans_skip_iwads() {
     assert_eq!(labels, vec!["mod.wad".to_string()]);
 }
 
+#[cfg(unix)]
 #[test]
 fn test_find_iwads_follows_symlinked_files() {
     let store = dir("link-store");
     let d = dir("link");
     std::fs::write(store.join("doom2.wad"), b"IWAD....").unwrap();
     std::os::unix::fs::symlink(store.join("doom2.wad"), d.join("sub/doom2.wad")).unwrap();
-    let found = find_iwads(std::slice::from_ref(&d));
+    let found = find_iwads(std::slice::from_ref(&d), None);
     assert!(found.iter().any(|i| i.path == store.join("doom2.wad")), "{:?}", found);
 }
 

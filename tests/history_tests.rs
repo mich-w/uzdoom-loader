@@ -64,8 +64,8 @@ fn test_find_saves_and_savedir() {
     names.sort();
     assert_eq!(names, ["auto.ZDS", "save01.zds"], "each once, only savegames");
 
-    let settings = Settings { post_args: "+map MAP01 -savedir '/my saves' -nomonsters".into(), ..Settings::default() };
-    assert_eq!(savedir_arg(&settings), Some(PathBuf::from("/my saves")));
+    let settings = Settings { post_args: "+map MAP01 -savedir \"/my saves\" -nomonsters".into(), ..Settings::default() };
+    assert_eq!(savedir_arg(&settings), Some(uzdoom_loader::input::expand_path("/my saves")));
     assert_eq!(savedir_arg(&Settings::default()), None);
     let _ = std::fs::remove_dir_all(&d);
 }

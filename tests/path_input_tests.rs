@@ -25,7 +25,7 @@ fn home() -> &'static PathBuf {
         std::fs::create_dir_all(home.join("Music")).unwrap();
         std::fs::write(home.join("maps.wad"), b"PWAD").unwrap();
         std::fs::write(home.join("notes.txt"), b"").unwrap();
-        std::env::set_var("HOME", &home);
+        std::env::set_var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &home);
         home
     })
 }
@@ -60,7 +60,7 @@ fn render(app: &mut App) -> String {
 fn assert_input(app: &mut App, expected: &str) {
     let screen = render(app);
     let row = screen.lines().find(|r| r.starts_with("│> ")).expect("the input row");
-    let text = row.trim_start_matches("│> ").trim_end_matches('│').trim_end();
+    let text = row.trim_start_matches("│> ").trim_end_matches('│').trim_end().replace(std::path::MAIN_SEPARATOR, "/");
     assert_eq!(text, expected, "\n{}", screen);
 }
 
@@ -88,7 +88,7 @@ fn test_absolute_path_replaces_the_start() {
     let mods = home().join("games");
     let mut app = open_input();
     app.handle_paste(&format!("  {}/\n", mods.display()));
-    assert_input(&mut app, &format!("{}/", mods.display()));
+    assert_input(&mut app, &format!("{}/", mods.display()).replace(std::path::MAIN_SEPARATOR, "/"));
     assert!(render(&mut app).contains("mod00/"));
 
     let mut app = open_input();
@@ -104,6 +104,7 @@ fn test_absolute_path_replaces_the_start() {
     assert_input(&mut app, "~//b");
 }
 
+#[cfg(unix)]
 #[test]
 fn test_empty_input_lists_the_root() {
     let mut app = open_input();

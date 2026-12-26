@@ -59,6 +59,7 @@ fn test_launch_with_fake_prints_command_and_skips_missing() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("Skipping missing addon gone.pk3"));
 }
 
+#[cfg(unix)]
 #[test]
 fn test_launch_execs_the_game_with_profile() {
     let d = dir("exec");
@@ -118,7 +119,8 @@ fn test_configured_executable_and_exec_override() {
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     };
     assert!(run(&[]).starts_with("gzdoom "), "configured executable is used");
-    assert!(run(&["--exec", "/opt/x/vkdoom"]).starts_with("/opt/x/vkdoom "), "--exec overrides it");
+    let exec = if cfg!(windows) { r"C:\opt\x\vkdoom" } else { "/opt/x/vkdoom" };
+    assert!(run(&["--exec", exec]).starts_with(&format!("{} ", exec)), "--exec overrides it");
     assert_eq!(Config::load(&cfg).settings.executable, "gzdoom", "--exec is not saved");
 }
 
@@ -138,7 +140,7 @@ fn test_cli_rejects_directory_and_missing_file_arguments() {
 #[test]
 fn test_launch_refuses_unparseable_args() {
     let d = dir("bad-quote");
-    let cfg = write_config(&d, "'prime-run");
+    let cfg = write_config(&d, "\"prime-run");
     let out = loader(&cfg, &["--launch", "--fake-launch"]);
     assert_eq!(out.status.code(), Some(2), "{:?}", out);
     assert!(out.stdout.is_empty(), "nothing launched/printed: {:?}", out);
@@ -160,6 +162,7 @@ fn test_debug_writes_the_log_file() {
     assert!(log.contains(&format!("Config loaded from {}", cfg.display())), "debug log content");
 }
 
+#[cfg(unix)]
 #[test]
 fn test_flatpak_engine_is_auto_detected_and_launched_through_flatpak() {
     let d = dir("flatpak");
@@ -190,6 +193,7 @@ fn test_flatpak_engine_is_auto_detected_and_launched_through_flatpak() {
     assert!(chosen.starts_with("flatpak run ") && chosen.contains("org.zdoom.GZDoom -skill 2"), "{}", chosen);
 }
 
+#[cfg(unix)]
 #[test]
 fn test_launch_still_starts_when_the_config_cannot_be_saved() {
     use std::os::unix::fs::PermissionsExt;

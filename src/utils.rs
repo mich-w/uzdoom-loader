@@ -3,25 +3,18 @@
 /// Engines that take the GZDoom command line (`-iwad`, `-file`, `-skill`, `-warp`), in auto-detect order.
 pub const KNOWN_ENGINES: &[&str] = &["uzdoom", "gzdoom", "vkdoom", "lzdoom"];
 
-/// Where `command` would run from: a path containing `/` is used as is, a bare name is looked up in
-/// `PATH`. Only executable files count.
+/// Where `command` would run from: a path is used as is, a bare name is looked up in `PATH`. Only
+/// executable files count (`platform::executable_file`).
 pub fn find_in_path(command: &str) -> Option<std::path::PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let is_executable = |p: &std::path::Path| {
-        p.metadata()
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    };
     if command.is_empty() {
         return None;
     }
-    if command.contains('/') {
-        let path = crate::input::expand_path(command);
-        return is_executable(&path).then_some(path);
+    if crate::platform::is_path(command) {
+        return crate::platform::executable_file(&crate::input::expand_path(command));
     }
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
-        .map(|dir| dir.join(command))
-        .find(|p| is_executable(p))
+        .find_map(|dir| crate::platform::executable_file(&dir.join(command)))
 }
 
 /// Entries of a configured `walker`, skipping hidden (`.`-prefixed) and trash directories below its
@@ -131,7 +124,8 @@ pub fn engine_name(exec: &str) -> String {
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| exec.to_string());
     let lower = file.to_lowercase();
-    match crate::engine::flatpak_engine(&file).unwrap_or(&lower) {
+    let lower = lower.strip_suffix(".exe").unwrap_or(&lower);
+    match crate::engine::flatpak_engine(&file).unwrap_or(lower) {
         "uzdoom" => "UZDoom".to_string(),
         "gzdoom" => "GZDoom".to_string(),
         "vkdoom" => "VKDoom".to_string(),

@@ -104,7 +104,7 @@ pub const PATCH_EXTENSIONS: &[&str] = &["deh", "bex"];
 
 /// Directory names skipped during scans, besides hidden (`.`-prefixed) ones such as `.git`, `.Trash`
 /// and `.Trash-1000`, which `utils::walk_visible` always skips. Compared literally.
-pub const SCAN_EXCLUDE_DIRS: &[&str] = &["Trash"];
+pub const SCAN_EXCLUDE_DIRS: &[&str] = &["Trash", "$RECYCLE.BIN", "System Volume Information"];
 
 /// Config location: `$XDG_CONFIG_HOME/<CONFIG_DIR_NAME>/<CONFIG_FILE_NAME>`
 pub const CONFIG_DIR_NAME: &str = "uzdoom-loader";

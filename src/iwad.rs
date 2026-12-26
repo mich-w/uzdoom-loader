@@ -123,6 +123,56 @@ pub fn flatpak_iwad_dirs(home: &Path) -> Vec<PathBuf> {
     dirs
 }
 
+/// Where Steam's Doom engine games keep their IWADs, below `steamapps/common` (UZDoom's `d_steam.cpp`).
+const STEAM_IWAD_DIRS: &[&str] = &[
+    "Doom 2/base",
+    "Final Doom/base",
+    "Heretic Shadow of the Serpent Riders/base",
+    "Hexen/base",
+    "Hexen Deathkings of the Dark Citadel/base",
+    "Ultimate Doom/base",
+    "Ultimate Doom/base/doom2",
+    "Ultimate Doom/base/tnt",
+    "Ultimate Doom/base/plutonia",
+    "DOOM 3 BFG Edition/base/wads",
+    "Strife",
+    "Ultimate Doom/rerelease/DOOM_Data/StreamingAssets",
+    "Ultimate Doom/rerelease",
+    "Doom 2/rerelease/DOOM II_Data/StreamingAssets",
+    "Doom 2/finaldoombase",
+    "Master Levels of Doom/doom2",
+    "Heretic + Hexen/dos/base/heretic",
+    "Heretic + Hexen/dos/base/hexen",
+    "Heretic + Hexen/dos/base/hexendk",
+];
+
+/// The library folders in Steam's `libraryfolders.vdf`: its `"path"  "D:\\Games"` lines.
+pub fn steam_libraries(vdf: &str) -> Vec<PathBuf> {
+    vdf.lines()
+        .filter_map(|line| line.trim().strip_prefix("\"path\"")?.trim().strip_prefix('"')?.strip_suffix('"'))
+        .map(|path| PathBuf::from(path.replace("\\\\", "\\")))
+        .collect()
+}
+
+/// On Windows: the installed engines' own folders, `Documents\My Games\<engine>` and Steam's games.
+fn windows_iwad_dirs() -> Vec<PathBuf> {
+    let engines = crate::engine::detect_engines();
+    let mut dirs: Vec<PathBuf> = engines.iter().filter_map(|e| e.path.as_ref()?.parent().map(Path::to_path_buf)).collect();
+    if let Some(home) = crate::platform::home_dir() {
+        dirs.extend(crate::utils::KNOWN_ENGINES.iter().map(|e| home.join("Documents").join("My Games").join(e)));
+    }
+    if let Some(steam) = crate::platform::env_dir("ProgramFiles(x86)").map(|d| d.join("Steam")) {
+        let vdf = std::fs::read_to_string(steam.join("config").join("libraryfolders.vdf")).unwrap_or_default();
+        let mut libraries = steam_libraries(&vdf);
+        libraries.push(steam);
+        for library in libraries {
+            let games = library.join("steamapps").join("common");
+            dirs.extend(STEAM_IWAD_DIRS.iter().map(|d| games.join(d)));
+        }
+    }
+    dirs
+}
+
 /// Directories GZDoom/UZDoom look in by default, plus `$DOOMWADDIR` and `$DOOMWADPATH`.
 pub fn standard_iwad_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
@@ -132,7 +182,11 @@ pub fn standard_iwad_dirs() -> Vec<PathBuf> {
     if let Some(path) = std::env::var_os("DOOMWADPATH") {
         dirs.extend(std::env::split_paths(&path));
     }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    if cfg!(windows) {
+        dirs.extend(windows_iwad_dirs());
+        return dirs;
+    }
+    if let Some(home) = crate::platform::home_dir() {
         for sub in [".local/share/games/doom", ".local/share/doom"] {
             dirs.push(home.join(sub));
         }
@@ -154,8 +208,9 @@ pub fn standard_iwad_dirs() -> Vec<PathBuf> {
 }
 
 /// IWADs directly inside the standard directories and anywhere under `scan_roots`, sorted by title.
-pub fn find_iwads(scan_roots: &[PathBuf]) -> Vec<Iwad> {
-    let shallow = standard_iwad_dirs().into_iter().map(|d| (d, 1));
+/// `engine_dir`: the folder of the engine to launch, which looks there too.
+pub fn find_iwads(scan_roots: &[PathBuf], engine_dir: Option<PathBuf>) -> Vec<Iwad> {
+    let shallow = standard_iwad_dirs().into_iter().chain(engine_dir).map(|d| (d, 1));
     let deep = scan_roots.iter().cloned().map(|d| (d, usize::MAX));
     let mut seen = std::collections::HashSet::new();
     let mut iwads = Vec::new();
@@ -165,7 +220,7 @@ pub fn find_iwads(scan_roots: &[PathBuf]) -> Vec<Iwad> {
             let path = entry.path();
             // `path().is_file()` follows symlinks (`file_type()` would not).
             if path.is_file() && is_iwad(path) {
-                let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+                let canonical = crate::platform::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
                 if seen.insert(canonical.clone()) {
                     iwads.push(Iwad::from_path(&canonical));
                 }

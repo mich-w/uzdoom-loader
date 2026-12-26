@@ -50,7 +50,7 @@ impl App {
             .enumerate()
             .map(|(idx, sug)| {
                 let icon = if sug.is_folder { "+" } else { " " };
-                let name = Path::new(sug.path.trim_end_matches('/'))
+                let name = Path::new(sug.path.trim_end_matches(std::path::is_separator))
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
                     .unwrap_or_else(|| sug.path.clone());
@@ -825,7 +825,7 @@ impl App {
                 Some(file) if crate::iwad::is_iwad(&file) => crate::iwad::Iwad::from_path(&file).title,
                 Some(_) => "not an IWAD".to_string(),
                 None if typed.is_empty() => "empty = engine default".to_string(),
-                None if typed.contains('/') => "not found".to_string(),
+                None if crate::platform::is_path(typed) => "not found".to_string(),
                 None => "the engine looks for it".to_string(),
             };
             let title = format!(" IWAD: path or file name ({}) ", status);

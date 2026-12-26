@@ -275,7 +275,7 @@ impl Config {
         if !fs::symlink_metadata(path).ok()?.file_type().is_symlink() {
             return None;
         }
-        fs::canonicalize(path).ok().or_else(|| {
+        crate::platform::canonicalize(path).ok().or_else(|| {
             // Dangling link: follow it one step (relative targets are relative to the link's folder).
             let link = fs::read_link(path).ok()?;
             Some(path.parent().map(|dir| dir.join(&link)).unwrap_or(link))
@@ -339,9 +339,7 @@ impl Config {
             .map(PathBuf::from)
             .filter(|p| p.is_dir())
             .collect();
-        if let Ok(home) = std::env::var("HOME") {
-            roots.push(PathBuf::from(home));
-        }
+        roots.extend(crate::platform::home_dir());
         roots
     }
 
@@ -751,7 +749,7 @@ impl Config {
         let mut summary = ScanSummary::default();
         let configured_paths: Vec<String> = self.folders.keys().cloned().collect();
         for folder_path in &configured_paths {
-            match std::fs::canonicalize(folder_path) {
+            match crate::platform::canonicalize(Path::new(folder_path)) {
                 Ok(canonical) => self.import_scanned(&canonical, &mut summary),
                 Err(e) => warn!("Cannot canonicalize folder {}: {}", folder_path, e),
             }
@@ -1015,7 +1013,7 @@ impl Config {
             Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
             _ => PathBuf::from("."),
         };
-        match (parent.canonicalize(), path.file_name()) {
+        match (crate::platform::canonicalize(&parent), path.file_name()) {
             (Ok(dir), Some(name)) => dir.join(name),
             _ => path.to_path_buf(),
         }
@@ -1087,7 +1085,7 @@ impl Config {
     pub fn add_folders(&mut self, folder_paths: &[PathBuf]) -> ScanSummary {
         let mut summary = ScanSummary::default();
         for folder in folder_paths {
-            let canonical = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+            let canonical = crate::platform::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
             let folder_str = canonical.to_string_lossy().to_string();
 
             self.folders.entry(folder_str.clone())

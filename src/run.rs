@@ -1,6 +1,5 @@
 use std::fs::File;
 use std::io::{BufRead, BufReader};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,15 +10,12 @@ use std::time::{Duration, Instant};
 
 use crate::config::Settings;
 use crate::engine::Launcher;
+use crate::platform;
 use crate::types::{CONFIG_DIR_NAME, CONFIG_FILE_NAME, GAME_OUTPUT_POLL_MS, GAME_STOP_GRACE_MS, LEGACY_CONFIG_FILE};
 
-/// `$XDG_CONFIG_HOME/uzdoom-loader/config.json`, falling back to `~/.config/...`.
+/// `$XDG_CONFIG_HOME/uzdoom-loader/config.json`, falling back to `~/.config/...`; on Windows in `%APPDATA%`.
 pub fn default_config_path() -> PathBuf {
-    let config_home = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let config_home = platform::config_home().unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     config_home.join(CONFIG_DIR_NAME).join(CONFIG_FILE_NAME)
 }
 
@@ -71,7 +67,7 @@ pub struct LaunchCommand {
 /// (e.g. an unmatched quote).
 pub fn split_args(settings: &Settings) -> Result<(Vec<String>, Vec<String>), String> {
     let split = |value: &str, field: &str| {
-        shlex::split(value).ok_or_else(|| format!("{} can't be parsed (unmatched quote?): {}", field, value))
+        platform::split(value).ok_or_else(|| format!("{} can't be parsed (unmatched quote?): {}", field, value))
     };
     Ok((split(&settings.pre_args, "Pre args")?, split(&settings.post_args, "Post args")?))
 }
@@ -209,7 +205,7 @@ impl LaunchCommand {
 
     /// Shell-quoted form for logs and the Console tab.
     pub fn display(&self) -> String {
-        let quote = |s: &str| shlex::try_quote(s).map(|q| q.into_owned()).unwrap_or_else(|_| s.to_string());
+        let quote = platform::quote;
         self.env
             .iter()
             .map(|(k, v)| format!("{}={}", k, quote(v)))
@@ -219,9 +215,10 @@ impl LaunchCommand {
             .join(" ")
     }
 
-    /// Replace the current process with the game (used by `--launch`). Only returns on failure.
+    /// Replace the current process with the game (used by `--launch`; on Windows this one ends once the game
+    /// started). Only returns on failure.
     pub fn exec(&self) -> std::io::Error {
-        self.to_command().exec()
+        platform::exec(self.to_command())
     }
 
     fn to_command(&self) -> Command {
@@ -250,8 +247,11 @@ fn without_start_args(args: Vec<String>) -> Vec<String> {
 
 /// A program as `utils::find_in_path` resolves it: a name without `/` is looked up in `PATH` (left
 /// as is); a path gets `~` and relative paths expanded, so what the header reports as found is what runs.
+/// On Windows a program that was found is given with its whole path and extension.
 fn command_path(program: &str) -> String {
-    if program.contains('/') {
+    if let Some(found) = crate::utils::find_in_path(program).filter(|_| cfg!(windows)) {
+        found.to_string_lossy().to_string()
+    } else if platform::is_path(program) {
         crate::input::expand_path(program).to_string_lossy().to_string()
     } else {
         program.to_string()
@@ -285,8 +285,8 @@ pub struct GameProcess {
 }
 
 impl GameProcess {
-    /// Ask the game to stop: the real game's whole process group (wrappers and anything they started)
-    /// gets SIGTERM, then SIGKILL after `GAME_STOP_GRACE_MS`; the fake one just ends. Doesn't block:
+    /// Ask the game to stop: the real game with its wrappers and anything they started is asked to end, and
+    /// killed after `GAME_STOP_GRACE_MS` (`platform::stop`); the fake one just ends. Doesn't block:
     /// `GameEvent::Exited` arrives once every process of the group is gone.
     pub fn stop(&self) {
         self.stop_flag.store(true, Ordering::SeqCst);
@@ -304,7 +304,8 @@ pub fn spawn_game_process(command: &LaunchCommand, game_name: &str, log_path: &P
     let launch_command = command.display();
 
     let mut cmd = command.to_command();
-    cmd.stdin(Stdio::null()).process_group(0);
+    cmd.stdin(Stdio::null());
+    platform::detach(&mut cmd);
 
     let log_file = log_path
         .parent()
@@ -340,8 +341,6 @@ pub fn spawn_game_process(command: &LaunchCommand, game_name: &str, log_path: &P
             }
         };
 
-        // The game leads its own process group (`process_group(0)`), so the group id is its pid.
-        let pgid = child.id() as libc::pid_t;
         let mut reader = File::open(&log_path).ok().map(BufReader::new);
         let mut partial = Vec::new();
         let mut status = None;
@@ -352,11 +351,11 @@ pub fn spawn_game_process(command: &LaunchCommand, game_name: &str, log_path: &P
                 forward_lines(reader, &mut partial, &tx);
             }
             if stop.load(Ordering::SeqCst) && term_sent.is_none() {
-                signal_group(pgid, libc::SIGTERM);
+                platform::stop(&mut child, false);
                 term_sent = Some(Instant::now());
             }
             if term_sent.is_some_and(|t| t.elapsed() >= Duration::from_millis(GAME_STOP_GRACE_MS)) && !kill_sent {
-                signal_group(pgid, libc::SIGKILL);
+                platform::stop(&mut child, true);
                 kill_sent = true;
             }
             if status.is_none() {
@@ -373,7 +372,7 @@ pub fn spawn_game_process(command: &LaunchCommand, game_name: &str, log_path: &P
             }
             // When stopping, a wrapper may exit before the game it forked: wait for the whole group.
             let status = match status {
-                Some(status) if term_sent.is_none() || !group_alive(pgid) => status,
+                Some(status) if term_sent.is_none() || !platform::group_alive(&child) => status,
                 _ => {
                     thread::sleep(Duration::from_millis(GAME_OUTPUT_POLL_MS));
                     continue;
@@ -403,20 +402,6 @@ pub fn spawn_game_process(command: &LaunchCommand, game_name: &str, log_path: &P
         fake: false,
         stop_flag,
     }
-}
-
-/// Send `signal` to every process in group `pgid`.
-fn signal_group(pgid: libc::pid_t, signal: libc::c_int) {
-    // SAFETY: killpg only sends a signal; a group that no longer exists gives ESRCH, which is fine.
-    unsafe {
-        libc::killpg(pgid, signal);
-    }
-}
-
-/// Whether any process of group `pgid` still exists.
-fn group_alive(pgid: libc::pid_t) -> bool {
-    // SAFETY: signal 0 only checks that the group exists and may be signalled.
-    unsafe { libc::killpg(pgid, 0) == 0 }
 }
 
 /// Send every complete line currently available; keep an unterminated tail in `partial`.

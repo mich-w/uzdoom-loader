@@ -1,5 +1,7 @@
 //! Engine detection and sandboxes: Flatpak app ids, Snap paths, file forwarding, access checks.
 
+#![cfg(unix)]
+
 use std::path::{Path, PathBuf};
 
 use uzdoom_loader::config::Settings;

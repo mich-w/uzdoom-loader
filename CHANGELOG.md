@@ -3,7 +3,10 @@
 ## Unreleased
 
 ### Added
-- Ready-made downloads: every release comes with a build for 64-bit Linux that runs on any distribution.
+- Ready-made downloads: every release comes with a build for 64-bit Linux that runs on any distribution, and one for
+  Windows.
+- Windows support (experimental): finds the engine next to the loader, in `PATH` or in Program Files, IWADs next to the
+  engine and in Steam's games, saves in *Saved Games* or a portable engine's `Save` folder, and imports `.bat` files.
 - Drag and drop in the addon list: drag a folder past other folders, or an addon within its folder, to change the load
   order. A line shows where it lands, the list scrolls at its edges, `Esc` cancels and `Ctrl+Z` undoes.
 - The welcome screen shows the steps to a first launch: whether the engine and an IWAD were found (and what to do if

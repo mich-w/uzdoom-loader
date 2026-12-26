@@ -487,7 +487,7 @@ fn test_click_suggestion_fills_input() {
     assert!(rows[input + 1].starts_with("└──") && rows[input + 1].ends_with("──┘"), "the input box is closed:\n{}", screen);
     assert!(rows[input + 2].starts_with("┌ Suggestions"), "the suggestions have their own box:\n{}", screen);
     click_text(&mut app, 200, 24, "picked.pk3");
-    assert_shows(&render(&mut app, 200, 24), &[&format!("{}/picked.pk3", dir.display())]);
+    assert_shows(&render(&mut app, 200, 24), &[&dir.join("picked.pk3").to_string_lossy()]);
 }
 
 #[test]
@@ -897,6 +897,7 @@ fn test_console_renders_ansi_colors_without_escape_codes() {
     press(&mut app, KeyCode::Char('t'));
 }
 
+#[cfg(unix)]
 /// Open Import and replace the prefilled source with `command`.
 fn import_command(app: &mut App, command: &str) {
     press(app, KeyCode::Char('i'));
@@ -916,6 +917,7 @@ fn test_import_input_starts_with_the_game_log() {
     assert_shows(&render(&mut app, 120, 30), &["No game executable found"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn test_import_command_apply_now() {
     let mut app = app(config());
@@ -947,6 +949,7 @@ fn test_import_command_apply_now() {
     assert_shows(&render(&mut app, 120, 24), &["Imported 2 addons into the current setup", "skipped /nope/x.pk3"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn test_import_saves_profile_with_mouse_and_esc_goes_back() {
     let mut app = app(config());
@@ -963,6 +966,7 @@ fn test_import_saves_profile_with_mouse_and_esc_goes_back() {
     assert!(config.addons["/doom/mods/brutal.pk3"].enabled, "the current setup is unchanged");
 }
 
+#[cfg(unix)]
 #[test]
 fn test_paste_goes_into_text_fields_only() {
     let mut app = app(config());

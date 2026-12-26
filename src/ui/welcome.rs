@@ -49,7 +49,8 @@ pub fn welcome_lines(engine: &str, engine_found: bool, iwad: &IwadStep, folders:
         }
         IwadStep::None => {
             lines.push("  ✗ 2. Base game (IWAD): none found. Put DOOM2.WAD, or the free".to_string());
-            lines.push("       freedoom2.wad, in ~/.local/share/games/doom and pick it with [E]".to_string());
+            let place = if cfg!(windows) { "next to the game" } else { "in ~/.local/share/games/doom" };
+            lines.push(format!("       freedoom2.wad, {} and pick it with [E]", place));
         }
     }
     lines.push(match folders {
@@ -86,9 +87,9 @@ impl App {
         let in_folders = match self.welcome.take() {
             Some(check) if check.folders == folders => check.in_folders,
             _ if folders.is_empty() => Vec::new(),
-            _ => find_iwads(&folders),
+            _ => find_iwads(&folders, None),
         };
-        let mut iwads = find_iwads(&[]);
+        let mut iwads = find_iwads(&[], self.engine_dir());
         for iwad in &in_folders {
             if iwad.path.is_file() && !iwads.contains(iwad) {
                 iwads.push(iwad.clone());
@@ -108,7 +109,7 @@ impl App {
         let chosen = self.config.settings.iwad.trim();
         if !chosen.is_empty() {
             // A bare name is looked up by the engine itself.
-            return if !chosen.contains('/') || run::iwad_file(chosen).is_some() {
+            return if !crate::platform::is_path(chosen) || run::iwad_file(chosen).is_some() {
                 IwadStep::Chosen(Iwad::short_name(Path::new(chosen)))
             } else {
                 IwadStep::ChosenMissing(display_path(chosen))

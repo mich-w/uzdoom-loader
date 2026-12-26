@@ -397,16 +397,17 @@ fn test_delete_folder_no_addons() {
     assert_eq!(config.addons.len(), 3);
 }
 
+#[cfg(unix)]
 #[test]
 fn test_resolve_addon_path_keeps_symlinked_file() {
     let dir = scratch_dir("resolve");
     fs::create_dir_all(dir.join("store")).unwrap();
     fs::create_dir_all(dir.join("mods")).unwrap();
-    fs::write(dir.join("store/real.pk3"), b"").unwrap();
-    std::os::unix::fs::symlink(dir.join("store/real.pk3"), dir.join("mods/link.pk3")).unwrap();
+    fs::write(dir.join("store").join("real.pk3"), b"").unwrap();
+    std::os::unix::fs::symlink(dir.join("store").join("real.pk3"), dir.join("mods").join("link.pk3")).unwrap();
     // The parent is canonicalized ("mods/../mods"), the symlinked file itself is not.
-    let resolved = Config::resolve_addon_path(&dir.join("mods/../mods/link.pk3"));
-    assert_eq!(resolved, dir.join("mods/link.pk3"));
+    let resolved = Config::resolve_addon_path(&dir.join("mods").join("..").join("mods").join("link.pk3"));
+    assert_eq!(resolved, dir.join("mods").join("link.pk3"));
 }
 
 #[test]
@@ -437,10 +438,10 @@ mod missing_search {
     fn tree(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("uzdoom-loader-search-{}-{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("deep/er")).unwrap();
+        std::fs::create_dir_all(root.join("deep").join("er")).unwrap();
         std::fs::create_dir_all(root.join(".hidden")).unwrap();
-        std::fs::write(root.join("deep/er/moved.pk3"), b"").unwrap();
-        std::fs::write(root.join(".hidden/secret.wad"), b"").unwrap();
+        std::fs::write(root.join("deep").join("er").join("moved.pk3"), b"").unwrap();
+        std::fs::write(root.join(".hidden").join("secret.wad"), b"").unwrap();
         root
     }
 
@@ -449,7 +450,7 @@ mod missing_search {
         let root = tree("recursive");
         let names = vec!["moved.pk3".to_string(), "secret.wad".to_string(), "gone.wad".to_string()];
         let found = find_files_by_name(std::slice::from_ref(&root), &names, &AtomicBool::new(false));
-        assert_eq!(found.get("moved.pk3"), Some(&root.join("deep/er/moved.pk3")));
+        assert_eq!(found.get("moved.pk3"), Some(&root.join("deep").join("er").join("moved.pk3")));
         assert!(!found.contains_key("secret.wad"), "hidden dirs are skipped");
         assert!(!found.contains_key("gone.wad"));
     }
@@ -479,7 +480,7 @@ mod missing_search {
         assert!(result.report.contains("1/2 found"), "{}", result.report);
         let applied = config.apply_missing_search(&result);
 
-        assert_eq!(config.addons["moved.pk3"].path, root.join("deep/er/moved.pk3").to_string_lossy());
+        assert_eq!(PathBuf::from(&config.addons["moved.pk3"].path), root.join("deep").join("er").join("moved.pk3"));
         assert_eq!(applied.disabled, ["moved.pk3"]);
         assert!(!config.addons["moved.pk3"].enabled, "a file name doesn't prove it's the same addon");
         assert_eq!(config.missing_addons, vec!["gone.wad".to_string()]);
@@ -504,7 +505,7 @@ mod missing_search {
     #[test]
     fn test_apply_missing_search_skips_files_already_used() {
         let root = tree("used");
-        let found = root.join("deep/er/moved.pk3").to_string_lossy().to_string();
+        let found = root.join("deep").join("er").join("moved.pk3").to_string_lossy().to_string();
         let mut config = Config::default();
         config.addons.insert(found.clone(), AddonInfo { path: found.clone(), enabled: false });
         config.addons.insert("moved.pk3".to_string(), AddonInfo { path: "/gone/moved.pk3".to_string(), enabled: true });
@@ -599,6 +600,7 @@ fn test_expanding_tree_folder_does_not_add_scan_path() {
     assert_eq!(config.folders.len(), 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn test_normalize_scan_paths_moves_nested_entries() {
     let mut config = Config::default();
@@ -634,7 +636,7 @@ fn test_deleted_addon_under_scan_path_is_excluded_from_rescan() {
     let root = std::env::temp_dir().join(format!("uzdoom-loader-exclude-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = uzdoom_loader::platform::canonicalize(&root).unwrap();
     std::fs::write(root.join("keep.pk3"), b"").unwrap();
     std::fs::write(root.join("drop.pk3"), b"").unwrap();
 
@@ -665,11 +667,11 @@ fn test_delete_addon_outside_scan_path_is_not_excluded() {
 fn test_save_is_atomic_and_creates_dirs() {
     let dir = std::env::temp_dir().join(format!("uzdoom-loader-save-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let path = dir.join("nested/cfg.json");
+    let path = dir.join("nested").join("cfg.json");
     let mut config = Config::default();
     config.settings.post_args = "-skill 4".to_string();
     config.save(&path).unwrap();
-    assert!(!dir.join("nested/cfg.json.tmp").exists());
+    assert!(!dir.join("nested").join("cfg.json.tmp").exists());
     assert_eq!(Config::load(&path).settings.post_args, "-skill 4");
 }
 
@@ -679,22 +681,22 @@ fn test_rescan_relocates_moved_addon_and_keeps_same_named_files() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("one")).unwrap();
     std::fs::create_dir_all(root.join("two")).unwrap();
-    let root = root.canonicalize().unwrap();
-    std::fs::write(root.join("one/same.pk3"), b"").unwrap();
-    std::fs::write(root.join("two/same.pk3"), b"").unwrap();
-    std::fs::write(root.join("two/moved.wad"), b"").unwrap();
+    let root = uzdoom_loader::platform::canonicalize(&root).unwrap();
+    std::fs::write(root.join("one").join("same.pk3"), b"").unwrap();
+    std::fs::write(root.join("two").join("same.pk3"), b"").unwrap();
+    std::fs::write(root.join("two").join("moved.wad"), b"").unwrap();
 
     let mut config = Config::default();
     config.addons.insert(
         "moved.wad".to_string(),
-        AddonInfo { path: root.join("old/moved.wad").to_string_lossy().to_string(), enabled: true },
+        AddonInfo { path: root.join("old").join("moved.wad").to_string_lossy().to_string(), enabled: true },
     );
     config.addon_order.push("moved.wad".to_string());
 
     let summary = config.add_folders(std::slice::from_ref(&root));
     assert_eq!(summary.added, 2, "same-named files in different folders are both added: {:?}", summary);
     assert_eq!(summary.relocated, 1);
-    assert_eq!(config.addons["moved.wad"].path, root.join("two/moved.wad").to_string_lossy());
+    assert_eq!(config.addons["moved.wad"].path, root.join("two").join("moved.wad").to_string_lossy());
     assert!(!config.addons["moved.wad"].enabled, "a relocated addon is disabled until checked");
     assert_eq!(summary.disabled, vec!["moved.wad".to_string()]);
     let same: Vec<String> = config.addons.keys().filter(|k| k.ends_with("same.pk3")).cloned().collect();
@@ -712,8 +714,8 @@ fn test_search_reports_progress() {
     use uzdoom_loader::config::{search_missing_addons_with_progress, SearchProgress};
     let root = std::env::temp_dir().join(format!("uzdoom-loader-progress-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join("a/b")).unwrap();
-    std::fs::write(root.join("a/b/x.pk3"), b"").unwrap();
+    std::fs::create_dir_all(root.join("a").join("b")).unwrap();
+    std::fs::write(root.join("a").join("b").join("x.pk3"), b"").unwrap();
     let progress = Mutex::new(SearchProgress::default());
     let missing = vec![("key".to_string(), "x.pk3".to_string())];
     let result = search_missing_addons_with_progress(&missing, std::slice::from_ref(&root), &AtomicBool::new(false), &progress);
@@ -760,7 +762,7 @@ fn scratch_dir(name: &str) -> PathBuf {
     let dir = env::temp_dir().join(format!("uzdoom-loader-cfg-{}-{}", name, std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    uzdoom_loader::platform::canonicalize(&dir).unwrap()
 }
 
 fn backups_of(dir: &std::path::Path, prefix: &str) -> Vec<PathBuf> {
@@ -790,6 +792,7 @@ fn test_load_invalid_utf8_is_backed_up_like_bad_json() {
     assert!(config.protected_path.is_none(), "backed up, so saving is allowed");
 }
 
+#[cfg(unix)]
 #[test]
 fn test_load_unreadable_config_refuses_to_save_over_it() {
     use std::os::unix::fs::PermissionsExt;
@@ -840,9 +843,9 @@ fn test_rescan_new_file_at_relocated_addons_old_path() {
     let key = root.join("a.pk3").to_string_lossy().to_string();
     config.toggle_addon(&key);
 
-    fs::rename(root.join("a.pk3"), root.join("sub/a.pk3")).unwrap();
+    fs::rename(root.join("a.pk3"), root.join("sub").join("a.pk3")).unwrap();
     assert_eq!(config.rescan_configured_folders().relocated, 1);
-    let moved = root.join("sub/a.pk3").to_string_lossy().to_string();
+    let moved = root.join("sub").join("a.pk3").to_string_lossy().to_string();
     assert_eq!(config.addons[&key].path, moved);
     config.toggle_addon(&key); // relocating disabled it until checked
 
@@ -863,7 +866,7 @@ fn test_merge_new_file_at_relocated_addons_old_path() {
     let root = scratch_dir("reloc-merge");
     let old_path = root.join("a.pk3").to_string_lossy().to_string();
     let mut config = Config::default();
-    config.addons.insert(old_path.clone(), AddonInfo { path: root.join("sub/a.pk3").to_string_lossy().to_string(), enabled: true });
+    config.addons.insert(old_path.clone(), AddonInfo { path: root.join("sub").join("a.pk3").to_string_lossy().to_string(), enabled: true });
     config.addon_order.push(old_path.clone());
 
     let mut other = Config::default();
@@ -872,9 +875,9 @@ fn test_merge_new_file_at_relocated_addons_old_path() {
     config.merge(other);
 
     assert_eq!(config.addons.len(), 2);
-    assert_eq!(config.addons[&old_path].path, root.join("sub/a.pk3").to_string_lossy());
+    assert_eq!(config.addons[&old_path].path, root.join("sub").join("a.pk3").to_string_lossy());
     let launched: Vec<PathBuf> = config.get_ordered_enabled().into_iter().map(|(_, p)| p).collect();
-    assert_eq!(launched, vec![root.join("sub/a.pk3"), root.join("a.pk3")], "each file once");
+    assert_eq!(launched, vec![root.join("sub").join("a.pk3"), root.join("a.pk3")], "each file once");
 }
 
 #[test]
@@ -948,58 +951,59 @@ fn test_relocation_only_within_the_same_scan_path() {
     let root = scratch_dir("reloc-scope");
     fs::create_dir_all(root.join("x")).unwrap();
     fs::create_dir_all(root.join("y")).unwrap();
-    fs::write(root.join("x/maps.wad"), b"PWADx").unwrap();
+    fs::write(root.join("x").join("maps.wad"), b"PWADx").unwrap();
     let mut config = Config::default();
     config.add_folders(&[root.join("x")]);
-    let key = root.join("x/maps.wad").to_string_lossy().to_string();
+    let key = root.join("x").join("maps.wad").to_string_lossy().to_string();
     config.toggle_addon(&key);
 
     // The original disappears; an unrelated maps.wad shows up in another scan path.
-    fs::remove_file(root.join("x/maps.wad")).unwrap();
-    fs::write(root.join("y/maps.wad"), b"PWADy").unwrap();
+    fs::remove_file(root.join("x").join("maps.wad")).unwrap();
+    fs::write(root.join("y").join("maps.wad"), b"PWADy").unwrap();
     let summary = config.add_folders(&[root.join("y")]);
     assert_eq!((summary.added, summary.relocated), (1, 0), "{:?}", summary);
-    assert_eq!(config.addons[&key].path, root.join("x/maps.wad").to_string_lossy(), "missing addon untouched");
-    assert!(config.get_ordered_enabled().iter().all(|(_, p)| *p != root.join("y/maps.wad")), "unrelated file not launched");
+    assert_eq!(config.addons[&key].path, root.join("x").join("maps.wad").to_string_lossy(), "missing addon untouched");
+    assert!(config.get_ordered_enabled().iter().all(|(_, p)| *p != root.join("y").join("maps.wad")), "unrelated file not launched");
 }
 
 #[test]
 fn test_load_reports_relocated_addons_it_disabled() {
     let root = scratch_dir("reloc-load");
-    fs::create_dir_all(root.join("mods/new")).unwrap();
-    fs::write(root.join("mods/new/a.pk3"), b"").unwrap();
+    fs::create_dir_all(root.join("mods").join("new")).unwrap();
+    fs::write(root.join("mods").join("new").join("a.pk3"), b"").unwrap();
     let mut config = Config::default();
     config.folders.insert(root.join("mods").to_string_lossy().to_string(), FolderInfo { expanded: true, selected: false });
-    let old = root.join("mods/old/a.pk3").to_string_lossy().to_string();
+    let old = root.join("mods").join("old").join("a.pk3").to_string_lossy().to_string();
     config.addons.insert(old.clone(), AddonInfo { path: old.clone(), enabled: true });
     config.addon_order.push(old.clone());
     let file = root.join("cfg.json");
     config.save(&file).unwrap();
 
     let loaded = Config::load(&file);
-    assert_eq!(loaded.addons[&old].path, root.join("mods/new/a.pk3").to_string_lossy());
+    assert_eq!(loaded.addons[&old].path, root.join("mods").join("new").join("a.pk3").to_string_lossy());
     assert!(!loaded.addons[&old].enabled);
     let warning = loaded.load_warning.expect("the user is told");
     assert!(warning.contains("a.pk3"), "{}", warning);
 }
 
+#[cfg(unix)]
 #[test]
 fn test_scan_picks_up_symlinked_addon_files() {
     let root = scratch_dir("symlink-scan");
     fs::create_dir_all(root.join("store")).unwrap();
     fs::create_dir_all(root.join("mods")).unwrap();
-    fs::write(root.join("store/real.pk3"), b"").unwrap();
-    std::os::unix::fs::symlink(root.join("store/real.pk3"), root.join("mods/link.pk3")).unwrap();
+    fs::write(root.join("store").join("real.pk3"), b"").unwrap();
+    std::os::unix::fs::symlink(root.join("store").join("real.pk3"), root.join("mods").join("link.pk3")).unwrap();
     let mut config = Config::default();
     let summary = config.add_folders(&[root.join("mods")]);
     assert_eq!(summary.added, 1);
-    let link = root.join("mods/link.pk3").to_string_lossy().to_string();
+    let link = root.join("mods").join("link.pk3").to_string_lossy().to_string();
     assert!(config.key_for_path(&link).is_some(), "added as the link: {:?}", config.addons.keys().collect::<Vec<_>>());
 
     // The missing-addon search finds symlinked files too.
     use std::sync::atomic::AtomicBool;
     let found = uzdoom_loader::config::find_files_by_name(&[root.join("mods")], &["link.pk3".to_string()], &AtomicBool::new(false));
-    assert_eq!(found.get("link.pk3"), Some(&root.join("mods/link.pk3")));
+    assert_eq!(found.get("link.pk3"), Some(&root.join("mods").join("link.pk3")));
 }
 
 #[test]
@@ -1015,11 +1019,12 @@ fn test_load_clamps_out_of_range_skill() {
     assert_eq!(config.profiles["p"].settings.skill, Some(5));
 }
 
+#[cfg(unix)]
 #[test]
 fn test_save_keeps_a_symlinked_config_a_symlink() {
     let dir = scratch_dir("symlink-save");
     fs::create_dir_all(dir.join("synced")).unwrap();
-    Config::default().save(&dir.join("synced/config.json")).unwrap();
+    Config::default().save(&dir.join("synced").join("config.json")).unwrap();
     std::os::unix::fs::symlink("synced/config.json", dir.join("config.json")).unwrap();
 
     let mut config = Config::load(&dir.join("config.json"));
@@ -1027,16 +1032,17 @@ fn test_save_keeps_a_symlinked_config_a_symlink() {
     config.save(&dir.join("config.json")).unwrap();
 
     assert!(fs::symlink_metadata(dir.join("config.json")).unwrap().file_type().is_symlink(), "link replaced");
-    assert!(fs::read_to_string(dir.join("synced/config.json")).unwrap().contains("+changed"));
-    assert!(!dir.join("synced/config.json.tmp").exists() && !dir.join("config.json.tmp").exists());
+    assert!(fs::read_to_string(dir.join("synced").join("config.json")).unwrap().contains("+changed"));
+    assert!(!dir.join("synced").join("config.json.tmp").exists() && !dir.join("config.json.tmp").exists());
 
     // A dangling link is followed too (the target is created).
     std::os::unix::fs::symlink("synced/new.json", dir.join("new.json")).unwrap();
     config.save(&dir.join("new.json")).unwrap();
     assert!(fs::symlink_metadata(dir.join("new.json")).unwrap().file_type().is_symlink());
-    assert!(dir.join("synced/new.json").is_file());
+    assert!(dir.join("synced").join("new.json").is_file());
 }
 
+#[cfg(unix)]
 #[test]
 fn test_normalize_scan_paths_merges_spellings_of_one_folder() {
     let mut config = Config::default();

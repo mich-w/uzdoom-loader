@@ -26,7 +26,7 @@ impl App {
             _ => {
                 if crate::input::edit_text(&mut mode.input, &mut mode.cursor, key) == Edit::Changed {
                     mode.error = None;
-                    if key.code == KeyCode::Char('/') {
+                    if matches!(key.code, KeyCode::Char(c) if std::path::is_separator(c)) {
                         mode.restart_path();
                     }
                     mode.refresh_suggestions();
@@ -452,7 +452,7 @@ impl App {
         if !accepts_text {
             return;
         }
-        let mut text = text.replace("\\\r\n", " ").replace("\\\n", " ");
+        let mut text = crate::platform::join_continued_lines(text);
         if matches!(&self.popup, Some(Popup::Import(p)) if p.imported.is_none()) {
             text = crate::import::script_to_line(&text);
         }

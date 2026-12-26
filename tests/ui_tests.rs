@@ -205,6 +205,7 @@ fn test_config_save_load_preserves_order() {
     let _ = std::fs::remove_file(&tmp_path);
 }
 
+#[cfg(unix)]
 #[test]
 fn test_config_save_load_preserves_folders() {
     let mut config = sample_config();

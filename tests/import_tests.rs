@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use uzdoom_loader::config::{AddonInfo, Config};
-use uzdoom_loader::import::{parse_command, parse_log, parse_source, Imported};
+use uzdoom_loader::import::{parse_command, parse_log};
+#[cfg(unix)]
+use uzdoom_loader::import::{parse_source, Imported};
 
 fn temp_dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("uzdoom-loader-import-{}-{}", name, std::process::id()));
@@ -16,6 +18,7 @@ fn paths(v: &[&str]) -> Vec<PathBuf> {
     v.iter().map(PathBuf::from).collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn test_flatpak_command_with_wrapper_forwarding_and_post_args() {
     let cmd = "DXVK_HUD=1 prime-run flatpak run --branch=stable --file-forwarding org.zdoom.UZDoom \
@@ -39,6 +42,7 @@ fn test_flatpak_command_with_wrapper_forwarding_and_post_args() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn test_plain_command_with_bare_files_and_relative_paths() {
     // From a real shell history: files without -file, one relative to the current folder.
@@ -51,6 +55,7 @@ fn test_plain_command_with_bare_files_and_relative_paths() {
     assert_eq!(imported.files, paths(&["/home/u/Pobrane/EDAY VANILLA .pk3", "/usr/share/games/pb/Project_Brutality-master.pk3"]));
 }
 
+#[cfg(unix)]
 #[test]
 fn test_several_file_groups_and_custom_engine_path() {
     let imported = parse_command("/opt/doom/uzdoom -file a.pk3 -skill 3 -file b.wad c.pk3", Path::new("/m")).unwrap();
@@ -59,6 +64,7 @@ fn test_several_file_groups_and_custom_engine_path() {
     assert_eq!(imported.skill, Some(Some(3)));
 }
 
+#[cfg(unix)]
 #[test]
 fn test_console_line_and_unknown_engine() {
     let imported = parse_command("$ [FAKE] gamemoderun gzdoom -file /m/a.pk3", Path::new("/")).unwrap();
@@ -72,6 +78,7 @@ fn test_console_line_and_unknown_engine() {
     assert!(parse_command("gzdoom -file 'unterminated", Path::new("/")).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn test_script_uses_last_engine_line_and_its_folder() {
     let d = temp_dir("script");
@@ -104,7 +111,7 @@ fn test_engine_log_lists_addons_after_the_iwad() {
         I_Init: Setting up machine state.\n";
     let imported = parse_log(log).unwrap();
     assert_eq!(imported.source, "engine log");
-    assert_eq!(imported.iwad.as_deref(), Some("/steam/Doom 2/base/DOOM2.WAD"));
+    assert_eq!(imported.iwad.as_deref().map(Path::new), Some(Path::new("/steam/Doom 2/base/DOOM2.WAD")));
     assert_eq!(
         imported.files,
         paths(&["/media/DOOM Pack/Lexicon 1.1/lexicon-base-v1.1.pk3", "/media/DOOM Pack/KETX, BUILD/pb_staging.pk3"])
@@ -159,6 +166,7 @@ fn test_import_setup_builds_a_profile_without_changing_the_current_setup() {
     assert_eq!(config.settings.skill, Some(2));
 }
 
+#[cfg(unix)]
 #[test]
 fn test_relative_paths_are_found_among_addons_and_in_scan_paths() {
     let dir = temp_dir("locate");
@@ -230,7 +238,7 @@ fn test_import_keeps_an_addon_relocated_by_its_scan_disabled() {
 
     let imported = parse_command(&format!("uzdoom -file {}", dir.join("mods/new.pk3").display()), &dir).unwrap();
     let result = config.import_setup(&imported);
-    assert_eq!(config.addons[&old].path, dir.join("mods/other/maps.wad").to_string_lossy(), "relocated by the scan");
+    assert_eq!(config.addons[&old].path, dir.join("mods").join("other").join("maps.wad").to_string_lossy(), "relocated by the scan");
     assert!(!config.addons[&old].enabled, "a different file with the same name stays off");
     assert_eq!(result.disabled, ["maps.wad"]);
     let _ = std::fs::remove_dir_all(&dir);
@@ -249,6 +257,7 @@ fn test_script_ending_with_exit_still_uses_the_engine_line() {
     assert_eq!(imported.executable.as_deref(), Some("mydoom"));
 }
 
+#[cfg(unix)]
 #[test]
 fn test_cd_statements_and_relative_programs() {
     let home = uzdoom_loader::input::expand_path("~");
@@ -284,6 +293,7 @@ fn test_flatpak_command_forms() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn test_quoted_script_path_with_spaces_is_read() {
     let d = temp_dir("quoted");
@@ -297,6 +307,7 @@ fn test_quoted_script_path_with_spaces_is_read() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+#[cfg(unix)]
 #[test]
 fn test_pasted_script_keeps_its_lines_apart() {
     let line = uzdoom_loader::import::script_to_line(
@@ -315,7 +326,7 @@ fn test_log_keeps_addons_next_to_a_native_engine_and_skips_engine_files() {
         adding /home/u/.config/gzdoom/autoload/hud.pk3, 3 lumps\n\
         adding /opt/gzdoom/brutalv21.pk3, 900 lumps\n";
     let imported = parse_log(log).unwrap();
-    assert_eq!(imported.iwad.as_deref(), Some("/opt/gzdoom/DOOM2.WAD"));
+    assert_eq!(imported.iwad.as_deref().map(Path::new), Some(Path::new("/opt/gzdoom/DOOM2.WAD")));
     assert_eq!(imported.files, paths(&["/opt/gzdoom/brutalv21.pk3"]));
 
     // An IWAD the Flatpak brings itself is found by name.

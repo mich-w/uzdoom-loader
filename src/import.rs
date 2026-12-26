@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::engine::{flatpak_engine, FLATPAK_PREFIX};
+use crate::platform;
 use crate::utils::KNOWN_ENGINES;
 
 /// A setup read from a command or a log. `None` fields are not part of the source and stay as they are.
@@ -50,7 +51,7 @@ pub fn parse_source(input: &str, cwd: &Path) -> Result<Imported, String> {
         return Err("Nothing to import: type a launch command or the path of a script or log".to_string());
     }
     let file = (!input.contains('\n'))
-        .then(|| match shlex::split(input).as_deref() {
+        .then(|| match platform::split(input).as_deref() {
             Some([one]) => Some(crate::input::expand_path(one)),
             _ => None,
         })
@@ -102,6 +103,10 @@ pub fn parse_log(text: &str) -> Option<Imported> {
         if let Some(real) = crate::engine::portal_doc_id(path).and_then(|id| host.get(&id)) {
             *path = real.clone();
         }
+        if cfg!(windows) {
+            // The engine writes `C:/Doom/a.pk3`: the same spelling as everywhere else here.
+            *path = path.components().collect();
+        }
     }
     // Files before the IWAD are the engine's own (and resources it loads for that IWAD).
     let iwad_index = loaded.iter().position(|p| is_iwad_name(p));
@@ -123,15 +128,15 @@ fn is_iwad_name(path: &Path) -> bool {
 /// `[FAKE] ` dropped) split at `;`, `&&`, `||`, `|` and `&`, without leading shell keywords. A line
 /// that can't be split (unmatched quote) is an `Err` with its text.
 fn statements(text: &str) -> Vec<Result<Vec<String>, String>> {
-    let joined = text.replace("\\\r\n", " ").replace("\\\n", " ");
+    let joined = platform::join_continued_lines(text);
     let mut out = Vec::new();
     for line in joined.lines().map(str::trim) {
         let line = line.strip_prefix("$ ").unwrap_or(line);
         let line = line.strip_prefix("[FAKE] ").unwrap_or(line);
-        if line.is_empty() || line.starts_with('#') {
+        if line.is_empty() || is_comment(line) {
             continue;
         }
-        let Some(tokens) = shlex::split(line) else {
+        let Some(tokens) = platform::split(line) else {
             out.push(Err(line.to_string()));
             continue;
         };
@@ -156,6 +161,9 @@ fn statements(text: &str) -> Vec<Result<Vec<String>, String>> {
                 while tokens.first().is_some_and(|t| SKIP.contains(&t.as_str())) {
                     tokens.remove(0);
                 }
+                if cfg!(windows) {
+                    drop_start(&mut tokens);
+                }
                 tokens
             })
         })
@@ -163,20 +171,66 @@ fn statements(text: &str) -> Vec<Result<Vec<String>, String>> {
         .collect()
 }
 
+fn is_comment(line: &str) -> bool {
+    let batch = || {
+        let line = line.trim_start_matches('@').to_ascii_lowercase();
+        line.starts_with("::") || line == "rem" || line.starts_with("rem ")
+    };
+    line.starts_with('#') || cfg!(windows) && batch()
+}
+
+/// Drop `call` and `start "title" /options` before the program of a Windows command.
+fn drop_start(tokens: &mut Vec<String>) {
+    let is = |t: &String, word: &str| t.trim_start_matches('@').eq_ignore_ascii_case(word);
+    if tokens.first().is_some_and(|t| is(t, "call")) {
+        tokens.remove(0);
+    }
+    if tokens.first().is_some_and(|t| is(t, "start")) {
+        let options = tokens[1..].iter().take_while(|t| t.is_empty() || t.starts_with('/')).count();
+        let program = known_engine_index(tokens).unwrap_or(1 + options);
+        tokens.drain(..program);
+    }
+}
+
+/// A batch file's `%~dp0` (its own folder) and `%NAME%` variables replaced; unknown ones stay.
+pub fn expand_batch_variables(text: &str, dir: &Path) -> String {
+    let text = text.replace("%~dp0", &format!("{}\\", dir.display()));
+    let mut parts = text.split('%');
+    let mut out = parts.next().unwrap_or_default().to_string();
+    // Whether the text before `part` ended with a `%` that can open a name.
+    let mut opens = true;
+    for part in parts {
+        match std::env::var(part).ok().filter(|_| opens && !part.is_empty()) {
+            Some(value) => {
+                out.push_str(&value);
+                opens = false;
+            }
+            None => {
+                if opens {
+                    out.push('%');
+                }
+                out.push_str(part);
+                opens = true;
+            }
+        }
+    }
+    out
+}
+
 /// Several lines as one: each line re-quoted on its own (so a comment can't swallow the next line),
 /// joined with ` ; `; comment and blank lines dropped. `parse_command` reads it back as statements.
 pub fn script_to_line(text: &str) -> String {
-    let joined = text.replace("\\\r\n", " ").replace("\\\n", " ");
+    let joined = platform::join_continued_lines(text);
     joined
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(|line| match shlex::split(line) {
+        .filter(|l| !l.is_empty() && !is_comment(l))
+        .map(|line| match platform::split(line) {
             Some(tokens) => tokens
                 .iter()
                 .map(|t| match t.as_str() {
                     ";" | "&&" | "||" | "|" | "&" => t.clone(),
-                    _ => shlex::try_quote(t).map(|q| q.into_owned()).unwrap_or_else(|_| t.clone()),
+                    _ => platform::quote(t),
                 })
                 .collect::<Vec<_>>()
                 .join(" "),
@@ -190,7 +244,8 @@ pub fn script_to_line(text: &str) -> String {
 /// `flatpak run`) is used, else the last one that loads files, else the last one; `cd` before it
 /// changes where relative paths are read from.
 pub fn parse_command(text: &str, cwd: &Path) -> Result<Imported, String> {
-    let statements = statements(text);
+    let expanded = if cfg!(windows) { expand_batch_variables(text, cwd) } else { text.to_string() };
+    let statements = statements(&expanded);
     let loads_files = |t: &Vec<String>| {
         t.iter().any(|a| {
             let a = a.to_ascii_lowercase();
@@ -207,7 +262,7 @@ pub fn parse_command(text: &str, cwd: &Path) -> Result<Imported, String> {
         Ok(tokens) => tokens.clone(),
         Err(line) => return Err(format!("Can't split the command (unmatched quote?): {}", line)),
     };
-    let line = shlex::try_join(tokens.iter().map(String::as_str)).unwrap_or_else(|_| tokens.join(" "));
+    let line = tokens.iter().map(|t| platform::quote(t)).collect::<Vec<_>>().join(" ");
     let Some(engine) = known_engine_index(&tokens).or_else(|| fallback_engine_index(&tokens)) else {
         return Err(format!("No game executable found in: {}", line));
     };
@@ -218,7 +273,8 @@ pub fn parse_command(text: &str, cwd: &Path) -> Result<Imported, String> {
         if !matches!(tokens.first().map(String::as_str), Some("cd" | "pushd")) {
             continue;
         }
-        match tokens.get(1).map(String::as_str) {
+        // `cd /d D:\Games` on Windows.
+        match tokens[1..].iter().map(String::as_str).find(|t| !(cfg!(windows) && t.eq_ignore_ascii_case("/d"))) {
             None | Some("~") => dir = crate::input::expand_path("~"),
             // cd "$(dirname "$0")" and the like: the script's folder.
             Some(t) if t.contains("$0") || t.contains("${0") => dir = cwd.to_path_buf(),
@@ -293,7 +349,7 @@ pub fn parse_command(text: &str, cwd: &Path) -> Result<Imported, String> {
 /// A path from a command: `~`, `$HOME` and absolute paths as they are, relative ones from `dir`.
 fn resolve(s: &str, dir: &Path) -> PathBuf {
     let s = match s.strip_prefix("$HOME").or_else(|| s.strip_prefix("${HOME}")) {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("~{}", rest),
+        Some(rest) if rest.is_empty() || rest.starts_with(std::path::is_separator) => format!("~{}", rest),
         _ => s.to_string(),
     };
     if s.starts_with('~') || Path::new(&s).is_absolute() {
@@ -306,7 +362,7 @@ fn resolve(s: &str, dir: &Path) -> PathBuf {
 
 /// A program: a relative path (`./gzdoom`, `bin/run`) from `dir`; a bare name stays for `PATH`.
 fn resolve_program(program: &str, dir: &Path) -> String {
-    if program.contains('/') && !program.starts_with('-') {
+    if platform::is_path(program) && !program.starts_with('-') {
         resolve(program, dir).to_string_lossy().into_owned()
     } else {
         program.to_string()
@@ -369,7 +425,7 @@ fn is_env_assignment(token: &str) -> bool {
 
 /// Tokens back into one shell-quoted string (`NAME=value` keeps its name unquoted).
 fn join(tokens: Vec<&String>) -> String {
-    let quote = |t: &str| shlex::try_quote(t).map(|q| q.into_owned()).unwrap_or_else(|_| t.to_string());
+    let quote = platform::quote;
     tokens
         .iter()
         .map(|t| match t.split_once('=') {

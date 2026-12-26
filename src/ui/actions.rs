@@ -541,7 +541,7 @@ impl App {
             iwads.push(PathBuf::from(self.config.settings.iwad.trim()));
         }
         let roots: Vec<PathBuf> = self.config.folders.keys().map(PathBuf::from).collect();
-        iwads.extend(crate::iwad::find_iwads(&roots).into_iter().map(|i| i.path));
+        iwads.extend(crate::iwad::find_iwads(&roots, self.engine_dir()).into_iter().map(|i| i.path));
         iwads
     }
 
@@ -918,7 +918,7 @@ impl App {
     pub(super) fn action_launch_config(&mut self) {
         let settings = &self.config.settings;
         let roots: Vec<PathBuf> = self.config.folders.keys().map(PathBuf::from).collect();
-        let iwads = crate::iwad::find_iwads(&roots);
+        let iwads = crate::iwad::find_iwads(&roots, self.engine_dir());
         let current = settings.iwad.trim().to_string();
         let (iwad_choice, custom_iwad) = match iwads.iter().position(|i| i.path == Path::new(&current)) {
             _ if current.is_empty() => (0, String::new()),

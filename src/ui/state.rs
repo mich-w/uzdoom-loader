@@ -390,7 +390,7 @@ impl App {
     /// Split path input into (directory to list, file name prefix to match).
     pub(super) fn parse_path_parts(input: &str) -> (PathBuf, String) {
         let expanded = crate::input::expand_path(input);
-        if input.ends_with(std::path::MAIN_SEPARATOR) || input == "~" {
+        if input.ends_with(std::path::is_separator) || input == "~" {
             return (expanded, String::new());
         }
         let pattern = expanded
@@ -750,10 +750,21 @@ impl App {
         })
     }
 
+    /// The game's own folder (where people put their IWADs, mostly on Windows), if it is known.
+    pub(super) fn engine_dir(&self) -> Option<PathBuf> {
+        crate::engine::locate(&self.game_exec())?.parent().map(Path::to_path_buf)
+    }
+
     /// The engines' save folders and any `-savedir` used in `launches`.
     pub(super) fn all_save_dirs(&self, launches: &[crate::history::Launch]) -> Vec<PathBuf> {
         let mut dirs = self.save_dirs.clone();
         dirs.extend(launches.iter().filter_map(|l| crate::history::savedir_arg(&l.settings)));
+        let engines = launches.iter().map(|l| l.executable.clone()).chain([self.game_exec()]);
+        for dir in engines.filter_map(|exec| crate::history::portable_save_dir(&exec)) {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
         dirs
     }
 
@@ -781,7 +792,13 @@ impl App {
             None => run::LaunchCommand::new(&self.config.settings, &exec, &selected),
         };
         let command = match command {
-            Ok(command) => command,
+            // On Windows engines only write their output when asked to.
+            Ok(mut command) => {
+                if cfg!(windows) && !command.args.iter().any(|a| a == "-stdout") {
+                    command.args.push("-stdout".to_string());
+                }
+                command
+            }
             Err(e) => {
                 self.message = format!("Not launched: {} (fix it in Launch Options, E)", e);
                 return;

@@ -8,6 +8,7 @@ pub mod import;
 pub mod input;
 pub mod iwad;
 pub mod log;
+pub mod platform;
 pub mod run;
 pub mod savegame;
 pub mod types;

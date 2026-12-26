@@ -4,7 +4,7 @@ Terminal UI addon manager for **UZDoom** / **GZDoom** (Doom source ports). It ke
 WAD/PK3 addons grouped by folder, lets you enable them and set their load order in a tree view,
 then launches the game with the enabled addons and shows its output in a Console tab.
 
-Single Rust crate (edition 2021), Linux-first. No network, no database: all state is one JSON file.
+Single Rust crate (edition 2021), Linux-first; Windows is supported too (experimental). No network, no database: all state is one JSON file.
 
 ## Commands
 
@@ -71,6 +71,8 @@ src/
   savegame.rs savegame inspector: zip/WAD readers (miniz_oxide inflate), ACS modules of a save vs. addons
   import.rs  parse a launch command / script / engine log (`adding …, N lumps`) into `Imported`
   engine.rs  engine installs (PATH, Flatpak, Snap), Launcher, file forwarding, sandbox access warnings
+  platform.rs what differs between Linux and Windows: user folders, finding executables, splitting/quoting command
+             lines, starting, stopping and replacing processes, local time
   run.rs     config_path(), launch command building, real + fake game process spawning
   iwad.rs    IWAD detection (header check, standard dirs, scan paths) and game titles
   input.rs   edit_text() single-line editing (char-index cursor), expand_path() (~ and relative paths)
@@ -105,6 +107,8 @@ tests/
   savegame_tests.rs zip/WAD reading, ACS libraries, module matching, nearby search
   common/mod.rs    test helpers: write_zip, write_wad, write_save (also used by examples/screenshots.rs)
   ansi_tests.rs    SGR colors (named, 256, truecolor), modifiers, dropped escapes, carriage returns
+  platform_tests.rs Windows quoting, `\\?\` prefixes, Steam libraries (pure functions, run everywhere)
+  windows_tests.rs only on Windows: folders, engine detection, .bat import, starting and stopping processes
   engine_tests.rs  Flatpak ids / Snap paths, flatpak launch with @@ forwarding, permission parsing, snap access
 packaging/
   PKGBUILD         pacman package built from the checkout's last commit (`cd packaging && makepkg -si`)
@@ -461,6 +465,30 @@ returned an error.
 | Launch warning                | `←→`/`Tab` button · `Enter` run (Launch anyway / Inspect save / Cancel) · `Esc` cancel            |
 | Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: type profile name · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |
 | Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · one click on a folder arrow or checkbox · drag a folder or addon to reorder · double-click toggles / loads a profile · click outside menu/help closes it |
+
+## Windows
+
+`src/platform.rs` holds everything with `#[cfg(windows)]`; elsewhere use `cfg!(windows)` for a different value or place.
+Never use `$HOME`, `contains('/')`, `shlex` or `fs::canonicalize` directly: use `platform::home_dir()`, `is_path()`, `split()`
+/ `quote()` and `canonicalize()` (std's gives `\\?\C:\...`). `expand_path()` turns `/` into `\`, because paths are compared
+as text.
+
+- Engines write to stdout only with `-stdout` (`start_game` adds it).
+- Processes are stopped with `taskkill /T`, first asking the windows to close, then with `/F`. A process can't be replaced:
+  `--launch` starts the game and ends.
+- Tests with `sh`, symlinks, permissions or literal `/unix/paths` are `#[cfg(unix)]`; Windows ones are in `windows_tests.rs`.
+- CI runs clippy and the tests on Windows (`check.yml`). On Linux they run under Wine:
+
+```bash
+rustup target add x86_64-pc-windows-gnullvm     # linker: llvm-mingw (github.com/mstorsjo/llvm-mingw), its bin/ in PATH
+export WINEPREFIX=/tmp/uzl-wine                 # Wine links Documents etc. to the real folders: replace those links
+CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang \
+CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS="-C target-feature=+crt-static" \
+CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUNNER=wine \
+cargo test --lib --bins --tests --target x86_64-pc-windows-gnullvm
+```
+
+Wine's console doesn't pass on the TUI's escape codes properly: to look at the screen, use a real Windows terminal.
 
 ## Conventions
 

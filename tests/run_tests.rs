@@ -78,6 +78,7 @@ fn test_launch_command_env_only() {
     assert!(cmd.args.is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn test_launch_command_display_quotes() {
     let cmd = LaunchCommand::new(&settings("", ""), "uzdoom", &addons()).unwrap();
@@ -90,6 +91,7 @@ fn log_path(name: &str) -> PathBuf {
         .join(name)
 }
 
+#[cfg(unix)]
 fn sh(script: &str) -> LaunchCommand {
     LaunchCommand {
         env: vec![("UZL_TEST".to_string(), "env-ok".to_string())],
@@ -112,6 +114,7 @@ fn collect(game: &GameProcess) -> (Vec<String>, Option<(String, bool)>) {
     (lines, None)
 }
 
+#[cfg(unix)]
 #[test]
 fn test_spawn_game_process_output_and_clean_exit() {
     let path = log_path("clean.log");
@@ -124,6 +127,7 @@ fn test_spawn_game_process_output_and_clean_exit() {
     assert!(std::fs::read_to_string(&path).unwrap().contains("out"));
 }
 
+#[cfg(unix)]
 #[test]
 fn test_spawn_game_process_failure_status() {
     let game = spawn_game_process(&sh("echo boom; exit 3"), "Test", &log_path("fail.log"));
@@ -148,6 +152,7 @@ fn test_spawn_game_process_missing_binary() {
     assert!(message.starts_with("Failed to start Test"), "{}", message);
 }
 
+#[cfg(unix)]
 #[test]
 fn test_spawn_game_process_stop() {
     let game = spawn_game_process(&sh("echo started; sleep 30"), "Test", &log_path("stop.log"));
@@ -198,6 +203,7 @@ fn test_launch_command_iwad_skill_warp() {
     );
 }
 
+#[cfg(unix)]
 /// Run `script` through a wrapper that forks it (no `exec`), as launcher scripts, systemd-inhibit or
 /// firejail do; the forked "game" touches `marker` if it survives `delay` seconds.
 fn forking_wrapper(name: &str, game: &str) -> (LaunchCommand, PathBuf) {
@@ -209,6 +215,7 @@ fn forking_wrapper(name: &str, game: &str) -> (LaunchCommand, PathBuf) {
     (sh(&script), marker)
 }
 
+#[cfg(unix)]
 #[test]
 fn test_stop_kills_forked_grandchild() {
     let (cmd, marker) = forking_wrapper("fork-term", "sleep 1");
@@ -221,6 +228,7 @@ fn test_stop_kills_forked_grandchild() {
     assert!(!marker.exists(), "the forked game survived stop()");
 }
 
+#[cfg(unix)]
 #[test]
 fn test_stop_kills_grandchild_ignoring_sigterm() {
     use uzdoom_loader::types::GAME_STOP_GRACE_MS;
@@ -241,13 +249,14 @@ fn test_stop_kills_grandchild_ignoring_sigterm() {
 fn test_launch_command_unmatched_quote_is_an_error() {
     let error = LaunchCommand::new(&settings("prime-run", "+name \"Doom guy"), "uzdoom", &[]).unwrap_err();
     assert!(error.starts_with("Post args") && error.contains("unmatched quote"), "{}", error);
-    let error = LaunchCommand::new(&settings("DXVK_HUD=1 'mangohud", ""), "uzdoom", &[]).unwrap_err();
+    let error = LaunchCommand::new(&settings("DXVK_HUD=1 \"mangohud", ""), "uzdoom", &[]).unwrap_err();
     assert!(error.starts_with("Pre args"), "{}", error);
 }
 
+#[cfg(unix)]
 #[test]
 fn test_launch_command_expands_tilde_like_find_in_path() {
-    let home = std::env::var("HOME").unwrap();
+    let home = uzdoom_loader::platform::home_dir().unwrap().to_string_lossy().to_string();
     let cmd = LaunchCommand::new(&settings("~/bin/wrap", ""), "~/games/gzdoom", &[]).unwrap();
     assert_eq!(cmd.program, format!("{}/bin/wrap", home));
     assert_eq!(cmd.args, vec![format!("{}/games/gzdoom", home)]);

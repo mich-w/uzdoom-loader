@@ -22,3 +22,23 @@ jobs:
           key: cargo-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - run: ./scripts/check.sh
+
+  check-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-windows-${{ hashFiles('Cargo.lock') }}
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: rustup default stable
+      # Without the examples: the screenshots are only drawn on Linux.
+      - run: cargo clippy --lib --bins --tests -- -D warnings
+      - run: cargo test --lib --bins --tests
+        env:
+          # The default has a short name in it (RUNNER~1), which paths in the tests are not compared with.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}

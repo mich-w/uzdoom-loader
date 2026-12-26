@@ -97,10 +97,18 @@ pub fn finish(path: &Path, started: u64, ended: u64, exit: &str) -> std::io::Res
 
 /// Where engines keep their saves: their config and data folders, native and Flatpak.
 pub fn save_dirs() -> Vec<PathBuf> {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+    let Some(home) = crate::platform::home_dir() else {
         return Vec::new();
     };
     let mut dirs = Vec::new();
+    if cfg!(windows) {
+        for engine in crate::utils::KNOWN_ENGINES {
+            dirs.push(home.join("Saved Games").join(engine));
+            dirs.push(home.join("Documents").join("My Games").join(engine));
+        }
+        dirs.extend(crate::engine::detect_engines().iter().filter_map(|e| portable_save_dir(&e.exec)));
+        return dirs;
+    }
     for engine in crate::utils::KNOWN_ENGINES {
         dirs.push(home.join(".config").join(engine));
         dirs.push(home.join(".local/share/games").join(engine));
@@ -121,9 +129,15 @@ pub fn save_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// Where a portable engine on Windows keeps its saves: `Save` next to the executable.
+pub fn portable_save_dir(exec: &str) -> Option<PathBuf> {
+    let exec = crate::engine::locate(exec).filter(|_| cfg!(windows))?;
+    Some(exec.with_file_name("Save"))
+}
+
 /// The folder given with `-savedir` in `post_args`, if any.
 pub fn savedir_arg(settings: &Settings) -> Option<PathBuf> {
-    let args = shlex::split(&settings.post_args)?;
+    let args = crate::platform::split(&settings.post_args)?;
     let i = args.iter().position(|a| a.eq_ignore_ascii_case("-savedir"))?;
     args.get(i + 1).map(|d| crate::input::expand_path(d))
 }
@@ -188,20 +202,10 @@ pub fn to_imported(launch: &Launch) -> crate::import::Imported {
 
 /// Local time as `YYYY-MM-DD HH:MM`.
 pub fn format_time(secs: u64) -> String {
-    let t = secs as libc::time_t;
-    // SAFETY: localtime_r only writes the tm we pass; a zeroed tm is a valid value.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
-        return secs.to_string();
+    match crate::platform::local_time(secs) {
+        Some([year, month, day, hour, minute]) => format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}"),
+        None => secs.to_string(),
     }
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min
-    )
 }
 
 /// `HH:MM` of `end`, or its full date when it's another day than `start`.

@@ -89,7 +89,7 @@ pub fn edit_text(text: &mut String, cursor: &mut usize, key: KeyEvent) -> Edit {
 }
 
 fn is_word_break(c: char) -> bool {
-    c.is_whitespace() || c == '/' || c == '-' || c == '_' || c == '.'
+    c.is_whitespace() || std::path::is_separator(c) || c == '-' || c == '_' || c == '.'
 }
 
 fn word_start(chars: &[char], cursor: usize) -> usize {
@@ -114,19 +114,21 @@ fn word_end(chars: &[char], cursor: usize) -> usize {
     i
 }
 
-/// Expand a leading `~` / `~/` to `$HOME` and make relative paths absolute (against the current dir).
+/// Expand a leading `~` / `~/` to the home folder and make relative paths absolute (against the current dir).
 pub fn expand_path(input: &str) -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/".to_string());
+    let home = || crate::platform::home_dir().unwrap_or_else(|| PathBuf::from("/"));
     let expanded = if input == "~" {
-        PathBuf::from(home)
-    } else if let Some(rest) = input.strip_prefix("~/") {
-        PathBuf::from(home).join(rest)
+        home()
+    } else if let Some(rest) = input.strip_prefix('~').and_then(|r| r.strip_prefix(std::path::is_separator)) {
+        home().join(rest)
     } else {
         PathBuf::from(input)
     };
-    if expanded.is_relative() {
+    let absolute = if expanded.is_relative() {
         std::env::current_dir().unwrap_or_default().join(expanded)
     } else {
         expanded
-    }
+    };
+    // `C:/Doom/a.pk3` and `C:\Doom\a.pk3` are one file: collecting the components leaves only `\`.
+    if cfg!(windows) { absolute.components().collect() } else { absolute }
 }

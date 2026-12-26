@@ -48,6 +48,8 @@ impl Engine {
         };
         let label = label(&self.exec, &self.sandbox);
         match &self.sandbox {
+            // An engine that isn't in `PATH` is chosen by its path: don't show that twice.
+            Sandbox::None if crate::platform::is_path(&self.exec) => format!("{} - {}", label, place(&self.path)),
             Sandbox::None => format!("{} - {}", self.exec, place(&self.path)),
             Sandbox::Flatpak(app_id) => format!("{} - {}", label, app_id),
             Sandbox::Snap(_) => format!("{} - {}", label, place(&self.path)),
@@ -95,7 +97,7 @@ pub fn flatpak_export_dirs() -> Vec<PathBuf> {
         let data = std::env::var_os("XDG_DATA_HOME")
             .filter(|d| !d.is_empty())
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+            .or_else(|| crate::platform::home_dir().map(|h| h.join(".local/share")))?;
         Some(data.join("flatpak"))
     });
     user.into_iter()
@@ -158,8 +160,18 @@ fn installed_flatpaks(flatpak_dirs: &[PathBuf]) -> Vec<(String, PathBuf)> {
     apps
 }
 
-/// Installed engines in auto-detect order: for each of `KNOWN_ENGINES`, the one in `PATH`, then its
-/// Flatpak apps, then a Snap that isn't in `PATH`.
+/// Folders engines are installed or unzipped to on Windows, where they are rarely in `PATH`: the loader's own
+/// folder first, so it can simply be put next to the engine.
+fn windows_engine_dirs(engine: &str) -> Vec<PathBuf> {
+    let own = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let programs = ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"].into_iter().filter_map(crate::platform::env_dir);
+    let local = crate::platform::env_dir("LOCALAPPDATA").map(|d| d.join("Programs"));
+    let parents = own.iter().cloned().chain(programs).chain(local);
+    own.iter().cloned().chain(parents.map(|d| d.join(engine))).collect()
+}
+
+/// Installed engines in auto-detect order: for each of `KNOWN_ENGINES`, the one in `PATH` (on Windows also
+/// those in `windows_engine_dirs`), then its Flatpak apps, then a Snap that isn't in `PATH`.
 pub fn detect_engines() -> Vec<Engine> {
     let flatpak_dirs = flatpak_export_dirs();
     let flatpaks = installed_flatpaks(&flatpak_dirs);
@@ -168,6 +180,13 @@ pub fn detect_engines() -> Vec<Engine> {
         if let Some(path) = find_in_path(name) {
             let sandbox = sandbox_of_path(&path, &flatpak_dirs);
             engines.push(Engine { exec: name.to_string(), sandbox, path: Some(path) });
+        }
+        for dir in windows_engine_dirs(name).into_iter().filter(|_| cfg!(windows)) {
+            let found = crate::platform::executable_file(&dir.join(name));
+            if let Some(path) = found.filter(|p| !engines.iter().any(|e| e.path.as_ref() == Some(p))) {
+                let exec = path.to_string_lossy().into_owned();
+                engines.push(Engine { exec, sandbox: Sandbox::None, path: Some(path) });
+            }
         }
         for (app_id, path) in flatpaks.iter().filter(|(id, _)| flatpak_engine(id) == Some(name)) {
             engines.push(Engine {
@@ -193,16 +212,21 @@ pub fn engine_label(exec: &str) -> String {
     label(exec, &sandbox_of(exec))
 }
 
-/// Whether Flatpak can forward files through the document portal: it is mounted, or D-Bus can start it.
+/// Flatpak is only on Linux.
+#[cfg(windows)]
 pub fn document_portal_available() -> bool {
-    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
+    false
+}
+
+/// Whether Flatpak can forward files through the document portal: it is mounted, or D-Bus can start it.
+#[cfg(unix)]
+pub fn document_portal_available() -> bool {
+    let runtime_dir = crate::platform::env_dir("XDG_RUNTIME_DIR")
         .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })));
     let doc = runtime_dir.join("doc");
     let mounted = std::fs::read_to_string("/proc/self/mountinfo")
         .is_ok_and(|info| info.lines().any(|l| l.split(' ').nth(4).map(Path::new) == Some(doc.as_path())));
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = crate::platform::home_dir().unwrap_or_default();
     let service_dirs = [
         home.join(".local/share/dbus-1/services"),
         PathBuf::from("/usr/local/share/dbus-1/services"),
@@ -254,7 +278,6 @@ pub fn portal_host_paths(ids: &[String]) -> std::collections::HashMap<String, Pa
 /// busctl's text form of an `a{say}` reply: `a{say} <count> "<id>" <len> <byte>... ...` (each path a
 /// NUL-terminated byte string).
 pub fn parse_busctl_host_paths(output: &str) -> std::collections::HashMap<String, PathBuf> {
-    use std::os::unix::ffi::OsStringExt;
     let mut found = std::collections::HashMap::new();
     let mut words = output.split_whitespace();
     if words.next() != Some("a{say}") {
@@ -269,7 +292,7 @@ pub fn parse_busctl_host_paths(output: &str) -> std::collections::HashMap<String
         if bytes.last() == Some(&0) {
             bytes.pop();
         }
-        found.insert(id.trim_matches('"').to_string(), PathBuf::from(std::ffi::OsString::from_vec(bytes)));
+        found.insert(id.trim_matches('"').to_string(), crate::platform::path_from_bytes(bytes));
     }
     found
 }
@@ -277,7 +300,7 @@ pub fn parse_busctl_host_paths(output: &str) -> std::collections::HashMap<String
 /// The path to hand to a sandbox: symlinks resolved, because the document portal exports a link's
 /// target under the link's name, which then doesn't exist. Unresolvable paths are kept.
 pub fn real_path(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    crate::platform::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Folders a Flatpak app may open, from the `filesystems=` line of `flatpak info --show-permissions`.
@@ -332,7 +355,7 @@ fn snap_removable_media_connected(snap: &str) -> bool {
 /// What keeps a sandboxed `exec` from opening `files` (IWAD and addons), with the fix; `None` if nothing.
 /// Runs `flatpak info` / `snap connections` when it needs to know the granted permissions.
 pub fn access_warning(exec: &str, files: &[PathBuf]) -> Option<String> {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = crate::platform::home_dir().unwrap_or_default();
     let files: Vec<PathBuf> = files.iter().map(|f| real_path(f)).collect();
     match (Launcher::for_exec(exec), sandbox_of(exec)) {
         (Launcher::Flatpak { forward_files: true, .. }, _) => None,
@@ -353,7 +376,7 @@ fn flatpak_warning(exec: &str, app_id: &str, files: &[PathBuf], home: &Path) -> 
     if dirs.is_empty() {
         return None;
     }
-    let quote = |s: String| shlex::try_quote(&s).map(|q| q.into_owned()).unwrap_or(s);
+    let quote = |s: String| crate::platform::quote(&s);
     let grants: Vec<String> =
         dirs.iter().map(|d| quote(format!("--filesystem={}:ro", d.to_string_lossy()))).collect();
     Some(format!(
@@ -370,7 +393,7 @@ const FLATPAK_DATA_DIR: &str = ".var/app";
 
 /// The folder with the app's own data (`~/.var/app/<id>`), which it can always use.
 pub fn flatpak_data_dir(app_id: &str) -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = crate::platform::home_dir().unwrap_or_default();
     home.join(FLATPAK_DATA_DIR).join(app_id)
 }
 

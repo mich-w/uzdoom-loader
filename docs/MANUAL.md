@@ -10,6 +10,7 @@ Everything uzdoom-loader does, in detail. For a quick look, see the [README](../
 - [Launch warning](#launch-warning)
 - [Keys](#keys)
 - [Flatpak and Snap installs](#flatpak-and-snap-installs)
+- [Windows](#windows)
 - [Command line](#command-line)
 - [Files](#files)
 
@@ -151,6 +152,20 @@ connected, removable media. The launch message names files it can't reach and, f
 To pick one by hand: `--exec flatpak:org.zdoom.UZDoom` or *Custom* in Launch Options. A path or name in
 `PATH` works too.
 
+## Windows
+
+Support for Windows is experimental. Use it in Windows Terminal; the old console window has fewer characters and colors.
+
+- **Engine**: found in the folder of `uzdoom-loader.exe`, in `PATH`, and in a folder named after the engine (`UZDoom`,
+  `GZDoom`, …) next to the loader, in Program Files or in `%LOCALAPPDATA%\Programs`. For any other place, press `E`, go
+  to *Custom* and type the path.
+- **IWADs**: found next to the engine, in `Documents\My Games\<engine>`, in Steam's Doom games and in your mod folders.
+- **Saves**: found in `Saved Games\<engine>`, or in the `Save` folder of a portable engine.
+- **Pre and post args**: put `"..."` around anything with a space (`-savedir "D:\My Saves"`). A backslash is just a
+  backslash. In a command, `""` inside quotes stands for one quote.
+- **Import** reads commands and `.bat` files: `cd /d`, `start`, `%~dp0`, `%VARIABLES%` and `^` line ends are understood.
+- **Shortcut for a profile**: make a shortcut to `uzdoom-loader.exe` and add `--profile coop --launch` to its target.
+
 ## Command line
 
 ```bash
@@ -186,6 +201,8 @@ Categories=Game;
 | Last game's output   | `~/.local/state/uzdoom-loader/game.log` (`$XDG_STATE_HOME`) |
 | Launch history       | `~/.local/state/uzdoom-loader/launches.json` (last 300 launches) |
 | Debug log            | `uzdoom-loader.log` next to the binary, with `--logging` or `--debug` |
+
+On Windows the config is in `%APPDATA%\uzdoom-loader` and the other two in `%LOCALAPPDATA%\uzdoom-loader`.
 
 An older `./uzdoom-loader.json` in the current directory is copied to the new location on first run.
 A config that can't be read or parsed is backed up to `config.json.invalid-<time>` before starting empty.

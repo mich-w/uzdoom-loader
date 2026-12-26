@@ -84,9 +84,10 @@ fn test_ctrl_chars_are_not_inserted() {
 
 #[test]
 fn test_expand_path() {
-    let home = std::env::var("HOME").unwrap();
+    let home = uzdoom_loader::platform::home_dir().unwrap().to_string_lossy().to_string();
     assert_eq!(expand_path("~"), std::path::PathBuf::from(&home));
     assert_eq!(expand_path("~/doom"), std::path::PathBuf::from(&home).join("doom"));
-    assert_eq!(expand_path("/abs/x~y"), std::path::PathBuf::from("/abs/x~y"));
+    let absolute = if cfg!(windows) { r"C:\abs\x~y" } else { "/abs/x~y" };
+    assert_eq!(expand_path(absolute), std::path::PathBuf::from(absolute));
     assert_eq!(expand_path("rel"), std::env::current_dir().unwrap().join("rel"));
 }

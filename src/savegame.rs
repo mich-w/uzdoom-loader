@@ -754,7 +754,7 @@ pub fn search_libraries(
 /// a mod usually sit next to it), or the scan path itself when that folder is `/`, a mount point's
 /// parent or the home folder.
 pub fn search_roots(config: &Config) -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::platform::home_dir();
     let mut roots: Vec<PathBuf> = Vec::new();
     for folder in config.folders.keys() {
         let folder = PathBuf::from(folder);

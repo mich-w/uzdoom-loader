@@ -13,13 +13,16 @@ A terminal UI for managing Doom addons (WAD/PK3) and launching **UZDoom** or **G
   <img src="docs/art/demo.gif" alt="Ticking two addons, dragging a folder up the load order, folding another one, opening the help and launching the game" width="820">
 </p>
 
-Linux only. Needs a GZDoom-family engine: UZDoom, GZDoom, VKDoom or LZDoom, installed natively, as a
-**Flatpak** or as a **Snap** (or any executable you choose in Launch Options or with `--exec`).
+For Linux and, experimentally, Windows. Needs a GZDoom-family engine: UZDoom, GZDoom, VKDoom or LZDoom, installed
+natively, as a **Flatpak** or as a **Snap** (or any executable you choose in Launch Options or with `--exec`).
 
 ## Install
 
 Download the archive for your system from the [Releases page](https://github.com/mich-w/uzdoom-loader/releases), unpack
 it and run `uzdoom-loader`. The Linux build runs on any 64-bit distribution.
+
+The **Windows** build is new and experimental. Put `uzdoom-loader.exe` into the folder with `uzdoom.exe` or `gzdoom.exe`,
+and it finds the game by itself. It isn't signed, so Windows may ask before it runs it the first time.
 
 Or build it yourself with Rust 1.88 or newer ([rustup](https://rustup.rs)):
 

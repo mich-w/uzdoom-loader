@@ -560,7 +560,9 @@ impl AddMode {
     /// After a typed `/`: an absolute or `~/` path typed (or pasted) right after the starting `~/`
     /// replaces it (`~//run` → `/run`, `~/~/doom` → `~/doom`).
     pub fn restart_path(&mut self) {
-        if (self.cursor == 3 && self.input.starts_with("~//")) || (self.cursor == 4 && self.input.starts_with("~/~/")) {
+        // `~/C:\` on Windows.
+        let drive = cfg!(windows) && self.cursor == 5 && self.input.get(3..4) == Some(":");
+        if drive || (self.cursor == 3 && self.input.starts_with("~//")) || (self.cursor == 4 && self.input.starts_with("~/~/")) {
             self.input.drain(..2);
             self.cursor -= 2;
         }
@@ -590,7 +592,7 @@ impl AddMode {
             }
             let mut path = search_base.join(name).to_string_lossy().to_string();
             if is_folder {
-                path.push('/');
+                path.push(std::path::MAIN_SEPARATOR);
             }
             self.suggestions.push(AddSuggestion { path, is_folder });
         }
@@ -634,9 +636,9 @@ impl AddMode {
 
 /// Shorten a path under `$HOME` to `~/...` for display.
 pub fn display_path(path: &str) -> String {
-    match std::env::var("HOME") {
-        Ok(home) if !home.is_empty() && Path::new(path).starts_with(&home) => {
-            format!("~{}", &path[home.trim_end_matches('/').len()..])
+    match crate::platform::home_dir() {
+        Some(home) if Path::new(path).starts_with(&home) => {
+            format!("~{}", &path[home.to_string_lossy().trim_end_matches(std::path::is_separator).len()..])
         }
         _ => path.to_string(),
     }
@@ -833,7 +835,9 @@ struct InputCapture;
 impl InputCapture {
     fn start() -> io::Result<Self> {
         let capture = InputCapture;
-        execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste)?;
+        execute!(io::stdout(), EnableMouseCapture)?;
+        // Old Windows consoles can't: pasted text then arrives as typed keys.
+        let _ = execute!(io::stdout(), EnableBracketedPaste);
         crate::log::TUI_ACTIVE.store(true, Ordering::SeqCst);
 
         let previous_hook = std::panic::take_hook();
@@ -846,7 +850,8 @@ impl InputCapture {
 
     fn stop() {
         crate::log::TUI_ACTIVE.store(false, Ordering::SeqCst);
-        let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
+        let _ = execute!(io::stdout(), DisableMouseCapture);
+        let _ = execute!(io::stdout(), DisableBracketedPaste);
     }
 }
 
