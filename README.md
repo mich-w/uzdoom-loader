@@ -1,4 +1,6 @@
-# uzdoom-loader
+<p align="center">
+  <img src="docs/art/logo.gif" alt="uzdoom-loader: UZDOOM LOADER in burning metal letters between two torches" width="820">
+</p>
 
 A terminal UI for managing Doom addons (WAD/PK3) and launching **UZDoom** or **GZDoom** with them.
 
@@ -7,17 +9,12 @@ A terminal UI for managing Doom addons (WAD/PK3) and launching **UZDoom** or **G
 - Save setups as **profiles** and launch them from the TUI or straight from a desktop shortcut.
 - The game's output is shown in a **Console** tab; errors open a scrollable popup.
 
-![Addons tab: mod folders as a tree in load order, with enabled addons ticked](docs/screenshots/addons.png)
+<p align="center">
+  <img src="docs/art/demo.gif" alt="Ticking two addons, dragging a folder up the load order, folding another one, opening the help and launching the game" width="820">
+</p>
 
 Linux only. Needs a GZDoom-family engine: UZDoom, GZDoom, VKDoom or LZDoom, installed natively, as a
 **Flatpak** or as a **Snap** (or any executable you choose in Launch Options or with `--exec`).
-
-## Screenshots
-
-| Launch Options | Profiles | Console |
-| :---: | :---: | :---: |
-| [![Launch Options popup: executable, IWAD, skill, warp, pre/post args](docs/screenshots/launch-options.png)](docs/screenshots/launch-options.png) | [![Profiles popup listing saved setups](docs/screenshots/profiles.png)](docs/screenshots/profiles.png) | [![Console tab showing the game's output](docs/screenshots/console.png)](docs/screenshots/console.png) |
-| Engine, IWAD, skill, warp and wrapper commands | Named setups: load order, addons, options | The game's output, live |
 
 ## Install
 
@@ -42,185 +39,49 @@ uzdoom-loader --folder ~/games/doom/mods    # register a mod folder (scanned rec
 uzdoom-loader                               # later: just open the TUI
 ```
 
-Without any addons yet, the Addons tab shows the steps to a first launch and what is already in place:
+Tick addons, drag them into order and press `R` to play. You can also start without a folder: the app then shows the
+steps to a first launch.
 
-![Welcome screen: engine and IWAD found, then add mods, tick them and play](docs/screenshots/welcome.png)
+## Main keys
 
-You can also add folders or single files from inside the TUI with `P`: it lists your home folder to pick
-from, or type or paste any path.
+| Key | | Key | |
+| :---: | --- | :---: | --- |
+| `Space` | tick an addon, or a whole folder | `R` | play |
+| `W` / `S` | move it up or down | `Shift+R` | repeat the last launch |
+| `P` | add a folder or file | `E` | launch options: engine, IWAD, skill, warp |
+| `/` | filter by name | `O` | profiles |
+| `V` | details of an addon | `L` | launch history and saves |
+| `Ctrl+Z` | undo | `H` | help with all keys |
 
-1. Tick addons with `Space`, reorder by dragging or with `W` / `S` (on a folder header this moves the whole group).
-2. Press `E` for **Launch Options**: pick the executable (Auto, each detected install, or *Custom* to
-   type a command or path), the IWAD (*Custom*: type a path or file name) and the skill with `←` / `→`, set a warp, add wrapper commands such
-   as `prime-run` or `gamemoderun` in *Pre args*. These are saved, and profiles remember them too.
-3. Press `R` to launch. Output appears in the Console tab; `T` stops the game.
-4. Press `O` for **Profiles**, then `N` to save this setup under a name.
+The mouse works too: click checkboxes, folder arrows, tabs and `[X]` hints, and drag to reorder.
 
-### Details pane
+## Screenshots
 
-`V` opens a pane next to the list (below it on terminals narrower than 100 columns) with what is in the
-addon under the cursor: size, date, maps, ACS libraries, how many classes it defines, the profiles using it
-and clashes with other enabled addons. It follows the cursor. Click the pane, or press `Shift+V`, to make the
-wheel and `↑↓` scroll it; click the list or press `Esc` to go back. `V` closes it.
+| Launch Options | Profiles | Console |
+| :---: | :---: | :---: |
+| [![Launch Options popup: executable, IWAD, skill, warp, pre/post args](docs/screenshots/launch-options.png)](docs/screenshots/launch-options.png) | [![Profiles popup listing saved setups](docs/screenshots/profiles.png)](docs/screenshots/profiles.png) | [![Console tab showing the game's output](docs/screenshots/console.png)](docs/screenshots/console.png) |
+| Engine, IWAD, skill, warp and wrapper commands | Named setups: load order, addons, options | The game's output, live |
 
-![Details pane next to the addon list, with the maps and scripts of the addon under the cursor](docs/screenshots/details.png)
+| Details | Import | Savegame |
+| :---: | :---: | :---: |
+| [![Details pane with the maps and scripts of an addon](docs/screenshots/details.png)](docs/screenshots/details.png) | [![Import preview with the addons in load order](docs/screenshots/import.png)](docs/screenshots/import.png) | [![Save inspector: the modules a save needs and the files to load](docs/screenshots/savegame.png)](docs/screenshots/savegame.png) |
+| What is inside an addon, and what it clashes with | A setup from a launch command, script or game log | Which addons an old save needs |
 
-### Importing a setup (e.g. to load an old save)
+## More
 
-UZDoom/GZDoom refuse a savegame unless the same ACS-carrying addons are loaded in the same order
-("Level was saved with a different set or order of ACS modules"), and the engine has no switch to
-skip that check. If you still have the command you launched it with, or its output, press `I` (or
-`--import`) to get that exact setup back:
-
-- **a launch command**, typed or pasted: `flatpak run org.zdoom.UZDoom -iwad … -file a.pk3 b.pk3 +map MAP07`
-  (executable, wrappers, IWAD, skill, warp, addons in order, other arguments as post args);
-- **a script** that runs the engine (its last command that does; a quoted path with spaces is fine).
-  Relative paths are read from the script's folder, or where it `cd`s before the command (for a typed
-  command: the current directory); a file that isn't there is looked up among your addons and in the
-  mod folders, matching the whole relative path (`Lexicon/base.pk3` finds `…/mods/Lexicon/base.pk3`);
-- **an engine log**: the input starts with the last game's log
-  (`~/.local/state/uzdoom-loader/game.log`), so `I` then `Enter` imports the session you just played.
-  A log lists the IWAD and every addon in load order (`adding …, N lumps`), not the launch options.
-  The engine's own files and autoload folders are left out, and files a Flatpak engine got through
-  the document portal (`/run/user/…/doc/…`) are mapped back to where they really are.
-
-![Import preview: executable, IWAD, launch options and the addons in load order](docs/screenshots/import.png)
-
-The preview marks each addon as known (✓), new (+, will be added) or unusable (✗). Then choose
-**Save as profile**, **Save & load**, or **Apply now** (no profile); the imported addons are enabled in
-that order and everything else is disabled.
-
-### Launch history
-
-Every launch is recorded (engine, launch options, addons in load order, profile, when it started and
-ended). `L` lists them, newest first, with the savegames written during each one. They're found in the
-engines' save folders, native and Flatpak, and in any `-savedir`. Select the launch a save came from and
-press `Enter` to get that setup back through the same preview as Import.
-
-![Launch History: past launches with their saves, and the details of the selected one](docs/screenshots/history.png)
-
-### Which addons does a save need?
-
-For saves made before the history existed (or by a game started some other way), the **Saves** tab
-(`Tab` in the Launch History) lists every savegame; `Enter` reads what it needs from the save itself.
-A save records its IWAD, its map's file and every ACS module that was loaded, by name and size, in
-order. The inspector finds each module in your addons (`✓`), in another version of an addon (`≠`, the
-size differs) or nowhere (`✗`), and lists the files to load, in order. **Search nearby folders** looks
-through the folders that contain your mod folders for other versions that have the missing modules (often
-an older release of a mod sitting next to the new one). **Use these addons** takes the list to the
-Import preview; **Restore its launch** does the same with the recorded launch, when there is one.
-The engine also refuses a save with weapons, monsters or items it doesn't know, so addons without ACS that
-define some of the save's objects are listed too. Others (sounds, textures, most HUDs) don't matter.
-
-**Play this save** does it in one step: it makes the save's setup the current one (its recorded launch,
-or else the files it needs) and starts the game right in the save. The button is there when everything
-the save needs was found. New saves go to the same folder as the played one. It works in UZDoom and in
-GZDoom 4.11 or newer; older versions expect `-loadgame` in another form.
-
-![Save inspector: the save's ACS modules, where each one is, and the files to load](docs/screenshots/savegame.png)
-
-### Launch warning
-
-When you press `R` and your newest save wouldn't load with the enabled addons, the loader says what differs
-(`lexicon-1.0.pk3 → lexicon-1.1.pk3`, an addon that isn't enabled, another load order) before it
-launches. **Launch anyway** goes on; it won't ask again for the same addons until you save again.
-**Inspect save** opens the save inspector. Saves of another IWAD than the one in Launch Options don't count.
-
-![Launch warning: the last save and the addons that differ](docs/screenshots/launch-warning.png)
-
-## Keys
-
-| Where           | Keys                                                                                     |
-| --------------- | ---------------------------------------------------------------------------------------- |
-| Everywhere      | `Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
-| Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details pane · `Shift+V` scroll in it · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove · `P` add path |
-| Mod Folders     | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current             |
-| Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |
-
-`H` shows the full list.
-
-**Mouse:** click tabs, rows, menu items, buttons and any `[X]` key hint in the footer or a popup title.
-Scrollbars can be clicked or dragged. Click a checkbox to toggle it and a folder's arrow to
-expand or collapse it; double-clicking the name does the same. Double-click a profile to load it.
-Drag a folder past other folders, or an addon within its folder, to change the load order; a line shows where it will
-land. `Esc` cancels, `Ctrl+Z` undoes. Clicking outside the menu or help closes it.
-
-**Clashes:** an enabled addon is marked with `!` when another one replaces its maps (the later in the list
-wins) or is another version of the same mod, judged by the file names. `V` lists every clash.
-
-**Starting over:** `M` → *Clear Config…* removes all addons and mod folders (launch options and profiles
-are kept), or resets everything. The current config is backed up to `config.json.before-clear-<time>`
-first. To drop just one oversized folder, select it in the Mod Folders tab and press `Del`.
-
-## Flatpak and Snap installs
-
-Engines installed as a Flatpak (e.g. `org.zdoom.UZDoom`, user or system install) or a Snap are detected
-alongside the ones in `PATH`. *Auto* picks by engine (UZDoom, GZDoom, VKDoom, LZDoom), preferring a native
-install, then a Flatpak, then a Snap.
-
-**Flatpak needs no folder permissions.** The loader starts it as
-`flatpak run --file-forwarding org.zdoom.UZDoom … -file @@ <addons> @@`, so Flatpak hands each addon and
-the IWAD to the sandbox through the document portal; files it can already read keep their path. This
-needs `xdg-desktop-portal` (installed on most desktops). Without it, the files are passed as they are and
-the launch message tells you which folders to grant, e.g.
-`flatpak override --user --filesystem=/path/to/mods:ro org.zdoom.UZDoom`. Files used by your own *Post
-args* aren't forwarded.
-
-**Snap** can only read files in your home folder (not in hidden folders such as `~/.local`) and, once
-connected, removable media. The launch message names files it can't reach and, for USB drives, the fix:
-`sudo snap connect gzdoom:removable-media`.
-
-To pick one by hand: `--exec flatpak:org.zdoom.UZDoom` or *Custom* in Launch Options. A path or name in
-`PATH` works too.
-
-## Command line
-
-```bash
-uzdoom-loader [FILES...] [--folder DIR]...   # add addon files (enabled) / folders, then open the TUI
-uzdoom-loader --profile coop                 # open the TUI with a profile applied
-uzdoom-loader --profile coop --launch        # start the game directly, no TUI
-uzdoom-loader --profile coop --launch --fake-launch   # just print the command it would run
-uzdoom-loader --exec gzdoom                  # use gzdoom for this run (name in PATH or a full path)
-uzdoom-loader --exec flatpak:org.zdoom.UZDoom   # use a Flatpak app for this run
-uzdoom-loader --import ~/bin/play.sh         # import a setup from a launch command, script or game log
-uzdoom-loader -c other.json                  # use another config file
-uzdoom-loader | cat                          # not a terminal: print the load order and exit
-```
-
-### Desktop shortcut for a profile
-
-`~/.local/share/applications/doom-coop.desktop`:
-
-```ini
-[Desktop Entry]
-Type=Application
-Name=Doom (coop mods)
-Exec=uzdoom-loader --profile coop --launch
-Icon=applications-games
-Categories=Game;
-```
-
-## Files
-
-| What                 | Where                                                     |
-| -------------------- | --------------------------------------------------------- |
-| Config               | `~/.config/uzdoom-loader/config.json` (`$XDG_CONFIG_HOME`) |
-| Last game's output   | `~/.local/state/uzdoom-loader/game.log` (`$XDG_STATE_HOME`) |
-| Launch history       | `~/.local/state/uzdoom-loader/launches.json` (last 300 launches) |
-| Debug log            | `uzdoom-loader.log` next to the binary, with `--logging` or `--debug` |
-
-An older `./uzdoom-loader.json` in the current directory is copied to the new location on first run.
-A config that can't be read or parsed is backed up to `config.json.invalid-<time>` before starting empty.
-If even the backup fails (e.g. the file is unreadable), the loader starts empty and does not save over
-the file for that session.
-
-IWADs are looked up in `$DOOMWADDIR`, `$DOOMWADPATH`, `~/.config/uzdoom`, `~/.config/gzdoom`,
-`~/.local/share/games/doom`, `/usr/share/games/doom` and your mod folders.
+- [Manual](docs/MANUAL.md): every feature, key, option and file in detail
+- [Flatpak and Snap installs](docs/MANUAL.md#flatpak-and-snap-installs)
+- [Command line](docs/MANUAL.md#command-line) and [desktop shortcut for a profile](docs/MANUAL.md#desktop-shortcut-for-a-profile)
+- [Changelog](CHANGELOG.md)
 
 ## Development
 
-See [AGENTS.md](AGENTS.md) for the architecture, data model and conventions, and [CHANGELOG.md](CHANGELOG.md)
-for changes. Run `./scripts/check.sh` (clippy + tests) before committing.
+See [AGENTS.md](AGENTS.md) for the architecture, data model and conventions. Run `./scripts/check.sh` (clippy + tests)
+before committing. `./scripts/screenshots.sh` redraws the screenshots and the demo from the real UI, and
+`./scripts/readme_art.py` the logo.
 
-The screenshots are drawn from the real UI with demo data: `./scripts/screenshots.sh` regenerates
-`docs/screenshots/` (needs `rsvg-convert` and the DejaVu Sans Mono font).
+## Credits
+
+The torches in the logo come from [Freedoom](https://freedoom.github.io), under its [BSD licence](docs/art/CREDITS.md).
+This is a fan-made tool, not affiliated with id Software or the UZDoom and GZDoom projects. DOOM is a trademark of
+id Software LLC.

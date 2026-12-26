@@ -1,7 +1,8 @@
 //! Render README screenshots from the real `App::draw` with demo data.
 //!
 //! `cargo run --example screenshots -- <out-dir>` writes one SVG per screen; `scripts/screenshots.sh`
-//! converts them to PNG. The demo lives in a temporary `$HOME` with empty addon files, a stub `uzdoom`
+//! converts them to PNG, and the frames in `demo/` (with their durations in `demo/frames.txt`) to the
+//! animated `docs/art/demo.gif`. The demo lives in a temporary `$HOME` with empty addon files, a stub `uzdoom`
 //! in `PATH` that prints some startup lines, and IWADs with a real `IWAD` header.
 
 use std::fmt::Write as _;
@@ -9,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier};
 use ratatui::{backend::TestBackend, Terminal};
@@ -175,7 +176,118 @@ fn main() {
     std::thread::sleep(Duration::from_millis(300));
     app.check_console_output();
 
+    let config = Config { active_profile: None, ..app.config().clone() };
+    drop(app);
+    Demo::new(config, home.join("demo.json"), out.join("demo")).play();
+
     let _ = fs::remove_dir_all(&home);
+}
+
+/// A short session with the mouse, as frames of an animation.
+struct Demo {
+    app: App,
+    out: PathBuf,
+    /// Duration of each frame written so far, in ms.
+    frames: Vec<u64>,
+    screen: Buffer,
+    pointer: (u16, u16),
+    pressed: bool,
+}
+
+impl Demo {
+    const SIZE: (u16, u16) = (104, 30);
+
+    fn new(config: Config, file: PathBuf, out: PathBuf) -> Self {
+        fs::create_dir_all(&out).unwrap();
+        // No savegames, so no launch warning.
+        let app = App::new(config, file, "uzdoom", false).with_history(None, vec![]);
+        let screen = Buffer::empty(ratatui::layout::Rect::new(0, 0, Self::SIZE.0, Self::SIZE.1));
+        Demo { app, out, frames: Vec::new(), screen, pointer: (70, 22), pressed: false }
+    }
+
+    fn frame(&mut self, ms: u64) {
+        self.screen = draw(&mut self.app, Self::SIZE);
+        let svg = to_svg(&self.screen, Some((self.pointer, self.pressed)));
+        fs::write(self.out.join(format!("{:03}.svg", self.frames.len())), svg).unwrap();
+        self.frames.push(ms);
+    }
+
+    /// Cell of the first `text` on the screen.
+    fn find(&self, text: &str) -> (u16, u16) {
+        let area = self.screen.area;
+        let len = text.chars().count() as u16;
+        let row = |x: u16, y: u16| (x..x + len).map(|x| self.screen[(x, y)].symbol()).collect::<String>();
+        (0..area.height)
+            .flat_map(|y| (0..area.width - len).map(move |x| (x, y)))
+            .find(|&(x, y)| row(x, y) == text)
+            .unwrap_or_else(|| panic!("no {text:?} on the screen"))
+    }
+
+    fn mouse(&mut self, kind: MouseEventKind) {
+        let (column, row) = self.pointer;
+        self.app.handle_mouse_event(MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE });
+    }
+
+    /// Glide to the cell `dx` right of `text`; with the button down, drag along.
+    fn go(&mut self, text: &str, dx: u16) {
+        let (x, y) = self.find(text);
+        let (from, to) = (self.pointer, (x + dx, y));
+        let far = from.0.abs_diff(to.0) / 8 + from.1.abs_diff(to.1);
+        let steps = if self.pressed { from.1.abs_diff(to.1) } else { far.clamp(3, 9) };
+        for i in 1..=steps {
+            let at = |a: u16, b: u16| (a as f64 + (b as f64 - a as f64) * i as f64 / steps as f64).round() as u16;
+            self.pointer = (at(from.0, to.0), at(from.1, to.1));
+            if self.pressed {
+                self.mouse(MouseEventKind::Drag(MouseButton::Left));
+            }
+            self.frame(if self.pressed { 130 } else { 50 });
+        }
+    }
+
+    fn press(&mut self, ms: u64) {
+        self.pressed = true;
+        self.mouse(MouseEventKind::Down(MouseButton::Left));
+        self.frame(ms);
+    }
+
+    fn release(&mut self, ms: u64) {
+        self.pressed = false;
+        self.mouse(MouseEventKind::Up(MouseButton::Left));
+        self.frame(ms);
+    }
+
+    fn click(&mut self, text: &str, dx: u16, ms: u64) {
+        self.go(text, dx);
+        self.press(120);
+        self.release(ms);
+    }
+
+    fn play(mut self) {
+        self.frame(1200);
+        self.click("[ ] monster-pack", 1, 500);
+        self.click("[ ] minimap", 1, 700);
+        self.go("mods/hud", 6);
+        self.press(300);
+        self.go("mods/maps", 6);
+        self.frame(700);
+        self.release(1100);
+        self.click("▼ ~/games/doom/mods/maps", 0, 600);
+        self.click("[H]elp", 1, 1600);
+        press(&mut self.app, KeyCode::Esc);
+        self.frame(400);
+        self.click("[R]Play", 1, 300);
+        for _ in 0..5 {
+            std::thread::sleep(Duration::from_millis(120));
+            self.app.check_console_output();
+            self.frame(150);
+        }
+        self.frame(2600);
+        press(&mut self.app, KeyCode::Char('t'));
+        std::thread::sleep(Duration::from_millis(300));
+        self.app.check_console_output();
+        let durations: Vec<String> = self.frames.iter().map(u64::to_string).collect();
+        fs::write(self.out.join("frames.txt"), durations.join("\n")).unwrap();
+    }
 }
 
 /// A fake `$HOME` with the demo mods, two IWADs and a stub game executable in `PATH`.
@@ -234,15 +346,19 @@ fn press(app: &mut App, code: KeyCode) {
 }
 
 fn shot(app: &mut App, out: &Path, name: &str) {
-    let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+    let svg = to_svg(&draw(app, (WIDTH, HEIGHT)), None);
+    fs::write(out.join(format!("{}.svg", name)), svg).unwrap();
+}
+
+fn draw(app: &mut App, (width, height): (u16, u16)) -> Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal
         .draw(|f| {
             let items = app.get_tree_items();
             app.draw(f, &items);
         })
         .unwrap();
-    let svg = to_svg(terminal.backend().buffer());
-    fs::write(out.join(format!("{}.svg", name)), svg).unwrap();
+    terminal.backend().buffer().clone()
 }
 
 fn color(c: Color, default: &str) -> String {
@@ -298,7 +414,8 @@ fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-fn to_svg(buf: &Buffer) -> String {
+/// `pointer`: the mouse pointer's cell and whether the button is down.
+fn to_svg(buf: &Buffer, pointer: Option<((u16, u16), bool)>) -> String {
     let (w, h) = (buf.area.width, buf.area.height);
     let total_w = w as f64 * CELL_W + 2.0 * PAD;
     let total_h = h as f64 * CELL_H + 2.0 * PAD;
@@ -363,6 +480,16 @@ fn to_svg(buf: &Buffer) -> String {
             }
             x += if wide { 2 } else { 1 };
         }
+    }
+    if let Some(((column, row), pressed)) = pointer {
+        let (x, y) = (column as f64 * CELL_W + CELL_W / 2.0, row as f64 * CELL_H + CELL_H / 2.0);
+        if pressed {
+            let _ = writeln!(s, r##"<circle cx="{x}" cy="{y}" r="15" fill="#ffffff" fill-opacity="0.35"/>"##);
+        }
+        let _ = writeln!(
+            s,
+            r##"<path transform="translate({x} {y})" d="M0 0 V19 L4.5 15 L7.5 22 L11 20.5 L8 14 H14 Z" fill="#ffffff" stroke="#000000" stroke-width="1.4"/>"##
+        );
     }
     s.push_str("</g>\n</svg>\n");
     s

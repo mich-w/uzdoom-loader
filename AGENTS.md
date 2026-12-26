@@ -18,7 +18,8 @@ cargo test                          # all tests (tests/*.rs, run against the lib
 cargo clippy --all-targets          # lint (keep it warning-free)
 ./scripts/check.sh                  # clippy with -D warnings + all tests; run before committing (CI: .github/workflows/check.yml)
 ./coverage.sh                       # cargo-llvm-cov → target/coverage/{lcov.info,html/}
-./scripts/screenshots.sh            # README screenshots → docs/screenshots/*.png (examples/screenshots.rs + rsvg-convert)
+./scripts/screenshots.sh            # README screenshots → docs/screenshots/*.png, docs/art/demo.gif (examples/screenshots.rs + rsvg-convert)
+./scripts/readme_art.py             # animated README logo → docs/art/logo.gif (Pillow, NumPy, ImageMagick, freedoom2.wad)
 ```
 
 Coverage needs `cargo install cargo-llvm-cov` and `rustup component add llvm-tools`.
@@ -99,7 +100,11 @@ tests/
 packaging/
   PKGBUILD         pacman package built from the checkout's last commit (`cd packaging && makepkg -si`)
 examples/
-  screenshots.rs   draws App into a TestBackend with demo data (temp $HOME, stub `uzdoom`) and writes SVGs
+  screenshots.rs   draws App into a TestBackend with demo data (temp $HOME, stub `uzdoom`) and writes SVGs; `Demo`
+                   plays a mouse session for docs/art/demo.gif
+docs/
+  MANUAL.md        the full reference: every feature, key, flag and file (README.md is the short version)
+  art/             logo and demo GIFs of the README; Freedoom sprites only (never id Software's art), licence in CREDITS.md
 ```
 
 ## Data model
@@ -466,6 +471,6 @@ returned an error.
   tracing/tracing-subscriber, libc (`killpg` for stopping the game, `localtime_r`), miniz_oxide (inflate
   for savegames and pk3s; the zip format itself is read in `savegame.rs`). Prefer std over new crates (e.g. `std::io::IsTerminal`).
 - User-visible changes get a line in `CHANGELOG.md` (under an "Unreleased" heading until a version bump);
-  keep `README.md` in sync when keys, flags or file locations change.
+  keep `docs/MANUAL.md` (and `README.md` where it mentions them) in sync when keys, flags or file locations change.
 - Commit messages: no `Co-Authored-By:` trailers or other AI/tool attribution lines (e.g.
   "Generated with ..."), in commits or PR descriptions.
