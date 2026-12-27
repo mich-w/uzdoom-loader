@@ -30,6 +30,9 @@ pub struct Config {
     pub excluded_paths: BTreeSet<String>,
     #[serde(default)]
     pub settings: Settings,
+    /// How the loader itself behaves (App Settings); not part of profiles.
+    #[serde(default)]
+    pub preferences: Preferences,
     /// Named snapshots of load order, enabled addons and launch options.
     #[serde(default)]
     pub profiles: BTreeMap<String, Profile>,
@@ -47,6 +50,53 @@ pub struct Config {
     /// backed up (see `Config::load`). `save()` to this path fails.
     #[serde(skip)]
     pub protected_path: Option<PathBuf>,
+}
+
+/// How the addon list names folders.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FolderNames {
+    /// Without the path they all share.
+    #[default]
+    Short,
+    Full,
+    /// Only the last folder of the path.
+    Last,
+}
+
+/// What the loader does once the game was started.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AfterLaunch {
+    #[default]
+    Console,
+    Stay,
+    Quit,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct Preferences {
+    pub folder_names: FolderNames,
+    pub after_launch: AfterLaunch,
+    /// Warn before a launch when the newest save won't load.
+    pub check_save: bool,
+    /// Rescan the scan paths when the config is loaded.
+    pub scan_at_start: bool,
+    /// Capture the mouse; off leaves it to the terminal (selecting text).
+    pub mouse: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Preferences {
+            folder_names: FolderNames::default(),
+            after_launch: AfterLaunch::default(),
+            check_save: true,
+            scan_at_start: true,
+            mouse: true,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -164,7 +214,8 @@ impl Config {
         }
         loaded.normalize_order();
         loaded.normalize_scan_paths();
-        let summary = loaded.rescan_configured_folders();
+        let summary =
+            if loaded.preferences.scan_at_start { loaded.rescan_configured_folders() } else { ScanSummary::default() };
         if !summary.disabled.is_empty() {
             loaded.load_warning = Some(format!(
                 "Found at a new path and disabled until you check them: {}",
@@ -228,11 +279,11 @@ impl Config {
         self.missing_scan_paths.clear();
     }
 
-    /// Back to a fresh config: also drops launch options and profiles (path suggestions setting is kept).
+    /// Back to a fresh config: also drops launch options and profiles (App Settings are kept).
     pub fn reset(&mut self) {
         let show_suggestions = self.settings.show_suggestions;
         let protected_path = self.protected_path.take();
-        *self = Config::default();
+        *self = Config { preferences: self.preferences.clone(), ..Config::default() };
         self.settings.show_suggestions = show_suggestions;
         self.protected_path = protected_path;
     }
@@ -1034,11 +1085,6 @@ impl Config {
                 self.addon_order.push(key.clone());
             }
         }
-    }
-
-    pub fn toggle_show_suggestions(&mut self, path: &Path) -> io::Result<()> {
-        self.settings.show_suggestions = !self.settings.show_suggestions;
-        self.save(path)
     }
 
     /// Absolute path for an addon file: the parent directory is canonicalized, the file name is kept,

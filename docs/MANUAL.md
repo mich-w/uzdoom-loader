@@ -134,7 +134,7 @@ switches to the addons the save was made with and starts the game in it, like `R
 
 | Where           | Keys                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------- |
-| Everywhere      | `1`-`5` or `Tab` / `Shift+Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
+| Everywhere      | `1`-`5` or `Tab` / `Shift+Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `,` app settings · `L` launch history · `M` menu · `H` help · `Q` quit |
 | Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details pane · `Shift+V` scroll in it · `W`/`S` reorder · `/` filter · `F` load order view · `A`/`D` all / none · `Del` remove (asks for a whole mod folder) · `P` add path |
 | Mod Folders     | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current (asks first) |
 | History, Saves  | `↑↓` `PgUp/PgDn` `Home/End` select · `/` filter · `Enter` or double-click restore the launch / inspect the save · Saves: `R` play the selected save |
@@ -153,6 +153,17 @@ folder joins them again.
 
 **Clashes:** an enabled addon is marked with `!` when another one replaces its maps (the later in the list
 wins) or is another version of the same mod, judged by the file names. `V` lists every clash.
+
+**App settings:** `,` (or `M` → *App Settings…*) changes how the loader itself behaves:
+
+- *Folder names:* without the path all your folders share, the full path, or just the last folder.
+- *After starting the game:* show the Console, stay on the tab, or quit the loader (the game keeps running; the
+  history then can't record how it ended). It stays open when the launch message has a warning.
+- *Check my last save before playing:* the [launch warning](#launch-warning).
+- *Look for new addons at startup:* turn it off if your drives are slow; *Rescan Mod Folders* looks for them any time.
+- *Suggest paths while typing*, and *Mouse:* off leaves it to the terminal, to select and copy text.
+
+They belong to the app, not to profiles; what the game is started with is in Launch Options.
 
 **Starting over:** `M` → *Clear Config…* removes all addons and mod folders (launch options and profiles
 are kept), or resets everything. The current config is backed up to `config.json.before-clear-<time>`

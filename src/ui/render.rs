@@ -132,7 +132,7 @@ impl App {
                         missing_addons,
                         missing_scan_paths,
                         &self.conflicts,
-                        self.config.shared_folder().as_deref(),
+                        &app_settings::FolderLabels::of(&self.config),
                     )
                 };
                 let (list_area, details_area) = self.split_for_details(content_chunk);
@@ -157,6 +157,7 @@ impl App {
             Some(Popup::LaunchError) => self.render_error_popup(f),
             Some(Popup::ClearConfirm(_)) => self.render_clear_confirm(f),
             Some(Popup::ConfirmRemove(_)) => self.render_confirm_remove(f),
+            Some(Popup::AppSettings(row)) => self.render_app_settings(f, *row),
             Some(Popup::Profiles(_)) => self.render_profiles_popup(f),
             Some(Popup::LaunchOptions(_)) => self.render_launch_config_popup(f),
             Some(Popup::AddPath(_)) => self.render_add_mode(f, &chunks),
@@ -472,7 +473,7 @@ impl App {
     /// Rows of the load order view: checkbox, place in the load order, file name, folder.
     fn order_view_rows(&self, items: &[TreeItem]) -> Vec<ListItem<'static>> {
         let enabled = self.config.get_ordered_enabled();
-        let shared = self.config.shared_folder();
+        let folders = app_settings::FolderLabels::of(&self.config);
         let number_width = enabled.len().to_string().len();
         let label_width = items.iter().map(|i| if let TreeItem::File { label, .. } = i { label.chars().count() } else { 0 }).max();
         let rows = items.iter().enumerate().filter_map(|(row, item)| {
@@ -494,7 +495,7 @@ impl App {
             } else {
                 line.push(Span::styled(label.clone(), style));
             }
-            let folder = folder_label(&self.config.addon_folder(name), shared.as_deref());
+            let folder = folders.label(&self.config.addon_folder(name));
             line.push(Span::styled(format!("{}  {}", padding, folder), Style::reset().fg(COLOR_FOLDER_PATH)));
             if let Some(notes) = self.conflicts.get(name) {
                 line.push(Self::conflict_note(notes));
@@ -516,7 +517,7 @@ impl App {
         missing_addons: Vec<String>,
         missing_scan_paths: Vec<String>,
         conflicts: &std::collections::BTreeMap<String, Vec<String>>,
-        shared_folder: Option<&Path>,
+        folders: &app_settings::FolderLabels,
     ) -> Vec<ListItem<'static>> {
         if welcome && items.is_empty() {
             return Vec::new(); // render_addons_content draws the welcome text instead
@@ -537,7 +538,7 @@ impl App {
                         ..
                     } => {
                         let icon = if *expanded { "▼" } else { "▶" };
-                        let label = folder_label(name, shared_folder);
+                        let label = folders.label(name);
                         let is_missing_folder = missing_scan_paths.contains(name);
                         let style = if is_selected {
                             Style::reset()

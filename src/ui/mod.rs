@@ -37,7 +37,7 @@ use crate::types::{
     COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT,
     CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, MAX_PATH_SUGGESTIONS, PATH_INPUT_START, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
-    DETAILS_BESIDE_MIN_WIDTH, DETAILS_LABEL_WIDTH, DETAILS_READING, IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, TREE_ARROW_WIDTH, DRAG_SCROLL_MS, DROP_LINE_LABEL, TIP_ORDER, TITLE_ADDONS, TITLE_ORDER_VIEW, ORDER_VIEW_EMPTY, FooterItem, TIP_NONE_ENABLED, longest_fitting, WELCOME_CHECK_MS, TREE_CHECKBOX, SCAN_CHECKBOX, PAGE_JUMP_ITEMS,
+    DETAILS_BESIDE_MIN_WIDTH, DETAILS_LABEL_WIDTH, DETAILS_READING, IMPORT_POPUP_WIDTH, APP_SETTINGS_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, TREE_ARROW_WIDTH, DRAG_SCROLL_MS, DROP_LINE_LABEL, TIP_ORDER, TITLE_ADDONS, TITLE_ORDER_VIEW, ORDER_VIEW_EMPTY, FooterItem, TIP_NONE_ENABLED, longest_fitting, WELCOME_CHECK_MS, TREE_CHECKBOX, SCAN_CHECKBOX, PAGE_JUMP_ITEMS,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, LAUNCH_ERROR_TAIL_LINES, HISTORY_REFRESH_MS,
     HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS, CHECKING_GRACE_MS, CHECKING_WIDTH, REMOVE_WIDTH, REMOVE_MAX_FOLDERS,
@@ -51,6 +51,7 @@ use crate::run;
 use crate::utils::{count_of, plural_s};
 
 mod actions;
+mod app_settings;
 mod details;
 mod drag;
 mod history_tabs;
@@ -202,6 +203,8 @@ pub enum Popup {
     LaunchWarning(LaunchWarning),
     /// Reading the addons for a check against a save.
     Checking(Checking),
+    /// App Settings with the selected row.
+    AppSettings(usize),
 }
 
 /// Mod folders about to be removed with their addons.
@@ -492,6 +495,8 @@ pub enum ClickTarget {
     /// Button of the mod folder removal (index into `REMOVE_BUTTONS`).
     RemoveButton(usize),
     ImportButton(usize),
+    /// Row of App Settings.
+    AppSetting(usize),
     Scrollbar(ScrollTarget),
 }
 
@@ -673,14 +678,6 @@ pub fn display_path(path: &str) -> String {
     }
 }
 
-/// The name of an addon folder in the list: without the path it shares with the others (`Config::shared_folder`).
-fn folder_label(folder: &str, shared: Option<&Path>) -> String {
-    match shared.and_then(|s| Path::new(folder).strip_prefix(s).ok()) {
-        Some(name) => name.to_string_lossy().into_owned(),
-        None => display_path(folder),
-    }
-}
-
 fn is_addon_file(path: &Path) -> bool {
     path.extension()
         .map(|ext| ext.to_string_lossy().to_lowercase())
@@ -792,7 +789,7 @@ pub enum MenuAction {
     OrderView,
     Undo,
     AddAddon,
-    ToggleSuggestions,
+    AppSettings,
     RescanMissing,
     RescanFolders,
     LaunchConfig,
@@ -835,10 +832,9 @@ impl MenuAction {
             MenuAction::AddAddon
             | MenuAction::RescanFolders
             | MenuAction::RescanMissing
-            | MenuAction::ToggleSuggestions
             | MenuAction::ClearConfig => "Files",
             MenuAction::ToggleConsoleAutoscroll => "Console",
-            MenuAction::Quit => "App",
+            MenuAction::AppSettings | MenuAction::Quit => "App",
         }
     }
 }
@@ -926,7 +922,16 @@ fn event_loop(
     terminal: &mut DefaultTerminal,
     app: &mut App,
 ) -> io::Result<()> {
+    let mut mouse = true; // captured by `InputCapture`
     loop {
+        if app.config.preferences.mouse != mouse {
+            mouse = !mouse;
+            if mouse {
+                execute!(io::stdout(), EnableMouseCapture)?;
+            } else {
+                execute!(io::stdout(), DisableMouseCapture)?;
+            }
+        }
         app.check_scan_complete();
         app.check_save_search();
         app.check_reading();

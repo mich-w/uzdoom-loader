@@ -87,6 +87,7 @@ src/
     history_tabs.rs the History and Saves tabs: `HistoryLists`, reading them (`switch_tab`, `check_history`), keys, drawing
     checking.rs reading the addons in threads before a check against a save (`after_reading`, `Popup::Checking`)
     welcome.rs welcome screen of the Addons tab (no addons yet): steps to a first launch, engine and IWAD check
+    app_settings.rs App Settings popup (`,`): rows of `Config::preferences`, `FolderLabels` (folder names in the lists)
     undo.rs    Ctrl+Z: `remember()` before a change, `action_undo()`
     scroll_text.rs ScrollText: wrapped, row-scrolled text box (Console, launch error, missing report)
   types.rs   colors, modifiers, layout sizes, timings, footers (`Footer::fit`), ADDON_EXTENSIONS
@@ -137,6 +138,7 @@ folders:            BTreeMap<String, FolderInfo>  // scan paths: absolute dir �
 tree_expanded:      BTreeMap<String, bool>        // Addons tree folder → expanded (missing = expanded)
 order_view:         bool                          // Addons tab shows the enabled addons in load order, no folders
 excluded_paths:     BTreeSet<String>              // deleted addon files under a scan path; rescans skip them
+preferences:        Preferences                   // App Settings, not in profiles: { folder_names, after_launch, check_save, scan_at_start, mouse }
 settings:           Settings                      // { show_suggestions, pre_args, post_args, iwad, skill, warp, executable }
 profiles:           BTreeMap<String, Profile>     // name → { addon_order, enabled (keys), settings }
 active_profile:     Option<String>                // last saved/loaded profile
@@ -191,7 +193,7 @@ Things that are easy to get wrong:
   appends addons missing from the order).
 - **Load order view** (`Config::order_view`, `f`): `get_tree_items()` then has only the enabled addons, no `TreeItem::Folder`
   rows. Moving and dragging go past the listed neighbour (`move_addon_to`), over the disabled addons in between.
-- **Folder names in the tree** leave out `Config::shared_folder()`, the path all addon folders start with (`ui::folder_label`);
+- **Folder names in the tree** leave out `Config::shared_folder()`, the path all addon folders start with (`FolderLabels`, by `Preferences::folder_names`);
   only the header under the cursor adds the full path. `TreeItem::Folder::name` is always the full path.
 - **Scan paths vs. tree folders.** The UI and the README call scan paths *mod folders* (tab `Mod Folders`); the code and
   the config keep the old name. `folders` holds only scan paths. Tree expand/collapse state lives in
@@ -214,7 +216,7 @@ Things that are easy to get wrong:
   if one fails; a missing file is never replaced by a same-named one found elsewhere. Paths go through
   `resolve_addon_path()` (parent canonicalized, a symlinked file stays the link). The file's folder
   becomes a scan path and is scanned (respecting exclusions) only if no scan path covers it yet.
-- **Load has side effects.** `Config::load()` rescans every folder in `folders` recursively (new files
+- **Load has side effects.** `Config::load()` rescans every folder in `folders` recursively (unless `preferences.scan_at_start` is off) (new files
   are added disabled) and recomputes the missing lists. If reading or parsing fails (invalid UTF-8 is
   a parse error; only `NotFound` means "no config yet"), the file is copied to
   `<name>.invalid-<unix time>` and an empty default is returned with `load_warning` set (shown in
@@ -234,7 +236,7 @@ Things that are easy to get wrong:
   finds the profile that is the same setup.
 - **Clearing.** `Config::clear_addons()` empties addons, order, scan paths, tree state, exclusions and
   the missing lists but keeps `settings` and `profiles`; `reset()` returns to defaults (keeps only
-  `show_suggestions`). The UI (`App::clear_config`, menu-only via `MenuAction::ClearConfig` /
+  `show_suggestions` and `preferences`). The UI (`App::clear_config`, menu-only via `MenuAction::ClearConfig` /
   `FolderMenuAction::ClearConfig`, confirmation in `Popup::ClearConfirm` with Cancel preselected) first saves
   the current config to `Config::backup_path(file, "before-clear")`.
 - **Saving.** `Config::save()` is atomic (writes `<file>.tmp`, fsyncs, then renames). A symlinked config
@@ -465,7 +467,7 @@ returned an error.
 | Context                       | Keys                                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------- |
 | Everywhere (no popup)         | `1`-`5` tab · `Tab` / `Shift+Tab` cycle Addons → Scan Paths → History → Saves → Console · `Enter`/`Esc` dismiss message · `Ctrl+C` quit |
-| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `R` repeat last launch · `Ctrl+Z` undo · `n` save as new profile · `t` stop game · `h` help · `e` launch options · `o` profiles · `i` import · `l` History tab · `m` menu |
+| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `R` repeat last launch · `Ctrl+Z` undo · `n` save as new profile · `t` stop game · `h` help · `e` launch options · `o` profiles · `i` import · `l` History tab · `,` app settings · `m` menu |
 | Addons                        | `↑↓`/`k j` move · `PgUp/PgDn` ±10 · `Home/End`/`g G` first/last · `←/→` collapse/expand · `p` add path |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |

@@ -163,21 +163,6 @@ fn test_config_clone() {
 }
 
 #[test]
-fn test_config_toggle_show_suggestions() {
-    let mut config = sample_config();
-    let tmp_path = temp_file("suggestions.json");
-    config.save(&tmp_path).ok();
-    
-    config.toggle_show_suggestions(&tmp_path).ok();
-    assert!(!config.settings.show_suggestions);
-    
-    config.toggle_show_suggestions(&tmp_path).ok();
-    assert!(config.settings.show_suggestions);
-    
-    let _ = std::fs::remove_file(&tmp_path);
-}
-
-#[test]
 fn test_config_save_load() {
     let config = sample_config();
     let tmp_path = temp_file("save-load.json");

@@ -70,7 +70,7 @@ impl App {
             MenuAction::Undo => self.action_undo(),
             MenuAction::OrderView => self.action_toggle_order_view(),
             MenuAction::AddAddon => self.action_add_addon(),
-            MenuAction::ToggleSuggestions => self.action_toggle_suggestions(),
+            MenuAction::AppSettings => self.action_app_settings(),
             MenuAction::RescanMissing => self.action_rescan_missing(),
             MenuAction::RescanFolders => self.rescan_scan_paths(),
             MenuAction::LaunchConfig => self.action_launch_config(),
@@ -323,14 +323,6 @@ impl App {
 
     pub(super) fn action_add_addon(&mut self) {
         self.enter_add_mode();
-    }
-
-    pub(super) fn action_toggle_suggestions(&mut self) {
-        let _ = self.config.toggle_show_suggestions(&self.config_file);
-        self.message = format!(
-            "Path suggestions {}.",
-            if self.config.settings.show_suggestions { "on" } else { "off" }
-        );
     }
 
     /// Show the missing files popup listing missing addons (with their last known path) and scan paths.
@@ -1062,10 +1054,10 @@ impl App {
                 ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
                 ("Rescan Mod Folders", "    ", MenuAction::RescanFolders),
                 ("Check Missing Files", "    ", MenuAction::RescanMissing),
-                ("Toggle Path Suggestions", "    ", MenuAction::ToggleSuggestions),
                 ("Clear Config…", "    ", MenuAction::ClearConfig),
             ]);
         }
+        commands.push(("App Settings…", ",   ", MenuAction::AppSettings));
         commands.push(("Quit", "Q   ", MenuAction::Quit));
         commands
     }
@@ -1083,6 +1075,7 @@ impl App {
                     ("Undo", "Ctrl+Z"),
                     ("Switch Tabs", "1 - 5, Tab / Shift+Tab"),
                     ("Menu / Help", "M / H"),
+                    ("App Settings", ","),
                     ("Quit", "Q / Ctrl+C"),
                 ],
             ),

@@ -372,6 +372,9 @@ pub const DETAILS_READING: &str = "Reading the files…";
 pub const UNDO_MAX_STEPS: usize = 50;
 /// Width of the warning that the newest save won't load.
 pub const LAUNCH_WARNING_WIDTH: u16 = 84;
+
+/// Width of the App Settings popup.
+pub const APP_SETTINGS_WIDTH: u16 = 76;
 /// Addons named in that warning; the rest are counted.
 pub const LAUNCH_WARNING_MAX_PROBLEMS: usize = 8;
 /// Newest saves read before a launch to find one of the configured IWAD.

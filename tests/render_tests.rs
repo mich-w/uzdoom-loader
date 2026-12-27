@@ -275,6 +275,7 @@ fn test_no_panic_at_any_size() {
         ("launch options", |a| press(a, KeyCode::Char('e'))),
         ("profiles", |a| press(a, KeyCode::Char('o'))),
         ("clear confirm", |a| open_clear_confirm(a)),
+        ("app settings", |a| press(a, KeyCode::Char(','))),
         ("remove folders", |a| {
             let (app, _) = app_with_history("no-panic-remove");
             *a = app;
@@ -2452,4 +2453,67 @@ fn test_filter_on_the_history_and_saves_tabs() {
     press(&mut app, KeyCode::Char('f'));
     assert_shows(&render(&mut app, 130, 30), &["Load order (enabled addons only"]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- App Settings --------------------------------------------------------------------------------
+
+#[test]
+fn test_app_settings_folder_names_apply_at_once() {
+    let mut config = Config::default();
+    for file in ["/media/doom/packs/lexicon/a.wad", "/media/doom/packs/ketx/b.wad"] {
+        config.addons.insert(file.to_string(), AddonInfo { path: file.to_string(), enabled: true });
+        config.addon_order.push(file.to_string());
+    }
+    let mut app = app(config);
+    press(&mut app, KeyCode::End);
+    assert_shows(&render(&mut app, 120, 30), &["▼ lexicon (1)"]);
+    press(&mut app, KeyCode::Char(','));
+    assert_shows(&render(&mut app, 120, 30), &["App Settings", "▸ Folder names", "◀ Without the shared path ▶"]);
+    press(&mut app, KeyCode::Right);
+    assert_shows(&render(&mut app, 120, 30), &["◀ Full path ▶"]);
+    press(&mut app, KeyCode::Esc);
+    assert_shows(&render(&mut app, 120, 30), &["▼ /media/doom/packs/lexicon (1)"]);
+    press(&mut app, KeyCode::Char(','));
+    press(&mut app, KeyCode::Left);
+    press(&mut app, KeyCode::Left); // around to the last one
+    press(&mut app, KeyCode::Char(','));
+    assert_shows(&render(&mut app, 120, 30), &["▼ lexicon (1)", "▼ ketx (1)"]);
+    assert_eq!(app.config().preferences.folder_names, uzdoom_loader::config::FolderNames::Last);
+
+    // A click changes a value; one outside closes the popup.
+    open_menu_entry(&mut app, "App Settings…");
+    click_text(&mut app, 120, 30, "Mouse");
+    assert!(!app.config().preferences.mouse);
+    assert_shows(&render(&mut app, 120, 30), &["▸ Mouse", "◀ Off ▶", "lets the terminal select"]);
+    click_at(&mut app, 1, 1);
+    assert!(!render(&mut app, 120, 30).contains("App Settings"));
+}
+
+#[cfg(unix)]
+#[test]
+fn test_app_settings_after_launch_and_save_check() {
+    use uzdoom_loader::config::AfterLaunch;
+    let (mut app, dir) = app_with_playable_save("no-check");
+    press(&mut app, KeyCode::Char(','));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Right); // stay on the tab
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char(' ')); // no check
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('r'));
+    assert_shows(&render(&mut app, 100, 30), &["launched with 1 addon", "Addons (load order"]);
+    assert!(app.is_running());
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Quitting: only when the engine is there, else the Console shows what happened.
+    for (exec, runs_on) in [("/bin/sh", false), ("/nope/uzdoom", true)] {
+        let mut config = Config::default();
+        config.preferences.after_launch = AfterLaunch::Quit;
+        config.preferences.check_save = false;
+        config.addons.insert("/a.wad".into(), AddonInfo { path: "/a.wad".into(), enabled: true });
+        config.addon_order.push("/a.wad".into());
+        let mut app = self::app(config).with_exec_override(Some(exec));
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(app.is_running(), runs_on, "{}", exec);
+    }
 }

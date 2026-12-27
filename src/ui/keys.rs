@@ -53,6 +53,7 @@ impl App {
             Some(Popup::LaunchOptions(_)) => return self.handle_launch_config_key(event),
             Some(Popup::ClearConfirm(selected)) => return self.handle_clear_confirm_key(key, *selected),
             Some(Popup::ConfirmRemove(_)) => return self.handle_confirm_remove_key(key),
+            Some(Popup::AppSettings(row)) => return self.handle_app_settings_key(key, *row),
             Some(Popup::Profiles(_)) => return self.handle_profiles_key(event),
             Some(Popup::Help) => return self.handle_help_key(key),
             Some(Popup::MissingReport) => return self.handle_missing_report_key(key),
@@ -79,6 +80,9 @@ impl App {
                 self.switch_tab(tab);
                 return;
             }
+        }
+        if key == KeyCode::Char(',') {
+            return self.action_app_settings();
         }
         match self.current_tab {
             Tab::Console => self.handle_console_key(key),
@@ -803,6 +807,7 @@ impl App {
                 self.switch_tab(tab);
             }
             ClickTarget::DismissMessage => self.message.clear(),
+            ClickTarget::AppSetting(row) => self.click_app_setting(row),
             ClickTarget::Backdrop { closes } => {
                 if closes {
                     self.popup = None;

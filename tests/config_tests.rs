@@ -1136,3 +1136,29 @@ fn test_shared_folder_of_the_addons() {
     assert_eq!(shared(&["/games/doom/a.wad", "/games/doom/y/b.wad"]).as_deref(), Some("/games"), "doom keeps its name");
     assert_eq!(shared(&["/games/a.wad", "/other/b.wad"]), None);
 }
+
+#[test]
+fn test_preferences_defaults_and_scan_at_start() {
+    let dir = std::env::temp_dir().join(format!("uzdoom-loader-preferences-{}", std::process::id()));
+    let mods = dir.join("mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    let file = dir.join("config.json");
+    // Configs from before have none, and one that is only partly there keeps the other defaults.
+    std::fs::write(&file, r#"{"addons":{},"addon_order":[],"folders":{},"preferences":{"after_launch":"quit"}}"#).unwrap();
+    let mut config = Config::load(&file);
+    assert!(config.preferences.scan_at_start && config.preferences.mouse && config.preferences.check_save);
+    assert_eq!(config.preferences.after_launch, uzdoom_loader::config::AfterLaunch::Quit);
+
+    config.add_folders(std::slice::from_ref(&mods));
+    std::fs::write(mods.join("new.wad"), b"PWAD\0\0\0\0\0\0\0\0").unwrap();
+    config.preferences.scan_at_start = false;
+    config.save(&file).unwrap();
+    assert!(Config::load(&file).addons.is_empty(), "not looked for");
+    config.preferences.scan_at_start = true;
+    config.save(&file).unwrap();
+    let mut config = Config::load(&file);
+    assert_eq!(config.addons.len(), 1);
+    config.reset();
+    assert_eq!(config.preferences.after_launch, uzdoom_loader::config::AfterLaunch::Quit, "kept");
+    let _ = std::fs::remove_dir_all(&dir);
+}

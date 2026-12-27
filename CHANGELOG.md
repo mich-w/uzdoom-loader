@@ -11,6 +11,8 @@
 - `R` on the *Saves* tab plays the selected save with the addons it needs (it used to start the current setup, whatever
   was selected). When some are missing, the save inspector says which.
 - *Rescan Mod Folders* in the menu (`M`) of the addon list, to pick up new files without going to the *Mod Folders* tab.
+- App Settings (`,`): how folder names are shown, what happens once the game runs (Console, stay on the tab, quit the loader), the
+  check of the last save before playing, looking for new addons at startup, path suggestions and the mouse.
 - `/` filters the *History* and *Saves* tabs too: by name, level, date, profile or an addon the launch had.
 - Without an IWAD in Launch Options, the top bar and Launch Options name the game the engine will run: the one last picked in it.
 - The version is shown on the right of the top bar.

@@ -252,7 +252,7 @@ impl App {
                 if self.config.folders.contains_key(name) {
                     lines.push("This is one of your mod folders: rescans look for addons in it.".to_string());
                 }
-                (folder_label(name, self.config.shared_folder().as_deref()), lines)
+                (app_settings::FolderLabels::of(&self.config).label(name), lines)
             }
             Some(Item::Addon { key, label, path }) => {
                 let mut lines = vec![format!("File:      {}", display_path(&path.to_string_lossy()))];

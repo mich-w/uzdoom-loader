@@ -421,6 +421,11 @@ impl App {
         matches!(self.popup, Some(Popup::AddPath(_)))
     }
 
+    /// The event loop goes on.
+    pub fn is_running(&self) -> bool {
+        self.running
+    }
+
     pub fn is_popup_active(&self) -> bool {
         self.popup.as_ref().is_some_and(|p| !matches!(p, Popup::AddPath(_)))
     }
@@ -755,6 +760,9 @@ impl App {
 
     /// Launch, or first show how the enabled addons differ from what the newest save needs.
     pub(super) fn launch_or_warn(&mut self) {
+        if !self.config.preferences.check_save {
+            return self.run_uzdoom();
+        }
         // Nothing is read when there is nothing to check.
         match self.save_to_check().filter(|_| self.game.is_none()) {
             Some((save, _)) => {
@@ -892,6 +900,7 @@ impl App {
         if let Some(name) = save.and_then(Path::file_name) {
             self.message.push_str(&format!(", loading {}", name.to_string_lossy()));
         }
+        let troubled = !missing.is_empty() || warning.is_some();
         if !missing.is_empty() {
             let names: Vec<String> = missing.iter().map(|(key, _)| self.config.addon_label(key)).collect();
             self.message.push_str(&format!(" (skipped missing: {})", names.join(", ")));
@@ -908,7 +917,13 @@ impl App {
             ..Default::default()
         });
         self.game = Some(game);
-        self.switch_tab(Tab::Console);
+        use crate::config::AfterLaunch;
+        match self.config.preferences.after_launch {
+            AfterLaunch::Stay => {}
+            // Only when nothing needs to be read.
+            AfterLaunch::Quit if !troubled && crate::engine::locate(&exec).is_some() => self.running = false,
+            AfterLaunch::Console | AfterLaunch::Quit => self.switch_tab(Tab::Console),
+        }
     }
 }
 
