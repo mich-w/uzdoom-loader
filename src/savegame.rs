@@ -344,15 +344,61 @@ fn find_key<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_jso
     }
 }
 
+fn read_json(path: &Path, entry: &ZipEntry) -> Result<serde_json::Value, String> {
+    let bytes = zip_read(path, entry).map_err(|e| e.to_string())?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("{}: {}", entry.name, e))
+}
+
+/// The files in the savegame at `path` and its `info.json`.
+fn read_info(path: &Path) -> Result<(Vec<ZipEntry>, serde_json::Value), String> {
+    let entries = zip_entries(path).map_err(|e| format!("{}: {} (saves from GZDoom before 3.0 can't be read)", path.display(), e))?;
+    let info = entries.iter().find(|e| e.name == "info.json").ok_or("no info.json: not a savegame")?;
+    let info = read_json(path, info)?;
+    Ok((entries, info))
+}
+
+/// What the game's load menu shows for a save.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SaveSummary {
+    /// The name typed in the game.
+    pub title: String,
+    /// Map and level name, e.g. `MAP01 - Entryway`.
+    pub level: String,
+    /// The rest of its comment: the time played, in the game's language.
+    pub time: String,
+}
+
+/// Read only a save's summary, much less than `read_save` does.
+pub fn read_summary(path: &Path) -> Result<SaveSummary, String> {
+    let (_, info) = read_info(path)?;
+    let text = |key: &str| info.get(key).and_then(|v| v.as_str()).unwrap_or_default();
+    let mut comment = text("Comment").lines().map(plain_text).filter(|l| !l.is_empty());
+    Ok(SaveSummary {
+        title: plain_text(text("Title")),
+        level: comment.next().unwrap_or_else(|| plain_text(text("Current Map"))),
+        time: comment.collect::<Vec<_>>().join(" · "),
+    })
+}
+
+/// `text` without the engine's color codes (0x1C, then a letter or `[name]`) and control characters.
+fn plain_text(text: &str) -> String {
+    let mut plain = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1c}' {
+            if chars.next() == Some('[') {
+                chars.by_ref().find(|c| *c == ']');
+            }
+        } else if !c.is_control() {
+            plain.push(c);
+        }
+    }
+    plain.trim().to_string()
+}
+
 /// Read a savegame.
 pub fn read_save(path: &Path) -> Result<SaveGame, String> {
-    let entries = zip_entries(path).map_err(|e| format!("{}: {} (saves from GZDoom before 3.0 can't be read)", path.display(), e))?;
-    let read_json = |entry: &ZipEntry| -> Result<serde_json::Value, String> {
-        let bytes = zip_read(path, entry).map_err(|e| e.to_string())?;
-        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {}", entry.name, e))
-    };
-    let info = entries.iter().find(|e| e.name == "info.json").ok_or("no info.json: not a savegame")?;
-    let info = read_json(info)?;
+    let (entries, info) = read_info(path)?;
     let text = |key: &str| info.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
     let mut save = SaveGame {
         path: path.to_path_buf(),
@@ -371,7 +417,7 @@ pub fn read_save(path: &Path) -> Result<SaveGame, String> {
         .find(|e| e.name.eq_ignore_ascii_case(&map_name))
         .or_else(|| entries.iter().find(|e| e.name.ends_with(".map.json")));
     if let Some(map) = map {
-        let map = read_json(map)?;
+        let map = read_json(path, map)?;
         if let Some(serde_json::Value::Array(modules)) = find_key(&map, "acsmodules") {
             save.modules = modules
                 .iter()

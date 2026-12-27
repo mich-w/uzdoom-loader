@@ -157,6 +157,7 @@ fn main() {
     press(&mut app, KeyCode::Down);
     shot(&mut app, &out, "history");
     press(&mut app, KeyCode::Char('5'));
+    shot(&mut app, &out, "saves");
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     shot(&mut app, &out, "savegame");
@@ -550,13 +551,19 @@ fn write_history(home: &Path, config: &uzdoom_loader::config::Config) {
     save(&default_path(), &launches).unwrap();
     let saves = home.join(".local/share/games/uzdoom/savegames/doom.id.doom2");
     fs::create_dir_all(&saves).unwrap();
-    for (name, at) in [("save01.zds", day - 86400 + 45000), ("save02.zds", day - 86400 + 47400), ("auto0.zds", day + 5400)] {
+    for (name, title, at) in [
+        ("save01.zds", "before the red key", day - 86400 + 45000),
+        ("save02.zds", "cyberdemon, low ammo", day - 86400 + 47400),
+        ("auto00.zds", "Autosave 2026-12-21 12:30:00", day + 5400),
+    ] {
         let file = saves.join(name);
-        common::write_save(
+        common::write_named_save(
             &file,
+            (title, "Rusty Gate"),
             "MAP02",
             "speedmaps-vol1.wad",
             &[("SPDMAPS", 3400), ("SMOOTHWE", 1200), ("TWEAKS", 2048), ("CVARS", 8120), ("RANDMUS", 10524), ("HUDSTATS", 640)],
+            &[],
         );
         let mtime = std::time::UNIX_EPOCH + Duration::from_secs(at);
         fs::File::options().write(true).open(&file).unwrap().set_modified(mtime).unwrap();

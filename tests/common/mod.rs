@@ -91,9 +91,21 @@ pub fn write_save(path: &Path, map: &str, map_wad: &str, modules: &[(&str, u64)]
 
 /// `write_save` with objects of these classes on the map.
 pub fn write_save_with(path: &Path, map: &str, map_wad: &str, modules: &[(&str, u64)], classes: &[&str]) {
+    write_named_save(path, ("test", "Test"), map, map_wad, modules, classes);
+}
+
+/// `write_save_with` with this name (typed in the game) and level name; both as in a JSON string.
+pub fn write_named_save(
+    path: &Path,
+    (title, level): (&str, &str),
+    map: &str,
+    map_wad: &str,
+    modules: &[(&str, u64)],
+    classes: &[&str],
+) {
     let info = format!(
-        r#"{{"Software":"UZDoom 5.0.4","Title":"test","Current Map":"{}","Game WAD":"DOOM2.WAD","Map WAD":"{}","Creation Time":"2026-12-20 23:10:00","Comment":"{} - Test\nTime: 00:01:00"}}"#,
-        map, map_wad, map
+        r#"{{"Software":"UZDoom 5.0.4","Title":"{}","Current Map":"{}","Game WAD":"DOOM2.WAD","Map WAD":"{}","Creation Time":"2026-12-20 23:10:00","Comment":"{} - {}\nTime: 00:01:00"}}"#,
+        title, map, map_wad, map, level
     );
     let modules: Vec<String> =
         modules.iter().map(|(n, s)| format!(r#"{{"modname":"{}","modsize":{},"variables":[]}}"#, n, s)).collect();

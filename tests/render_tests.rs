@@ -1035,7 +1035,7 @@ fn test_history_lists_launches_with_their_saves() {
     press(&mut app, KeyCode::Down);
     assert_shows(
         &render(&mut app, 130, 30),
-        &["Engine: GZDoom", "Skill: 3", "Post args: +map MAP07", "Saves made during it: save01.zds", "Addons (2): maps.wad, hud.pk3"],
+        &["Engine: GZDoom", "Skill: 3", "Post args: +map MAP07", "Saves made during it: save01.zds \"test\" (", "Addons (2): maps.wad, hud.pk3"],
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1152,6 +1152,30 @@ fn test_history_tabs_keep_the_selection_and_show_new_saves() {
 }
 
 #[test]
+fn test_saves_are_listed_by_their_name_in_the_game() {
+    let (mut app, dir) = app_with_history("names");
+    let saves = dir.join("savegames/doom.id.doom2");
+    let write = |file: &str, title: &str, time: u64| {
+        let path = saves.join(file);
+        common::write_named_save(&path, (title, "Ruins"), "MAP05", "core.pk3", &[], &[]);
+        common::set_mtime(&path, time);
+    };
+    write("save02.zds", "\\u001cGbefore \\u001c[Red]the boss", 1_800_000_700);
+    std::fs::write(saves.join("old.zds"), b"not a zip").unwrap();
+    common::set_mtime(&saves.join("old.zds"), 1_800_000_800);
+    press(&mut app, KeyCode::Char('5'));
+    let screen = render(&mut app, 140, 30);
+    assert_shows(&screen, &["before the boss   MAP05 - Ruins   save02.zds", "old.zds", "Its name can't be read"]);
+    // Overwritten in the game with another name.
+    write("save02.zds", "after the boss", 1_800_000_900);
+    press(&mut app, KeyCode::Char('5'));
+    let screen = render(&mut app, 140, 30);
+    assert_shows(&screen, &["after the boss   MAP05 - Ruins"]);
+    assert!(!screen.contains("before the boss"), "{}", screen);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn test_menu_of_the_history_tabs() {
     let (mut app, dir) = app_with_history("menu");
     press(&mut app, KeyCode::Char('4'));
@@ -1188,7 +1212,7 @@ fn test_saves_tab_and_save_inspector() {
     let (mut app, dir) = app_with_history("inspector");
     press(&mut app, KeyCode::Char('l'));
     click_text(&mut app, 130, 34, "[5]Saves");
-    assert_shows(&render(&mut app, 130, 34), &["save01.zds", "doom.id.doom2", "launch ", "Made during the launch on"]);
+    assert_shows(&render(&mut app, 130, 34), &["test   MAP07 - Test   save01.zds", "doom.id.doom2", "launch ", "\"test\" · MAP07 - Test · Time: 00:01:00", "Made during the launch on"]);
     press(&mut app, KeyCode::Enter);
     let screen = render(&mut app, 124, 40);
     assert_shows(

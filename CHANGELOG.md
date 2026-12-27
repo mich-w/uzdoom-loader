@@ -5,6 +5,7 @@
 ### Added
 - The launch history and the savegames are tabs of their own, *History* and *Saves*, instead of a popup. New saves show
   up in them while the game runs.
+- Saves are listed by their name in the game, with the level and the time played, not just by file name.
 - The number keys `1` to `5` switch tabs, and the tab bar shows them. On narrow terminals it names only the current tab.
 
 ### Changed

@@ -2,6 +2,7 @@
 //! selected row below it.
 
 use super::*;
+use crate::savegame::SaveSummary;
 
 /// What the two tabs list, read when one of them is opened (`App::refresh_history`).
 #[derive(Debug, Default)]
@@ -12,6 +13,8 @@ pub(super) struct HistoryLists {
     pub(super) saves: Vec<crate::history::Save>,
     /// The launch each save was written during (index into `launches`).
     save_launch: Vec<Option<usize>>,
+    /// Name, level and time of the saves that could be read, with the file's last change when it was read.
+    summaries: std::collections::HashMap<PathBuf, (u64, SaveSummary)>,
     launch_state: ListState,
     pub(super) save_state: ListState,
     read_at: Option<Instant>,
@@ -30,6 +33,25 @@ impl HistoryLists {
         Some((self.saves.get(row)?, self.save_launch.get(row).copied().flatten()))
     }
 
+    fn summary(&self, save: &crate::history::Save) -> Option<&SaveSummary> {
+        self.summaries.get(&save.path).map(|(_, summary)| summary)
+    }
+
+    /// Read the summaries of new and changed saves. One that can't be read (the game may be writing it) is
+    /// tried again next time.
+    fn read_summaries(&mut self, saves: &[crate::history::Save]) {
+        let mut known = std::mem::take(&mut self.summaries);
+        for save in saves {
+            let summary = match known.remove(&save.path) {
+                Some((modified, summary)) if modified == save.modified => Some(summary),
+                _ => crate::savegame::read_summary(&save.path).ok(),
+            };
+            if let Some(summary) = summary {
+                self.summaries.insert(save.path.clone(), (save.modified, summary));
+            }
+        }
+    }
+
     /// The saves written during the launch at `index`.
     fn saves_of(&self, index: usize) -> Vec<&crate::history::Save> {
         let of_launch = self.saves.iter().zip(&self.save_launch).filter(|(_, launch)| **launch == Some(index));
@@ -46,6 +68,7 @@ impl HistoryLists {
         self.launch_state.select((!launches.is_empty()).then(|| launch_row.unwrap_or(0)));
         self.save_state.select((!saves.is_empty()).then(|| save_row.unwrap_or(0)));
         self.save_launch = saves.iter().map(|s| crate::history::launch_for_save(&launches, s.modified)).collect();
+        self.read_summaries(&saves);
         self.launches = launches;
         self.saves = saves;
         self.read_at = Some(Instant::now());
@@ -184,7 +207,8 @@ impl App {
                 .iter()
                 .map(|s| {
                     let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    format!("{} ({})", name, crate::history::format_time(s.modified))
+                    let title = lists.summary(s).map_or(String::new(), |s| format!(" \"{}\"", s.title));
+                    format!("{}{} ({})", name, title, crate::history::format_time(s.modified))
                 })
                 .collect();
             lines.push(if saves.is_empty() {
@@ -217,9 +241,9 @@ impl App {
             .collect()
     }
 
-    /// Saves rows (newest first: time, file, game folder, launch) and the selected save's details.
+    /// Saves rows (newest first: time, name in the game, level, file, game folder, launch) and the selected save's details.
     fn history_save_rows(lists: &HistoryLists) -> (Vec<String>, Option<String>) {
-        let columns: Vec<[String; 4]> = lists
+        let columns: Vec<[String; 6]> = lists
             .saves
             .iter()
             .zip(&lists.save_launch)
@@ -230,7 +254,8 @@ impl App {
                     Some(i) => format!("launch {}", crate::history::format_time(lists.launches[i].started)),
                     None => String::new(),
                 };
-                [crate::history::format_time(s.modified), name, game.unwrap_or_default(), launch]
+                let SaveSummary { title, level, .. } = lists.summary(s).cloned().unwrap_or_default();
+                [crate::history::format_time(s.modified), title, level, name, game.unwrap_or_default(), launch]
             })
             .collect();
         let rows = Self::aligned_rows(&columns);
@@ -245,7 +270,14 @@ impl App {
                          Enter reads which addons it needs from the save itself."
                     .to_string(),
             };
-            format!("{}\n{}", display_path(&s.path.to_string_lossy()), launch)
+            let summary = match lists.summary(s) {
+                Some(SaveSummary { title, level, time }) => {
+                    let parts = [format!("\"{}\"", title), level.clone(), time.clone()];
+                    parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ")
+                }
+                None => "Its name can't be read (saves from GZDoom before 3.0 have another format).".to_string(),
+            };
+            format!("{}\n{}\n{}", summary, display_path(&s.path.to_string_lossy()), launch)
         });
         (rows, details)
     }

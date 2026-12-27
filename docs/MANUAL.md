@@ -81,8 +81,12 @@ press `Enter` to get that setup back through the same preview as Import.
 ## Which addons does a save need?
 
 For saves made before the history existed (or by a game started some other way), the **Saves** tab
-(`5`) lists every savegame, newest first; `Enter` reads what it needs from the save itself. While the game runs, new
+(`5`) lists every savegame, newest first, with the name you gave it in the game and its level; `Enter` reads what
+it needs from the save itself. While the game runs, new
 saves show up in both tabs by themselves.
+
+![Saves tab: savegames with their names, levels and launches](screenshots/saves.png)
+
 A save records its IWAD, its map's file and every ACS module that was loaded, by name and size, in
 order. The inspector finds each module in your addons (`✓`), in another version of an addon (`≠`, the
 size differs) or nowhere (`✗`), and lists the files to load, in order. **Search nearby folders** looks
