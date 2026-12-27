@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- The launch history and the savegames are tabs of their own, *History* and *Saves*, instead of a popup. New saves show
+  up in them while the game runs.
+- The number keys `1` to `5` switch tabs, and the tab bar shows them. On narrow terminals it names only the current tab.
+
+### Changed
+- After loading a setup from the *History* or *Saves* tab, the addon list is shown.
+
 ## 0.4.0 (2026-12-26)
 
 ### Added

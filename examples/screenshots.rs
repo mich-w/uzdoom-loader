@@ -156,12 +156,12 @@ fn main() {
     press(&mut app, KeyCode::Char('l'));
     press(&mut app, KeyCode::Down);
     shot(&mut app, &out, "history");
-    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Char('5'));
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     shot(&mut app, &out, "savegame");
     press(&mut app, KeyCode::Esc);
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('1'));
 
     // The newest save doesn't fit the enabled addons: the warning comes first.
     press(&mut app, KeyCode::Char('r'));

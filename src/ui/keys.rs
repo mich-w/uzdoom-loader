@@ -56,7 +56,6 @@ impl App {
             Some(Popup::Help) => return self.handle_help_key(key),
             Some(Popup::MissingReport) => return self.handle_missing_report_key(key),
             Some(Popup::Import(_)) => return self.handle_import_key(event),
-            Some(Popup::History(_)) => return self.handle_history_key(event),
             Some(Popup::Save(_)) => return self.handle_save_key(event),
             Some(Popup::LaunchWarning(_)) => return self.handle_launch_warning_key(key),
             None => {}
@@ -70,16 +69,19 @@ impl App {
             return;
         }
         if key == KeyCode::Tab || key == KeyCode::BackTab {
-            self.current_tab = if key == KeyCode::Tab {
-                self.current_tab.next()
-            } else {
-                self.current_tab.prev()
-            };
+            self.switch_tab(if key == KeyCode::Tab { self.current_tab.next() } else { self.current_tab.prev() });
             return;
+        }
+        if let KeyCode::Char(c) = key {
+            if let Some(tab) = Tab::from_digit(c) {
+                self.switch_tab(tab);
+                return;
+            }
         }
         match self.current_tab {
             Tab::Console => self.handle_console_key(key),
             Tab::ScanPaths => self.handle_scanpaths_key(key),
+            Tab::History | Tab::Saves => self.handle_history_key(key),
             Tab::Addons => {
                 if self.handle_details_key(key) {
                     return;
@@ -358,45 +360,8 @@ impl App {
         }
     }
 
-    /// Launch History: `Tab` switches Launches / Saves, `↑↓`/`PgUp`/`PgDn`/`Home`/`End` select,
-    /// `Enter` restores a launch or inspects a save, `Esc`/`q`/`l` close.
-    pub(super) fn handle_history_key(&mut self, key: KeyEvent) {
-        let Some(Popup::History(popup)) = self.popup.as_mut() else {
-            return;
-        };
-        let (count, state) = if popup.saves_tab {
-            (popup.saves.len(), &mut popup.save_state)
-        } else {
-            (popup.launches.len(), &mut popup.list_state)
-        };
-        let last = count.saturating_sub(1);
-        let row = state.selected().unwrap_or(0);
-        let page = HISTORY_PAGE_ROWS;
-        let select = match key.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('l') | KeyCode::Char('L') => {
-                self.popup = None;
-                return;
-            }
-            KeyCode::Tab | KeyCode::BackTab => {
-                popup.saves_tab = !popup.saves_tab;
-                return;
-            }
-            KeyCode::Enter => return self.history_enter(),
-            KeyCode::Up | KeyCode::Char('k') => row.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => row + 1,
-            KeyCode::PageUp => row.saturating_sub(page),
-            KeyCode::PageDown => row + page,
-            KeyCode::Home | KeyCode::Char('g') => 0,
-            KeyCode::End | KeyCode::Char('G') => last,
-            _ => return,
-        };
-        if count > 0 {
-            state.select(Some(select.min(last)));
-        }
-    }
-
     /// Save inspector: `Tab`/`←→` pick a button, `Enter` runs it, `↑↓`/`PgUp`/`PgDn` scroll, `Esc` stops a
-    /// search or goes back to the history.
+    /// search or goes back to the Saves tab.
     pub(super) fn handle_save_key(&mut self, key: KeyEvent) {
         let page = self.save_view.page() as isize;
         let Some(Popup::Save(popup)) = self.popup.as_mut() else {
@@ -485,9 +450,10 @@ impl App {
         }
         let buttons = IMPORT_BUTTONS.len();
         match key.code {
-            KeyCode::Esc => match popup.back.take() {
-                Some(back) => self.popup = Some(*back),
-                None => {
+            KeyCode::Esc => match std::mem::take(&mut popup.back) {
+                PreviewBack::Tab => self.popup = None,
+                PreviewBack::Save(save) => self.popup = Some(Popup::Save(save)),
+                PreviewBack::Source => {
                     popup.imported = None;
                     popup.error = None;
                 }
@@ -765,7 +731,6 @@ impl App {
             Some(Popup::FolderMenu) => self.scroll_by(ScrollTarget::FolderMenu, direction),
             Some(Popup::MissingReport) => self.report_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
             Some(Popup::Import(_)) => self.import_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
-            Some(Popup::History(_)) => self.scroll_by(ScrollTarget::History, direction),
             Some(Popup::Save(_)) => self.save_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
             Some(Popup::AddPath(_)) => self.scroll_by(ScrollTarget::Suggestions, direction),
             Some(_) => {}
@@ -775,6 +740,7 @@ impl App {
                     let last = self.config.folders.len().saturating_sub(1);
                     self.scan_selected = (self.scan_selected as isize + direction).clamp(0, last as isize) as usize;
                 }
+                Tab::History | Tab::Saves => self.scroll_by(ScrollTarget::History, direction),
                 Tab::Addons if self.details_focused() => {
                     self.scroll_by(ScrollTarget::Details, direction * MOUSE_SCROLL_LINES as isize);
                 }
@@ -801,7 +767,7 @@ impl App {
             }
             ClickTarget::Tab(tab) => {
                 self.filter_cursor = None;
-                self.current_tab = tab;
+                self.switch_tab(tab);
             }
             ClickTarget::DismissMessage => self.message.clear(),
             ClickTarget::Backdrop { closes } => {
@@ -850,24 +816,13 @@ impl App {
             }
             ClickTarget::HistoryList => {
                 let double = self.is_double_click(mouse);
-                if let Some(Popup::History(popup)) = self.popup.as_mut() {
-                    let (count, state) = if popup.saves_tab {
-                        (popup.saves.len(), &mut popup.save_state)
-                    } else {
-                        (popup.launches.len(), &mut popup.list_state)
-                    };
-                    let index = row_in(state.offset());
-                    if index < count {
-                        state.select(Some(index));
-                        if double {
-                            self.history_enter();
-                        }
+                let (count, state) = self.history_list();
+                let index = row_in(state.offset());
+                if index < count {
+                    state.select(Some(index));
+                    if double {
+                        self.action_open_entry();
                     }
-                }
-            }
-            ClickTarget::HistoryTab(saves) => {
-                if let Some(Popup::History(popup)) = self.popup.as_mut() {
-                    popup.saves_tab = saves;
                 }
             }
             ClickTarget::SaveButton(button) => {
@@ -999,16 +954,8 @@ impl App {
             ScrollTarget::Import => self.import_view.scroll_by(delta),
             ScrollTarget::LaunchError => self.launch_error_view.scroll_by(delta),
             ScrollTarget::History => {
-                if let Some(Popup::History(popup)) = self.popup.as_mut() {
-                    let (count, state) = if popup.saves_tab {
-                        (popup.saves.len(), &mut popup.save_state)
-                    } else {
-                        (popup.launches.len(), &mut popup.list_state)
-                    };
-                    let last = count.saturating_sub(1) as isize;
-                    let row = state.selected().unwrap_or(0) as isize;
-                    state.select(Some((row + delta).clamp(0, last) as usize));
-                }
+                let (count, state) = self.history_list();
+                Self::scroll_list_state(state, count, down);
             }
             ScrollTarget::Save => self.save_view.scroll_by(delta),
             ScrollTarget::Details => {
@@ -1050,13 +997,8 @@ impl App {
             ScrollTarget::Import => self.import_view.scroll_to(fraction),
             ScrollTarget::LaunchError => self.launch_error_view.scroll_to(fraction),
             ScrollTarget::History => {
-                if let Some(Popup::History(popup)) = self.popup.as_mut() {
-                    if popup.saves_tab {
-                        popup.save_state.select(Some(at(popup.saves.len().saturating_sub(1))));
-                    } else {
-                        popup.list_state.select(Some(at(popup.launches.len().saturating_sub(1))));
-                    }
-                }
+                let (count, state) = self.history_list();
+                state.select(count.checked_sub(1).map(at));
             }
             ScrollTarget::Save => self.save_view.scroll_to(fraction),
             ScrollTarget::Details => {

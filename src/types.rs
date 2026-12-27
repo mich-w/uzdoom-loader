@@ -299,6 +299,27 @@ pub fn footer_console(running: bool, autoscroll: bool) -> Footer {
     }
 }
 
+/// Footer for the History (`saves` false) and Saves tabs, listing `count` entries.
+pub fn footer_history(saves: bool, count: usize, running: bool) -> Footer {
+    let (status, enter) = if saves {
+        (plural(count, "save", "saves"), "[Enter]What it needs")
+    } else {
+        (plural(count, "launch", "launches"), "[Enter]Restore setup")
+    };
+    let mut hints = Vec::new();
+    if count > 0 {
+        hints.push((enter, 1));
+    }
+    hints.extend([
+        if running { ("[T]Stop", 2) } else { ("[R]Play", 2) },
+        ("[m]Menu", 0),
+        ("[Tab]Switch", 3),
+        ("[H]elp", 0),
+        ("[Q]uit", 0),
+    ]);
+    Footer { status, hints }
+}
+
 /// Footer for the welcome screen (no addons yet)
 pub fn footer_welcome() -> Footer {
     Footer {
@@ -331,10 +352,10 @@ pub const LAUNCH_WARNING_MAX_PROBLEMS: usize = 8;
 /// Newest saves read before a launch to find one of the configured IWAD.
 pub const LAUNCH_CHECK_MAX_SAVES: usize = 5;
 
-/// Rows PageUp/PageDown move in the Launch History.
-pub const HISTORY_PAGE_ROWS: usize = 10;
+/// How often the History and Saves tabs are read again while the game runs.
+pub const HISTORY_REFRESH_MS: u64 = 3000;
 
-/// Lines for the selected launch's details in the Launch History.
+/// Lines for the details of the selected launch or save (at most half the tab).
 pub const HISTORY_DETAILS_HEIGHT: u16 = 8;
 
 /// How often the save inspector's folder search reports progress.

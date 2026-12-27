@@ -84,6 +84,7 @@ src/
     render.rs  all drawing
     details.rs details pane of the Addons tab (`V`): `DetailsPane`, reading addons in a thread, keys, drawing
     drag.rs    drag and drop in the addon tree: drop target, auto-scroll, the move on release
+    history_tabs.rs the History and Saves tabs: `HistoryLists`, reading them (`switch_tab`, `check_history`), keys, drawing
     welcome.rs welcome screen of the Addons tab (no addons yet): steps to a first launch, engine and IWAD check
     undo.rs    Ctrl+Z: `remember()` before a change, `action_undo()`
     scroll_text.rs ScrollText: wrapped, row-scrolled text box (Console, launch error, missing report)
@@ -301,11 +302,13 @@ it without an end, right before `exec`. With `--fake-launch` nothing is written:
 `App::history` only. A save belongs to the launch it was written during (`launch_for_save`: started before
 it, and its end, else the next launch's start, plus `SAVE_MATCH_GRACE_SECS` not yet passed). Saves are
 `.zds` files under `history::save_dirs()` (`~/.config/<engine>`, `~/.local/share/games/<engine>`, the
-Flatpak apps' folders) and any `-savedir` in post args. `Popup::History` (`l`) lists launches newest
+Flatpak apps' folders) and any `-savedir` in post args. The History tab lists launches newest
 first; Enter turns the selected one into an `Imported` (`to_imported`) and opens the Import preview with
-`back` set, so Esc there goes back to the list. Tests pass `App::with_history(file, save_dirs)`.
+`PreviewBack::Tab`, so Esc there goes back to the list. `App::history_lists` holds what the History and Saves tabs show:
+always change tabs with `switch_tab()`, which reads it anew; while the game runs `check_history()` does so every
+`HISTORY_REFRESH_MS`. A refresh keeps the selected launch and save, or stays on the newest. Tests pass `App::with_history(file, save_dirs)`.
 
-**Save inspector** (`savegame.rs`, `Popup::Save`, from the History's Saves tab). `read_save()` reads
+**Save inspector** (`savegame.rs`, `Popup::Save`, from the Saves tab). `read_save()` reads
 `info.json` and the current map's `<map>.map.json` (`acsmodules`: `modname`, `modsize`) from the `.zds`
 zip. `acs_libraries()` lists an addon's compiled ACS: pk3 files in an `acs` folder (any depth, sources
 skipped) or WAD lumps between `A_START`/`A_END`; the format comes from the first bytes, not the
@@ -330,7 +333,7 @@ save is in its own `~/.var/app/<id>`.
 `launch_warning()` reads the newest save of the configured IWAD and `savegame::load_problems()` compares it
 with the enabled addons, using the launch it was made in (or the disabled addons) to name what is
 missing; enabled addons whose file is gone (unmounted drive) are listed as "file not found". No warning once the same addons were launched after the save was written.
-`ImportPopup::back` holds the popup to return to (History or Save) when the preview is left with Esc.
+`ImportPopup::back` (`PreviewBack`) says where Esc in the preview leads: the typed source, the tab, or the save inspector.
 
 ## TUI (`src/ui/`)
 
@@ -359,7 +362,7 @@ it on Esc/Cancel and on quit (Ctrl+C). While it is open, autosave (`save_if_chan
 instead of the unconfirmed settings. Its IWAD list comes from `iwad::find_iwads()` when the popup opens.
 
 The Addons tab welcome screen is derived from `config.addons.is_empty()` (`is_welcome()`), not
-stored. Each tab has its own cursor: `selected_item` (Addons tree index, kept in sync with
+stored. `Tab::ALL` is the order of the tab bar and of the number keys. Each tab has its own cursor: `selected_item` (Addons tree index, kept in sync with
 `list_state`) and `scan_selected` (Scan Paths). The list widgets own their scroll offset; mouse
 hit-testing uses `ListState::offset()`. Tree operations use `cursor_anchor()` / `reselect()`, which put
 the cursor back on the same addon or the header of the same run (a folder can have several headers)
@@ -445,8 +448,8 @@ returned an error.
 
 | Context                       | Keys                                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------- |
-| Everywhere (no popup)         | `Tab` / `Shift+Tab` cycle Addons → Scan Paths → Console · `Enter`/`Esc` dismiss message · `Ctrl+C` quit |
-| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `R` repeat last launch · `Ctrl+Z` undo · `n` save as new profile · `t` stop game · `h` help · `e` launch options · `o` profiles · `i` import · `l` launch history · `m` menu |
+| Everywhere (no popup)         | `1`-`5` tab · `Tab` / `Shift+Tab` cycle Addons → Scan Paths → Console → History → Saves · `Enter`/`Esc` dismiss message · `Ctrl+C` quit |
+| Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `R` repeat last launch · `Ctrl+Z` undo · `n` save as new profile · `t` stop game · `h` help · `e` launch options · `o` profiles · `i` import · `l` History tab · `m` menu |
 | Addons                        | `↑↓`/`k j` move · `PgUp/PgDn` ±10 · `Home/End`/`g G` first/last · `←/→` collapse/expand · `p` add path |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |
@@ -461,7 +464,7 @@ returned an error.
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (both cancel a running scan first) · `←→` · `Enter` |
-| Launch History (`l`)          | `Tab` Launches/Saves · `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` restore launch / inspect save · `Esc`/`q`/`l` close · double-click = Enter |
+| History, Saves                | `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` / double-click restore launch / inspect save    |
 | Save inspector                | `Tab`/`←→` button · `Enter` run · `↑↓` `PgUp/PgDn` `g` scroll · `Esc` stop search / back      |
 | Launch warning                | `←→`/`Tab` button · `Enter` run (Launch anyway / Inspect save / Cancel) · `Esc` cancel            |
 | Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: type profile name · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |

@@ -72,16 +72,17 @@ that order and everything else is disabled.
 ## Launch history
 
 Every launch is recorded (engine, launch options, addons in load order, profile, when it started and
-ended). `L` lists them, newest first, with the savegames written during each one. They're found in the
+ended). The **History** tab (`4` or `L`) lists them, newest first, with the savegames written during each one. They're found in the
 engines' save folders, native and Flatpak, and in any `-savedir`. Select the launch a save came from and
 press `Enter` to get that setup back through the same preview as Import.
 
-![Launch History: past launches with their saves, and the details of the selected one](screenshots/history.png)
+![History tab: past launches with their saves, and the details of the selected one](screenshots/history.png)
 
 ## Which addons does a save need?
 
 For saves made before the history existed (or by a game started some other way), the **Saves** tab
-(`Tab` in the Launch History) lists every savegame; `Enter` reads what it needs from the save itself.
+(`5`) lists every savegame, newest first; `Enter` reads what it needs from the save itself. While the game runs, new
+saves show up in both tabs by themselves.
 A save records its IWAD, its map's file and every ACS module that was loaded, by name and size, in
 order. The inspector finds each module in your addons (`✓`), in another version of an addon (`≠`, the
 size differs) or nowhere (`✗`), and lists the files to load, in order. **Search nearby folders** looks
@@ -111,9 +112,10 @@ launches. **Launch anyway** goes on; it won't ask again for the same addons unti
 
 | Where           | Keys                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------- |
-| Everywhere      | `Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
+| Everywhere      | `1`-`5` or `Tab` / `Shift+Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
 | Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details pane · `Shift+V` scroll in it · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove · `P` add path |
 | Mod Folders     | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current             |
+| History, Saves  | `↑↓` `PgUp/PgDn` `Home/End` select · `Enter` or double-click restore the launch / inspect the save |
 | Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |
 
 `H` shows the full list.

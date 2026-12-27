@@ -139,6 +139,8 @@ impl App {
                 }
             } else if self.current_tab == Tab::Console {
                 self.render_console_tab(f, content_chunk);
+            } else if self.on_history_tab() {
+                self.render_history_tab(f, content_chunk);
             } else {
                 self.render_scan_paths_tab(f, content_chunk);
             }
@@ -155,7 +157,6 @@ impl App {
             Some(Popup::LaunchOptions(_)) => self.render_launch_config_popup(f),
             Some(Popup::AddPath(_)) => self.render_add_mode(f, &chunks),
             Some(Popup::Import(_)) => self.render_import_popup(f),
-            Some(Popup::History(_)) => self.render_history_popup(f),
             Some(Popup::Save(_)) => self.render_save_popup(f),
             Some(Popup::LaunchWarning(_)) => self.render_launch_warning(f),
             None => {}
@@ -308,23 +309,31 @@ impl App {
     }
 
     pub(super) fn render_tab_bar(&mut self, f: &mut Frame, chunks: &[ratatui::layout::Rect], is_add_mode: bool) {
-        let tabs = [Tab::Addons, Tab::ScanPaths, Tab::Console];
-        let tab_titles: Vec<String> = tabs.iter().map(|t| t.title().to_string()).collect();
         let area = chunks[if is_add_mode { 1 } else { 2 }];
+        // Each with its number key, like the key hints; on narrow terminals only the current one is named.
+        let titles = |all: bool| -> Vec<Line<'static>> {
+            let title = |tab: &Tab| {
+                let key = Span::styled(format!("[{}]", tab.index() + 1), Style::reset().fg(COLOR_SELECTION));
+                let name = if all || *tab == self.current_tab { tab.title() } else { "" };
+                Line::from(vec![Span::raw(" "), key, Span::raw(format!("{} ", name))])
+            };
+            Tab::ALL.iter().map(title).collect()
+        };
+        let mut tab_titles = titles(true);
+        let width: usize = tab_titles.iter().map(|t| t.width() + 1).sum();
+        if width + 1 > area.width as usize {
+            tab_titles = titles(false);
+        }
         // No extra padding, so each title starts right after the previous divider.
         let border = u16::from(area.height >= TAB_BAR_HEIGHT);
         let mut x = area.x + border;
-        for (tab, title) in tabs.iter().zip(&tab_titles) {
-            let width = title.chars().count() as u16;
+        for (tab, title) in Tab::ALL.iter().zip(&tab_titles) {
+            let width = title.width() as u16;
             self.add_click(Rect { x, y: area.y + border, width, height: 1 }.intersection(area), ClickTarget::Tab(*tab));
             x = x.saturating_add(width + 1);
         }
         let tab_bar = Tabs::new(tab_titles)
-            .select(match self.current_tab {
-                Tab::Addons => 0,
-                Tab::ScanPaths => 1,
-                Tab::Console => 2,
-            })
+            .select(self.current_tab.index())
             .style(Style::reset())
             .highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED))
             .divider("|")
@@ -1046,221 +1055,6 @@ impl App {
         self.add_hint_clicks(&hint, rows[3].x, rows[3].y, rows[3].right());
     }
 
-    /// Launch History rows (newest first) and the details of the selected launch (engine, options, the
-    /// saves made during it, the addons).
-    fn history_launch_rows(popup: &HistoryPopup, game_running: bool) -> (Vec<String>, Option<String>) {
-        let iwad_title = |iwad: &str| match iwad.trim() {
-            "" => "default IWAD".to_string(),
-            i => crate::iwad::Iwad::short_name(Path::new(i)),
-        };
-        let last = popup.launches.len().saturating_sub(1);
-        // Columns: start - end, addons, IWAD, saves, profile; each as wide as its longest value.
-        let columns: Vec<[String; 5]> = popup
-            .launches
-            .iter()
-            .enumerate()
-            .rev()
-            .map(|(i, l)| {
-                let end = match l.ended {
-                    Some(end) => crate::history::format_end(l.started, end),
-                    None if i == last && game_running => "running".to_string(),
-                    None => "?".to_string(),
-                };
-                let saves = match popup.saves_of(i).len() {
-                    0 => String::new(),
-                    1 => "1 save".to_string(),
-                    n => format!("{} saves", n),
-                };
-                [
-                    format!("{} - {}", crate::history::format_time(l.started), end),
-                    count_of(l.addons.len(), "addon"),
-                    iwad_title(&l.settings.iwad),
-                    saves,
-                    l.profile.as_ref().map(|p| format!("[{}]", p)).unwrap_or_default(),
-                ]
-            })
-            .collect();
-        let rows = Self::aligned_rows(&columns);
-        let details = popup.selected_launch().map(|i| {
-            let l = &popup.launches[i];
-            let s = &l.settings;
-            let iwad = match s.iwad.trim() {
-                "" => "(engine default)".to_string(),
-                i => display_path(i),
-            };
-            let skill = s.skill.map_or("-".to_string(), |k| k.to_string());
-            let mut lines = vec![format!(
-                "Engine: {}   IWAD: {}   Skill: {}   Warp: {}",
-                crate::engine::engine_label(&l.executable),
-                iwad,
-                skill,
-                if s.warp.is_empty() { "-" } else { &s.warp }
-            )];
-            let args: Vec<String> = [("Pre args", &s.pre_args), ("Post args", &s.post_args)]
-                .iter()
-                .filter(|(_, v)| !v.is_empty())
-                .map(|(k, v)| format!("{}: {}", k, v))
-                .collect();
-            if !args.is_empty() {
-                lines.push(args.join("   "));
-            }
-            if let Some(exit) = &l.exit {
-                lines.push(format!("Ended: {}", exit));
-            }
-            let saves: Vec<String> = popup
-                .saves_of(i)
-                .iter()
-                .map(|s| {
-                    let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    format!("{} ({})", name, crate::history::format_time(s.modified))
-                })
-                .collect();
-            lines.push(if saves.is_empty() {
-                "Saves made during it: none found".to_string()
-            } else {
-                format!("Saves made during it: {}", saves.join(", "))
-            });
-            let names: Vec<String> = l
-                .addons
-                .iter()
-                .map(|a| Path::new(a).file_name().map_or(a.clone(), |n| n.to_string_lossy().into_owned()))
-                .collect();
-            lines.push(format!("Addons ({}): {}", names.len(), if names.is_empty() { "none".to_string() } else { names.join(", ") }));
-            lines.join("\n")
-        });
-        (rows, details)
-    }
-
-    /// Rows of cells, each column as wide as its longest cell.
-    fn aligned_rows<const N: usize>(columns: &[[String; N]]) -> Vec<String> {
-        let widths: Vec<usize> =
-            (0..N).map(|c| columns.iter().map(|r| r[c].chars().count()).max().unwrap_or(0)).collect();
-        columns
-            .iter()
-            .map(|r| {
-                let cells: Vec<String> =
-                    r.iter().zip(&widths).map(|(cell, w)| format!("{:<width$}", cell, width = *w)).collect();
-                format!(" {}", cells.join("   ").trim_end())
-            })
-            .collect()
-    }
-
-    /// Saves tab rows (newest first: time, file, game folder, launch) and the selected save's details.
-    fn history_save_rows(popup: &HistoryPopup) -> (Vec<String>, Option<String>) {
-        let launch_of = |s: &crate::history::Save| crate::history::launch_for_save(&popup.launches, s.modified);
-        let columns: Vec<[String; 4]> = popup
-            .saves
-            .iter()
-            .map(|s| {
-                let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let game = s.path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-                let launch = match launch_of(s) {
-                    Some(i) => format!("launch {}", crate::history::format_time(popup.launches[i].started)),
-                    None => String::new(),
-                };
-                [crate::history::format_time(s.modified), name, game.unwrap_or_default(), launch]
-            })
-            .collect();
-        let rows = Self::aligned_rows(&columns);
-        let details = popup.save_state.selected().and_then(|row| popup.saves.get(row)).map(|s| {
-            let launch = match launch_of(s) {
-                Some(i) => format!(
-                    "Made during the launch on {} ({}): Enter shows what it needs, and can restore that launch.",
-                    crate::history::format_time(popup.launches[i].started),
-                    count_of(popup.launches[i].addons.len(), "addon")
-                ),
-                None => "No recorded launch (made before the history started, or by a game started elsewhere): \
-                         Enter reads which addons it needs from the save itself."
-                    .to_string(),
-            };
-            format!("{}\n{}", display_path(&s.path.to_string_lossy()), launch)
-        });
-        (rows, details)
-    }
-
-    /// Launch History: launches or saves (Tab) and the details of the selected one.
-    pub(super) fn render_history_popup(&mut self, f: &mut Frame) {
-        let game_running = self.game.is_some();
-        let Some(Popup::History(popup)) = self.popup.as_ref() else {
-            return;
-        };
-        let saves_tab = popup.saves_tab;
-        let counts = (popup.launches.len(), popup.saves.len());
-        let (rows, details) =
-            if saves_tab { Self::history_save_rows(popup) } else { Self::history_launch_rows(popup, game_running) };
-
-        let rect = f.area().centered(Constraint::Length(124), Constraint::Length(f.area().height.saturating_sub(4).max(12)));
-        f.render_widget(ClearRect::new(rect), rect);
-        self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
-        let title = Self::styled_title(if saves_tab {
-            " Launch History - [Tab]Launches [Enter]Inspect save [↑↓]Select [Esc]Close "
-        } else {
-            " Launch History - [Tab]Saves [Enter]Restore setup [↑↓]Select [Esc]Close "
-        });
-        self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
-        let block = Block::default().borders(Borders::ALL).title(title);
-        let inner = block.inner(rect);
-        f.render_widget(block, rect);
-        let [tabs, list, separator, details_area] = Layout::vertical([
-            Constraint::Length(2),
-            Constraint::Min(2),
-            Constraint::Length(1),
-            Constraint::Length(HISTORY_DETAILS_HEIGHT),
-        ])
-        .areas(inner);
-        let parts = [list, separator, details_area];
-
-        // Tab labels, the active one reversed; clicking one switches.
-        let mut x = tabs.x + 1;
-        let mut spans = vec![Span::raw(" ")];
-        for (saves, label) in [(false, format!(" Launches ({}) ", counts.0)), (true, format!(" Saves ({}) ", counts.1))] {
-            let width = label.chars().count() as u16;
-            self.add_click(Rect { x, y: tabs.y, width, height: 1 }.intersection(tabs), ClickTarget::HistoryTab(saves));
-            let style = if saves == saves_tab { Style::reset().add_modifier(MODIFIER_REVERSED) } else { Style::reset() };
-            spans.push(Span::styled(label, style));
-            spans.push(Span::raw("  "));
-            x = x.saturating_add(width + 2);
-        }
-        f.render_widget(Paragraph::new(Line::from(spans)), tabs);
-
-        if rows.is_empty() {
-            let empty = if saves_tab {
-                " No savegames found in the engines' save folders."
-            } else {
-                " No launches recorded yet. From now on every launch is listed here with the saves made\n \
-                 during it, so you can get back the addons and order a save needs (Enter). For older saves,\n \
-                 the Saves tab (Tab) reads what each one needs from the save itself."
-            };
-            f.render_widget(Paragraph::new(empty).style(Style::reset().fg(COLOR_WELCOME_TEXT)), parts[0]);
-            return;
-        }
-        let list_area = Rect { width: parts[0].width.saturating_sub(1), ..parts[0] };
-        let scrollbar_area = Rect { x: parts[0].right().saturating_sub(1), width: 1, ..parts[0] };
-        self.add_click(list_area, ClickTarget::HistoryList);
-        let count = rows.len();
-        if count > list_area.height as usize {
-            self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::History));
-        }
-        let items: Vec<ListItem> = rows.into_iter().map(ListItem::new).collect();
-        let Some(Popup::History(popup)) = self.popup.as_mut() else {
-            return;
-        };
-        let state = if saves_tab { &mut popup.save_state } else { &mut popup.list_state };
-        let list = List::new(items).highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED));
-        f.render_stateful_widget(list, list_area, state);
-        draw_scrollbar(f, scrollbar_area, count, list_area.height as usize, state.offset());
-        f.render_widget(
-            Paragraph::new(std::iter::repeat_n('─', parts[1].width as usize).collect::<String>()),
-            parts[1],
-        );
-        if let Some(details) = details {
-            f.render_widget(
-                Paragraph::new(details).wrap(ratatui::widgets::Wrap { trim: false }),
-                Rect { x: parts[2].x + 1, width: parts[2].width.saturating_sub(2), ..parts[2] },
-            );
-        }
-    }
-
     /// The save inspector's report: the save, its ACS modules and where they are, the files to load.
     fn save_report_text(&self, popup: &SavePopup) -> String {
         use crate::savegame::{ModuleMatch, ACS_SIZE_OFFSET};
@@ -1284,8 +1078,7 @@ impl App {
                 s.software, s.creation_time, s.game_wad, s.current_map, s.map_wad
             ),
         ];
-        if let Some(i) = popup.launch {
-            let l = &popup.history.launches[i];
+        if let Some(l) = &popup.launch {
             lines.push(format!(
                 "Made during the launch on {} ({}): Restore its launch brings back that exact setup.",
                 crate::history::format_time(l.started),
@@ -1781,6 +1574,9 @@ impl App {
             crate::types::footer_scan_paths(self.config.folders.len(), self.config.selected_folder_count())
         } else if self.current_tab == Tab::Console {
             crate::types::footer_console(self.game.is_some(), self.console_view.follow)
+        } else if self.on_history_tab() {
+            let (saves, running) = (self.current_tab == Tab::Saves, self.game.is_some());
+            crate::types::footer_history(saves, self.history_list().0, running)
         } else {
             let item = match self.current_item() {
                 Some(TreeItem::Folder { expanded, .. }) => FooterItem::Folder { expanded },

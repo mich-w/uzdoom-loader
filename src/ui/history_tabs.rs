@@ -1,0 +1,304 @@
+//! The History and Saves tabs: past launches and the savegames found, each a list with the details of the
+//! selected row below it.
+
+use super::*;
+
+/// What the two tabs list, read when one of them is opened (`App::refresh_history`).
+#[derive(Debug, Default)]
+pub(super) struct HistoryLists {
+    /// Oldest first; listed newest first.
+    pub(super) launches: Vec<crate::history::Launch>,
+    /// Newest first.
+    pub(super) saves: Vec<crate::history::Save>,
+    /// The launch each save was written during (index into `launches`).
+    save_launch: Vec<Option<usize>>,
+    launch_state: ListState,
+    pub(super) save_state: ListState,
+    read_at: Option<Instant>,
+}
+
+impl HistoryLists {
+    /// Index into `launches` of the selected row.
+    fn selected_launch(&self) -> Option<usize> {
+        let row = self.launch_state.selected()?;
+        self.launches.len().checked_sub(row + 1)
+    }
+
+    /// The selected save and the launch it was written during.
+    pub(super) fn selected_save(&self) -> Option<(&crate::history::Save, Option<usize>)> {
+        let row = self.save_state.selected()?;
+        Some((self.saves.get(row)?, self.save_launch.get(row).copied().flatten()))
+    }
+
+    /// The saves written during the launch at `index`.
+    fn saves_of(&self, index: usize) -> Vec<&crate::history::Save> {
+        let of_launch = self.saves.iter().zip(&self.save_launch).filter(|(_, launch)| **launch == Some(index));
+        of_launch.map(|(save, _)| save).collect()
+    }
+
+    /// Replace the lists. The selection stays on the same launch and save, or on the newest one if it was there.
+    fn update(&mut self, launches: Vec<crate::history::Launch>, saves: Vec<crate::history::Save>) {
+        let older = |state: &ListState| state.selected().is_some_and(|row| row > 0);
+        let launch = self.selected_launch().filter(|_| older(&self.launch_state)).map(|i| self.launches[i].started);
+        let save = self.selected_save().filter(|_| older(&self.save_state)).map(|(s, _)| s.path.clone());
+        let launch_row = launch.and_then(|started| launches.iter().rev().position(|l| l.started == started));
+        let save_row = save.and_then(|path| saves.iter().position(|s| s.path == path));
+        self.launch_state.select((!launches.is_empty()).then(|| launch_row.unwrap_or(0)));
+        self.save_state.select((!saves.is_empty()).then(|| save_row.unwrap_or(0)));
+        self.save_launch = saves.iter().map(|s| crate::history::launch_for_save(&launches, s.modified)).collect();
+        self.launches = launches;
+        self.saves = saves;
+        self.read_at = Some(Instant::now());
+    }
+}
+
+impl App {
+    pub(super) fn on_history_tab(&self) -> bool {
+        matches!(self.current_tab, Tab::History | Tab::Saves)
+    }
+
+    /// Show `tab`; the History and Saves tabs are read anew.
+    pub(super) fn switch_tab(&mut self, tab: Tab) {
+        self.current_tab = tab;
+        if self.on_history_tab() {
+            self.refresh_history();
+        }
+    }
+
+    pub(super) fn refresh_history(&mut self) {
+        let launches = self.launches();
+        let saves = crate::history::find_saves(&self.all_save_dirs(&launches));
+        self.history_lists.update(launches, saves);
+    }
+
+    /// While the game runs, list the saves it writes.
+    pub fn check_history(&mut self) {
+        let due = |at: Instant| at.elapsed() >= Duration::from_millis(HISTORY_REFRESH_MS);
+        if self.game.is_some() && self.on_history_tab() && self.history_lists.read_at.is_none_or(due) {
+            self.refresh_history();
+        }
+    }
+
+    /// Number of rows and selection of the list on the current tab (History or Saves).
+    pub(super) fn history_list(&mut self) -> (usize, &mut ListState) {
+        let lists = &mut self.history_lists;
+        if self.current_tab == Tab::Saves {
+            (lists.saves.len(), &mut lists.save_state)
+        } else {
+            (lists.launches.len(), &mut lists.launch_state)
+        }
+    }
+
+    /// History and Saves tabs: `Enter` restores a launch or inspects a save.
+    pub(super) fn handle_history_key(&mut self, key: KeyCode) {
+        let (count, state) = self.history_list();
+        let row = state.selected().unwrap_or(0);
+        let row = match key {
+            KeyCode::Enter => return self.action_open_entry(),
+            KeyCode::Up | KeyCode::Char('k') => row.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => row + 1,
+            KeyCode::PageUp => row.saturating_sub(PAGE_JUMP_ITEMS),
+            KeyCode::PageDown => row + PAGE_JUMP_ITEMS,
+            KeyCode::Home | KeyCode::Char('g') => 0,
+            KeyCode::End | KeyCode::Char('G') => usize::MAX,
+            _ => return self.handle_common_keys(key),
+        };
+        if count > 0 {
+            state.select(Some(row.min(count - 1)));
+        }
+    }
+
+    /// Restore the selected launch (Import preview), or inspect the selected save.
+    pub(super) fn action_open_entry(&mut self) {
+        if self.current_tab == Tab::Saves {
+            self.open_save_inspector();
+        } else if let Some(index) = self.history_lists.selected_launch() {
+            let imported = crate::history::to_imported(&self.history_lists.launches[index]);
+            self.open_import_preview(imported, PreviewBack::Tab);
+        }
+    }
+
+    /// History rows (newest first) and the details of the selected launch (engine, options, the
+    /// saves made during it, the addons).
+    fn history_launch_rows(lists: &HistoryLists, game_running: bool) -> (Vec<String>, Option<String>) {
+        let iwad_title = |iwad: &str| match iwad.trim() {
+            "" => "default IWAD".to_string(),
+            i => crate::iwad::Iwad::short_name(Path::new(i)),
+        };
+        let last = lists.launches.len().saturating_sub(1);
+        // Columns: start - end, addons, IWAD, saves, profile; each as wide as its longest value.
+        let columns: Vec<[String; 5]> = lists
+            .launches
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(i, l)| {
+                let end = match l.ended {
+                    Some(end) => crate::history::format_end(l.started, end),
+                    None if i == last && game_running => "running".to_string(),
+                    None => "?".to_string(),
+                };
+                let saves = match lists.saves_of(i).len() {
+                    0 => String::new(),
+                    1 => "1 save".to_string(),
+                    n => format!("{} saves", n),
+                };
+                [
+                    format!("{} - {}", crate::history::format_time(l.started), end),
+                    count_of(l.addons.len(), "addon"),
+                    iwad_title(&l.settings.iwad),
+                    saves,
+                    l.profile.as_ref().map(|p| format!("[{}]", p)).unwrap_or_default(),
+                ]
+            })
+            .collect();
+        let rows = Self::aligned_rows(&columns);
+        let details = lists.selected_launch().map(|i| {
+            let l = &lists.launches[i];
+            let s = &l.settings;
+            let iwad = match s.iwad.trim() {
+                "" => "(engine default)".to_string(),
+                i => display_path(i),
+            };
+            let skill = s.skill.map_or("-".to_string(), |k| k.to_string());
+            let mut lines = vec![format!(
+                "Engine: {}   IWAD: {}   Skill: {}   Warp: {}",
+                crate::engine::engine_label(&l.executable),
+                iwad,
+                skill,
+                if s.warp.is_empty() { "-" } else { &s.warp }
+            )];
+            let args: Vec<String> = [("Pre args", &s.pre_args), ("Post args", &s.post_args)]
+                .iter()
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(k, v)| format!("{}: {}", k, v))
+                .collect();
+            if !args.is_empty() {
+                lines.push(args.join("   "));
+            }
+            if let Some(exit) = &l.exit {
+                lines.push(format!("Ended: {}", exit));
+            }
+            let saves: Vec<String> = lists
+                .saves_of(i)
+                .iter()
+                .map(|s| {
+                    let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    format!("{} ({})", name, crate::history::format_time(s.modified))
+                })
+                .collect();
+            lines.push(if saves.is_empty() {
+                "Saves made during it: none found".to_string()
+            } else {
+                format!("Saves made during it: {}", saves.join(", "))
+            });
+            let names: Vec<String> = l
+                .addons
+                .iter()
+                .map(|a| Path::new(a).file_name().map_or(a.clone(), |n| n.to_string_lossy().into_owned()))
+                .collect();
+            lines.push(format!("Addons ({}): {}", names.len(), if names.is_empty() { "none".to_string() } else { names.join(", ") }));
+            lines.join("\n")
+        });
+        (rows, details)
+    }
+
+    /// Rows of cells, each column as wide as its longest cell.
+    fn aligned_rows<const N: usize>(columns: &[[String; N]]) -> Vec<String> {
+        let widths: Vec<usize> =
+            (0..N).map(|c| columns.iter().map(|r| r[c].chars().count()).max().unwrap_or(0)).collect();
+        columns
+            .iter()
+            .map(|r| {
+                let cells: Vec<String> =
+                    r.iter().zip(&widths).map(|(cell, w)| format!("{:<width$}", cell, width = *w)).collect();
+                format!(" {}", cells.join("   ").trim_end())
+            })
+            .collect()
+    }
+
+    /// Saves rows (newest first: time, file, game folder, launch) and the selected save's details.
+    fn history_save_rows(lists: &HistoryLists) -> (Vec<String>, Option<String>) {
+        let columns: Vec<[String; 4]> = lists
+            .saves
+            .iter()
+            .zip(&lists.save_launch)
+            .map(|(s, launch)| {
+                let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let game = s.path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+                let launch = match *launch {
+                    Some(i) => format!("launch {}", crate::history::format_time(lists.launches[i].started)),
+                    None => String::new(),
+                };
+                [crate::history::format_time(s.modified), name, game.unwrap_or_default(), launch]
+            })
+            .collect();
+        let rows = Self::aligned_rows(&columns);
+        let details = lists.selected_save().map(|(s, launch)| {
+            let launch = match launch {
+                Some(i) => format!(
+                    "Made during the launch on {} ({}): Enter shows what it needs, and can restore that launch.",
+                    crate::history::format_time(lists.launches[i].started),
+                    count_of(lists.launches[i].addons.len(), "addon")
+                ),
+                None => "No recorded launch (made before the history started, or by a game started elsewhere): \
+                         Enter reads which addons it needs from the save itself."
+                    .to_string(),
+            };
+            format!("{}\n{}", display_path(&s.path.to_string_lossy()), launch)
+        });
+        (rows, details)
+    }
+
+    /// The History or Saves tab: the list and the details of the selected row.
+    pub(super) fn render_history_tab(&mut self, f: &mut Frame, area: Rect) {
+        let saves_tab = self.current_tab == Tab::Saves;
+        let lists = &self.history_lists;
+        let (title, (rows, details)) = if saves_tab {
+            (format!(" Saves ({}, newest first) ", count_of(lists.saves.len(), "save")), Self::history_save_rows(lists))
+        } else {
+            let count = lists.launches.len();
+            let title = format!(" Launch History ({} launch{}, newest first) ", count, if count == 1 { "" } else { "es" });
+            (title, Self::history_launch_rows(lists, self.game.is_some()))
+        };
+        let block = Block::default().borders(Borders::ALL).title(title);
+        let inner = block.inner(area);
+        f.render_widget(block, area);
+
+        if rows.is_empty() {
+            let empty = if saves_tab {
+                "No savegames found in the engines' save folders."
+            } else {
+                "No launches recorded yet. From now on every launch is listed here with the saves made during it, so you \
+                 can get back the addons and order a save needs. For older saves, the Saves tab reads what each one needs \
+                 from the save itself."
+            };
+            let text = Paragraph::new(empty).style(Style::reset().fg(COLOR_WELCOME_TEXT));
+            let text_area = Rect { x: inner.x.saturating_add(1), width: inner.width.saturating_sub(2), ..inner };
+            f.render_widget(text.wrap(ratatui::widgets::Wrap { trim: false }), text_area.intersection(inner));
+            return;
+        }
+        let [list_area, separator, details_area] = Layout::vertical([
+            Constraint::Min(2),
+            Constraint::Length(1),
+            Constraint::Length(HISTORY_DETAILS_HEIGHT.min(inner.height / 2)),
+        ])
+        .areas(inner);
+        self.add_click(list_area, ClickTarget::HistoryList);
+        let scrollbar_area = Rect { x: inner.right(), width: 1, ..list_area }.intersection(area);
+        let count = rows.len();
+        if count > list_area.height as usize {
+            self.add_click(scrollbar_area, ClickTarget::Scrollbar(ScrollTarget::History));
+        }
+        let list = List::new(rows).highlight_style(Style::reset().add_modifier(MODIFIER_REVERSED));
+        let (_, state) = self.history_list();
+        f.render_stateful_widget(list, list_area, state);
+        draw_scrollbar(f, scrollbar_area, count, list_area.height as usize, state.offset());
+        f.render_widget(Paragraph::new("─".repeat(separator.width as usize)), separator);
+        if let Some(details) = details {
+            let text_area = Rect { x: details_area.x.saturating_add(1), width: details_area.width.saturating_sub(2), ..details_area };
+            let text = Paragraph::new(details).wrap(ratatui::widgets::Wrap { trim: false });
+            f.render_widget(text, text_area.intersection(details_area));
+        }
+    }
+}

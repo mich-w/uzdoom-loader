@@ -39,7 +39,7 @@ use crate::types::{
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
     DETAILS_BESIDE_MIN_WIDTH, DETAILS_LABEL_WIDTH, DETAILS_READING, IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, TREE_ARROW_WIDTH, DRAG_SCROLL_MS, DROP_LINE_LABEL, TIP_ORDER, TITLE_ADDONS, FooterItem, TIP_NONE_ENABLED, longest_fitting, WELCOME_CHECK_MS, TREE_CHECKBOX, SCAN_CHECKBOX, PAGE_JUMP_ITEMS,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
-    TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, LAUNCH_ERROR_TAIL_LINES, HISTORY_PAGE_ROWS,
+    TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, LAUNCH_ERROR_TAIL_LINES, HISTORY_REFRESH_MS,
     HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS,
 };
 
@@ -53,6 +53,7 @@ use crate::utils::{count_of, plural_s};
 mod actions;
 mod details;
 mod drag;
+mod history_tabs;
 mod keys;
 mod render;
 mod scroll_text;
@@ -130,6 +131,8 @@ pub struct App {
     history_file: Option<PathBuf>,
     /// Launches of this session when there's no history file.
     history: Vec<crate::history::Launch>,
+    /// What the History and Saves tabs show.
+    history_lists: history_tabs::HistoryLists,
     /// Folders searched for savegames.
     save_dirs: Vec<PathBuf>,
     /// Changes `Ctrl+Z` takes back, oldest first.
@@ -186,9 +189,7 @@ pub enum Popup {
     AddPath(AddMode),
     /// Import a setup from a launch command, script or engine log.
     Import(ImportPopup),
-    /// Past launches and the saves made during them.
-    History(HistoryPopup),
-    /// A savegame checked against the addons (opened from the History's Saves tab).
+    /// A savegame checked against the addons (opened from the Saves tab).
     Save(Box<SavePopup>),
     /// Before a launch: the newest save won't load with the enabled addons.
     LaunchWarning(LaunchWarning),
@@ -214,12 +215,10 @@ pub const LAUNCH_WARNING_INSPECT: usize = 1;
 #[derive(Debug)]
 pub struct SavePopup {
     pub report: crate::savegame::SaveReport,
-    /// The launch the save was made during (index into `history.launches`).
-    pub launch: Option<usize>,
+    /// The launch the save was made during.
+    pub launch: Option<crate::history::Launch>,
     /// The setup "Play this save" loads: its launch's, else the needed files; `None` if neither would do.
     pub play: Option<crate::import::Imported>,
-    /// The Launch History it was opened from, shown again on Esc.
-    pub history: HistoryPopup,
     /// Files found by a search that aren't addons.
     pub found: Vec<PathBuf>,
     /// A search for the unresolved modules, running.
@@ -286,33 +285,15 @@ pub struct SaveSearch {
     pub folder: PathBuf,
 }
 
-/// Launch History popup: the launches (oldest first, listed newest first) and the savegames found,
-/// read when it opens.
+/// Where Esc in the Import preview leads.
 #[derive(Debug, Default)]
-pub struct HistoryPopup {
-    pub list_state: ListState,
-    /// The Saves tab is shown instead of the launches.
-    pub saves_tab: bool,
-    /// Selected row of the Saves tab (newest first).
-    pub save_state: ListState,
-    pub launches: Vec<crate::history::Launch>,
-    pub saves: Vec<crate::history::Save>,
-}
-
-impl HistoryPopup {
-    /// Index into `launches` of the selected row (rows are newest first).
-    pub fn selected_launch(&self) -> Option<usize> {
-        let row = self.list_state.selected()?;
-        self.launches.len().checked_sub(row + 1)
-    }
-
-    /// The saves written during the launch at `index`.
-    pub fn saves_of(&self, index: usize) -> Vec<&crate::history::Save> {
-        self.saves
-            .iter()
-            .filter(|s| crate::history::launch_for_save(&self.launches, s.modified) == Some(index))
-            .collect()
-    }
+pub enum PreviewBack {
+    /// To the source typed in the popup.
+    #[default]
+    Source,
+    /// It was opened from a tab, which is shown again.
+    Tab,
+    Save(Box<SavePopup>),
 }
 
 /// Import popup: the source is typed first; once read, `imported` holds the setup for the preview and
@@ -330,8 +311,8 @@ pub struct ImportPopup {
     pub name_cursor: usize,
     /// The selected button (`IMPORT_BUTTONS`).
     pub button: usize,
-    /// The popup it was opened from (Launch History, save inspector): Esc in the preview goes back.
-    pub back: Option<Box<Popup>>,
+    /// Where Esc in the preview goes.
+    pub back: PreviewBack,
 }
 
 /// Import preview buttons: save as a profile, save and load it, apply without a profile, cancel.
@@ -450,8 +431,6 @@ pub enum ClickTarget {
     HelpList,
     ProfileList,
     HistoryList,
-    /// Launch History tab: `true` = Saves.
-    HistoryTab(bool),
     /// Save inspector button (index into `SavePopup::buttons`).
     SaveButton(usize),
     /// Launch warning button (index into `LAUNCH_WARNING_BUTTONS`).
@@ -661,30 +640,38 @@ pub enum Tab {
     Addons,
     ScanPaths,
     Console,
+    History,
+    Saves,
 }
 
 impl Tab {
+    /// In the order of the tab bar; the keys `1`, `2`, ... show them.
+    pub const ALL: [Tab; 5] = [Tab::Addons, Tab::ScanPaths, Tab::Console, Tab::History, Tab::Saves];
+
+    fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The tab of the number key `digit`.
+    fn from_digit(digit: char) -> Option<Self> {
+        Self::ALL.get((digit.to_digit(10)? as usize).checked_sub(1)?).copied()
+    }
+
     fn next(self) -> Self {
-        match self {
-            Tab::Addons => Tab::ScanPaths,
-            Tab::ScanPaths => Tab::Console,
-            Tab::Console => Tab::Addons,
-        }
+        Self::ALL[(self.index() + 1) % Self::ALL.len()]
     }
 
     fn prev(self) -> Self {
-        match self {
-            Tab::Addons => Tab::Console,
-            Tab::ScanPaths => Tab::Addons,
-            Tab::Console => Tab::ScanPaths,
-        }
+        Self::ALL[(self.index() + Self::ALL.len() - 1) % Self::ALL.len()]
     }
 
-    fn title(&self) -> &'static str {
+    fn title(self) -> &'static str {
         match self {
-            Tab::Addons => " Addons ",
-            Tab::ScanPaths => " Mod Folders ",
-            Tab::Console => " Console ",
+            Tab::Addons => "Addons",
+            Tab::ScanPaths => "Mod Folders",
+            Tab::Console => "Console",
+            Tab::History => "History",
+            Tab::Saves => "Saves",
         }
     }
 }
@@ -751,6 +738,9 @@ pub enum MenuAction {
     ClearConfig,
     Import,
     History,
+    Saves,
+    /// Enter on the History and Saves tabs.
+    OpenEntry,
     ToggleConsoleAutoscroll,
     Quit,
 }
@@ -766,13 +756,14 @@ impl MenuAction {
             | MenuAction::ExpandFolder
             | MenuAction::CollapseFolder
             | MenuAction::Details
+            | MenuAction::OpenEntry
             | MenuAction::Delete => "Selected",
             MenuAction::SelectAll
             | MenuAction::DeselectAll
             | MenuAction::ExpandAll
             | MenuAction::CollapseAll
             | MenuAction::Undo => "List",
-            MenuAction::Profiles | MenuAction::History | MenuAction::Import => "Setups",
+            MenuAction::Profiles | MenuAction::History | MenuAction::Saves | MenuAction::Import => "Setups",
             MenuAction::AddAddon | MenuAction::RescanMissing | MenuAction::ToggleSuggestions | MenuAction::ClearConfig => {
                 "Files"
             }
@@ -869,6 +860,7 @@ fn event_loop(
         app.check_scan_complete();
         app.check_save_search();
         app.check_console_output();
+        app.check_history();
         app.autosave();
 
         terminal.draw(|f| {

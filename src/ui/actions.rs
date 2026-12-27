@@ -33,7 +33,7 @@ impl App {
                 self.config.deselect_all_folders();
             }
             FolderMenuAction::RescanFolders => self.rescan_scan_paths(),
-            FolderMenuAction::SwitchToAddons => self.current_tab = Tab::Addons,
+            FolderMenuAction::SwitchToAddons => self.switch_tab(Tab::Addons),
             FolderMenuAction::Quit => {
                 self.running = false;
                 self.message = "Exiting...".to_string();
@@ -76,6 +76,8 @@ impl App {
             MenuAction::ClearConfig => self.popup = Some(Popup::ClearConfirm(CLEAR_CANCEL)),
             MenuAction::Import => self.action_import(),
             MenuAction::History => self.action_history(),
+            MenuAction::Saves => self.switch_tab(Tab::Saves),
+            MenuAction::OpenEntry => self.action_open_entry(),
             MenuAction::ToggleConsoleAutoscroll => self.console_view.follow = !self.console_view.follow,
             MenuAction::Quit => self.action_quit(),
         }
@@ -455,26 +457,12 @@ impl App {
         Ok(())
     }
 
-    /// Open the Launch History, newest launch selected (or `row`).
     pub fn action_history(&mut self) {
-        self.open_history(0);
+        self.switch_tab(Tab::History);
     }
 
-    pub(super) fn open_history(&mut self, row: usize) {
-        let launches = self.launches();
-        let dirs = self.all_save_dirs(&launches);
-        let mut popup = HistoryPopup { saves: crate::history::find_saves(&dirs), launches, ..HistoryPopup::default() };
-        if !popup.launches.is_empty() {
-            popup.list_state.select(Some(row.min(popup.launches.len() - 1)));
-        }
-        if !popup.saves.is_empty() {
-            popup.save_state.select(Some(0));
-        }
-        self.popup = Some(Popup::History(popup));
-    }
-
-    /// Open the Import preview with `imported`; Esc there shows `back` again.
-    pub(super) fn open_import_preview(&mut self, mut imported: crate::import::Imported, back: Popup) {
+    /// Open the Import preview with `imported`; Esc there goes to `back`.
+    pub(super) fn open_import_preview(&mut self, mut imported: crate::import::Imported, back: PreviewBack) {
         self.config.locate_imported_files(&mut imported);
         let name = self.unique_profile_name(&imported);
         self.import_view = ScrollText::default();
@@ -483,54 +471,32 @@ impl App {
             name,
             imported: Some(imported),
             button: IMPORT_SAVE_LOAD,
-            back: Some(Box::new(back)),
+            back,
             ..ImportPopup::default()
         }));
     }
 
-    /// Enter in the Launch History: restore the selected launch (Import preview), or inspect the
-    /// selected save.
-    pub(super) fn history_enter(&mut self) {
-        let Some(Popup::History(popup)) = self.popup.take() else {
+    /// The save inspector for the save selected on the Saves tab.
+    pub(super) fn open_save_inspector(&mut self) {
+        let Some((save, launch)) = self.history_lists.selected_save() else {
             return;
         };
-        if popup.saves_tab {
-            return self.open_save_inspector(popup);
-        }
-        match popup.selected_launch() {
-            Some(index) => {
-                let imported = crate::history::to_imported(&popup.launches[index]);
-                self.open_import_preview(imported, Popup::History(popup));
-            }
-            None => self.popup = Some(Popup::History(popup)),
-        }
-    }
-
-    fn open_save_inspector(&mut self, history: HistoryPopup) {
-        let Some(save) = history.save_state.selected().and_then(|row| history.saves.get(row)).cloned() else {
-            self.popup = Some(Popup::History(history));
-            return;
-        };
+        let launch = launch.map(|i| self.history_lists.launches[i].clone());
         match crate::savegame::read_save(&save.path) {
             Ok(game) => {
                 let report = crate::savegame::inspect(game, &self.config, &[]);
-                let launch = crate::history::launch_for_save(&history.launches, save.modified);
                 self.save_view = ScrollText::default();
                 self.popup = Some(Popup::Save(Box::new(SavePopup {
-                    play: self.play_setup(&report, launch.map(|i| &history.launches[i])),
+                    play: self.play_setup(&report, launch.as_ref()),
                     report,
                     launch,
-                    history,
                     found: Vec::new(),
                     search: None,
                     button: 0,
                     status: None,
                 })));
             }
-            Err(e) => {
-                self.message = format!("Can't read the save: {}", e);
-                self.popup = Some(Popup::History(history));
-            }
+            Err(e) => self.message = format!("Can't read the save: {}", e),
         }
     }
 
@@ -599,13 +565,10 @@ impl App {
         match button {
             LAUNCH_WARNING_LAUNCH => self.run_uzdoom(),
             LAUNCH_WARNING_INSPECT => {
-                self.open_history(0);
-                if let Some(Popup::History(mut history)) = self.popup.take() {
-                    history.saves_tab = true;
-                    let row = history.saves.iter().position(|s| s.path == warning.save.path);
-                    history.save_state.select(row);
-                    self.open_save_inspector(history);
-                }
+                self.switch_tab(Tab::Saves);
+                let row = self.history_lists.saves.iter().position(|s| s.path == warning.save.path);
+                self.history_lists.save_state.select(row);
+                self.open_save_inspector();
             }
             _ => {}
         }
@@ -617,16 +580,16 @@ impl App {
             return;
         };
         match button {
-            SaveButton::Back => self.popup = Some(Popup::History(popup.history)),
+            SaveButton::Back => {} // to the Saves tab
             SaveButton::Play => self.play_save(popup),
             SaveButton::UseAddons => {
                 let imported = crate::savegame::to_imported(&popup.report, &self.known_iwads());
-                self.open_import_preview(imported, Popup::Save(popup));
+                self.open_import_preview(imported, PreviewBack::Save(popup));
             }
-            SaveButton::RestoreLaunch => match popup.launch {
-                Some(index) => {
-                    let imported = crate::history::to_imported(&popup.history.launches[index]);
-                    self.open_import_preview(imported, Popup::Save(popup));
+            SaveButton::RestoreLaunch => match &popup.launch {
+                Some(launch) => {
+                    let imported = crate::history::to_imported(launch);
+                    self.open_import_preview(imported, PreviewBack::Save(popup));
                 }
                 None => self.popup = Some(Popup::Save(popup)),
             },
@@ -703,7 +666,7 @@ impl App {
             }
         }
         popup.report = crate::savegame::inspect(popup.report.save.clone(), &self.config, &popup.found);
-        popup.play = self.play_setup(&popup.report, popup.launch.map(|i| &popup.history.launches[i]));
+        popup.play = self.play_setup(&popup.report, popup.launch.as_ref());
         let after = popup.report.unresolved().len();
         let map_found = if map_was_missing && !popup.report.map_wad_missing() { ", and the Map WAD" } else { "" };
         popup.status = Some(match (cancelled, found.len()) {
@@ -865,6 +828,9 @@ impl App {
         }
         self.popup = None;
         if button != IMPORT_SAVE {
+            if self.on_history_tab() {
+                self.switch_tab(Tab::Addons); // shows what was loaded
+            }
             self.remember_setup("import a setup");
         }
         let anchor = self.cursor_anchor();
@@ -991,10 +957,11 @@ impl App {
         if self.game.is_some() {
             commands.push(("Stop Game", "T   ", MenuAction::StopGame));
         }
-        if self.current_tab == Tab::Console {
-            commands.push(("Toggle Autoscroll", "A   ", MenuAction::ToggleConsoleAutoscroll));
-        } else {
-            commands.extend([
+        match self.current_tab {
+            Tab::Console => commands.push(("Toggle Autoscroll", "A   ", MenuAction::ToggleConsoleAutoscroll)),
+            Tab::History => commands.push(("Restore Setup…", "Enter", MenuAction::OpenEntry)),
+            Tab::Saves => commands.push(("What the Save Needs…", "Enter", MenuAction::OpenEntry)),
+            Tab::Addons | Tab::ScanPaths => commands.extend([
                 ("Enable / Disable", "Space", MenuAction::ToggleSelection),
                 ("Move Up", "W   ", MenuAction::MoveUp),
                 ("Move Down", "S   ", MenuAction::MoveDown),
@@ -1007,13 +974,14 @@ impl App {
                 ("Expand All", "+/= ", MenuAction::ExpandAll),
                 ("Collapse All", "-   ", MenuAction::CollapseAll),
                 ("Undo", "Ctrl+Z", MenuAction::Undo),
-            ]);
+            ]),
         }
         commands.extend([
             ("Profiles", "O   ", MenuAction::Profiles),
-            ("Launch History", "L   ", MenuAction::History),
+            ("Launch History", "4 / L", MenuAction::History),
+            ("Saves", "5   ", MenuAction::Saves),
         ]);
-        if self.current_tab != Tab::Console {
+        if matches!(self.current_tab, Tab::Addons | Tab::ScanPaths) {
             commands.extend([
                 ("Import Command or Log…", "I   ", MenuAction::Import),
                 ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
@@ -1037,7 +1005,7 @@ impl App {
                     ("Play (Launch the Game)", "R"),
                     ("Add a Mod Folder or File", "P"),
                     ("Undo", "Ctrl+Z"),
-                    ("Switch Tabs", "Tab / Shift+Tab"),
+                    ("Switch Tabs", "1 - 5, Tab / Shift+Tab"),
                     ("Menu / Help", "M / H"),
                     ("Quit", "Q / Ctrl+C"),
                 ],
@@ -1081,7 +1049,8 @@ impl App {
             (
                 "Saves",
                 vec![
-                    ("Launch History, What a Save Needs", "L"),
+                    ("Launch History, Restore a Launch", "4 / L, Enter"),
+                    ("What a Save Needs, Play It", "5, Enter"),
                     ("Import a Command, Script or Game Log", "I"),
                 ],
             ),

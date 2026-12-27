@@ -56,7 +56,7 @@ steps to a first launch.
 | `W` / `S` | move it up or down | `Shift+R` | repeat the last launch |
 | `P` | add a folder or file | `E` | launch options: engine, IWAD, skill, warp |
 | `/` | filter by name | `O` | profiles |
-| `V` | details of an addon | `L` | launch history and saves |
+| `V` | details of an addon | `1` - `5` | switch tabs: addons, mod folders, console, launch history, saves |
 | `Ctrl+Z` | undo | `H` | help with all keys |
 
 The mouse works too: click checkboxes, folder arrows, tabs and `[X]` hints, and drag to reorder.

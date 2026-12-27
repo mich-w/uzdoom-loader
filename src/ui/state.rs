@@ -63,6 +63,7 @@ impl App {
             maps_read: Default::default(),
             history_file: (!fake_launch).then(crate::history::default_path),
             history: Vec::new(),
+            history_lists: Default::default(),
             save_dirs: crate::history::save_dirs(),
             undo_steps: Vec::new(),
             running_launch: None,
@@ -226,6 +227,9 @@ impl App {
             info!("{}", message);
             self.finish_launch(&message);
             self.game = None;
+            if self.on_history_tab() {
+                self.refresh_history();
+            }
             self.message = message.clone();
             if failed {
                 self.show_launch_error(message);
@@ -849,7 +853,7 @@ impl App {
             ..Default::default()
         });
         self.game = Some(game);
-        self.current_tab = Tab::Console;
+        self.switch_tab(Tab::Console);
     }
 }
 

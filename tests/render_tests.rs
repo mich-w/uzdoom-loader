@@ -278,6 +278,12 @@ fn test_no_panic_at_any_size() {
         ("launch error", |a| a.show_launch_error("UZDoom exited with exit status: 1".to_string())),
         ("import input", |a| press(a, KeyCode::Char('i'))),
         ("history empty", |a| press(a, KeyCode::Char('l'))),
+        ("saves empty", |a| press(a, KeyCode::Char('5'))),
+        ("saves", |a| {
+            let (app, _) = app_with_history("no-panic-saves");
+            *a = app;
+            press(a, KeyCode::Char('5'));
+        }),
         ("history", |a| {
             press(a, KeyCode::Char('r'));
             press(a, KeyCode::Char('l'));
@@ -285,8 +291,7 @@ fn test_no_panic_at_any_size() {
         ("save inspector", |a| {
             let (app, _) = app_with_history("no-panic");
             *a = app;
-            press(a, KeyCode::Char('l'));
-            press(a, KeyCode::Tab);
+            press(a, KeyCode::Char('5'));
             press(a, KeyCode::Enter);
         }),
         ("launch warning", |a| {
@@ -1023,7 +1028,8 @@ fn test_history_lists_launches_with_their_saves() {
     let (mut app, dir) = app_with_history("list");
     press(&mut app, KeyCode::Char('l'));
     let screen = render(&mut app, 130, 30);
-    assert_shows(&screen, &["Launch History", "0 addons", "2 addons", "1 save", "[coop]", "Saves made during it: none found"]);
+    assert_shows(&screen, &["Launch History", "0 addons", "2 addons", "1 save ", "[coop]", "Saves made during it: none found"]);
+    assert_shows(&screen, &["Launch History (2 launches, newest first)", "[Enter]Restore setup"]);
     let newest = screen.find("0 addons").unwrap();
     assert!(newest < screen.find("2 addons").unwrap(), "newest first");
     press(&mut app, KeyCode::Down);
@@ -1051,6 +1057,111 @@ fn test_history_restores_a_launch_through_the_import_preview() {
     assert_eq!(enabled, ["/doom/mods/maps.wad", "/doom/mods/hud.pk3"]);
     assert_eq!(config.settings.executable, "gzdoom");
     assert_eq!(config.settings.skill, Some(3));
+    assert_shows(&render(&mut app, 130, 30), &["Imported 2 addons", "Addons (load order"]); // and shows them
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_number_keys_switch_tabs() {
+    let mut app = app(config());
+    let screen = render(&mut app, 100, 30);
+    assert_shows(&screen, &[" [1]Addons | [2]Mod Folders | [3]Console | [4]History | [5]Saves "]);
+    for (key, title) in [
+        ('2', "Mod Folders (0 folders)"),
+        ('3', "The game's output shows up here"),
+        ('4', "No launches recorded yet"),
+        ('5', "No savegames found"),
+        ('1', "Addons (load order"),
+    ] {
+        press(&mut app, KeyCode::Char(key));
+        assert_shows(&render(&mut app, 100, 30), &[title]);
+    }
+    for key in ['0', '6', '9'] {
+        press(&mut app, KeyCode::Char(key));
+        assert_shows(&render(&mut app, 100, 30), &["Addons (load order"]);
+    }
+    // Tab goes through all of them, both ways.
+    for title in ["No savegames found", "No launches recorded yet", "The game's output", "Mod Folders (0", "Addons (load"] {
+        press(&mut app, KeyCode::BackTab);
+        assert_shows(&render(&mut app, 100, 30), &[title]);
+    }
+    press(&mut app, KeyCode::Tab);
+    assert_shows(&render(&mut app, 100, 30), &["Mod Folders (0"]);
+    press(&mut app, KeyCode::Char('1'));
+
+    // Where text is typed, a digit is text.
+    press(&mut app, KeyCode::Char('/'));
+    press(&mut app, KeyCode::Char('4'));
+    assert_shows(&render(&mut app, 100, 30), &["filter: 4"]);
+}
+
+#[test]
+fn test_narrow_tab_bar_names_only_the_current_tab() {
+    let mut app = app(config());
+    let screen = render(&mut app, 50, 30);
+    assert_shows(&screen, &[" [1]Addons | [2] | [3] | [4] | [5] "]);
+    let (x, y) = find(&screen, "| [4] |");
+    click_at(&mut app, x + 2, y);
+    assert_shows(&render(&mut app, 50, 30), &[" [1] | [2] | [3] | [4]History | [5] ", "No launches recorded yet"]);
+}
+
+#[test]
+fn test_history_tabs_keep_the_selection_and_show_new_saves() {
+    let (mut app, dir) = app_with_history("refresh");
+    press(&mut app, KeyCode::Char('4'));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('5'));
+    assert_shows(&render(&mut app, 130, 30), &["Saves (1 save, newest first)"]);
+    press(&mut app, KeyCode::Char('4'));
+    assert_shows(&render(&mut app, 130, 30), &["Saves made during it: save01.zds"]); // still the older launch
+
+    // The newest save stays selected when it was; an older one stays itself.
+    let saves = dir.join("savegames/doom.id.doom2");
+    let add_save = |name: &str, time: u64| {
+        common::write_save(&saves.join(name), "MAP01", "core.pk3", &[]);
+        common::set_mtime(&saves.join(name), time);
+    };
+    add_save("save02.zds", 1_800_000_700);
+    press(&mut app, KeyCode::Char('5'));
+    let details = |app: &mut App| {
+        let screen = render(app, 130, 30);
+        screen.lines().find(|l| l.contains("/doom.id.doom2/")).unwrap_or_else(|| panic!("{}", screen)).to_string()
+    };
+    assert!(details(&mut app).contains("save02.zds"));
+    press(&mut app, KeyCode::Down);
+    add_save("save03.zds", 1_800_000_800);
+    press(&mut app, KeyCode::Char('5'));
+    assert_shows(&render(&mut app, 130, 30), &["Saves (3 saves", "save03.zds"]);
+    assert!(details(&mut app).contains("save01.zds"));
+
+    // While the game runs, the list follows the folder by itself.
+    press(&mut app, KeyCode::Char('r'));
+    if render(&mut app, 130, 30).contains("[Launch anyway]") {
+        press(&mut app, KeyCode::Enter);
+    }
+    press(&mut app, KeyCode::Char('5'));
+    add_save("save04.zds", 1_800_000_900);
+    let start = std::time::Instant::now();
+    while !render(&mut app, 130, 30).contains("save04.zds") && start.elapsed().as_secs() < 10 {
+        app.check_history();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_shows(&render(&mut app, 130, 30), &["Saves (4 saves", "save04.zds", "[T]Stop"]);
+    press(&mut app, KeyCode::Char('t'));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_menu_of_the_history_tabs() {
+    let (mut app, dir) = app_with_history("menu");
+    press(&mut app, KeyCode::Char('4'));
+    open_menu_entry(&mut app, "Restore Setup…");
+    assert_shows(&render(&mut app, 130, 34), &["Import Setup", "Read from a launch on"]);
+    press(&mut app, KeyCode::Esc);
+    open_menu_entry(&mut app, "Saves");
+    assert!(app.get_menu_commands().iter().all(|(name, _, _)| *name != "Move Up"), "no addon commands here");
+    open_menu_entry(&mut app, "What the Save Needs…");
+    assert_shows(&render(&mut app, 130, 34), &["Savegame - ", "Map WAD: core.pk3"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1076,7 +1187,7 @@ fn test_launch_is_recorded_in_the_history() {
 fn test_saves_tab_and_save_inspector() {
     let (mut app, dir) = app_with_history("inspector");
     press(&mut app, KeyCode::Char('l'));
-    click_text(&mut app, 130, 34, "Saves (1)");
+    click_text(&mut app, 130, 34, "[5]Saves");
     assert_shows(&render(&mut app, 130, 34), &["save01.zds", "doom.id.doom2", "launch ", "Made during the launch on"]);
     press(&mut app, KeyCode::Enter);
     let screen = render(&mut app, 124, 40);
@@ -1113,7 +1224,7 @@ fn test_saves_tab_and_save_inspector() {
     press(&mut app, KeyCode::Esc);
     assert_shows(&render(&mut app, 124, 40), &["✓ LIB9"]);
     press(&mut app, KeyCode::Esc);
-    assert_shows(&render(&mut app, 130, 34), &["Saves (1)", "[Tab]Launches"]);
+    assert_shows(&render(&mut app, 130, 34), &["Saves (1 save, newest first)", "[Enter]What it needs"]);
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter); // Use these addons
     press(&mut app, KeyCode::Tab); // Save & load -> Apply now
@@ -1220,8 +1331,7 @@ fn test_play_save_from_the_launch_warning() {
     assert_eq!(enabled, ["core-1.0.pk3", "guns.pk3"]);
 
     // While it runs, the inspector says why the save can't be started.
-    press(&mut app, KeyCode::Char('l'));
-    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Char('5'));
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter);
     assert_shows(&render(&mut app, 130, 40), &["The game is already running"]);
@@ -1233,8 +1343,7 @@ fn test_play_save_from_the_launch_warning() {
 fn test_play_save_without_its_launch_uses_the_needed_files() {
     let (mut app, dir) = app_with_playable_save("no-launch");
     std::fs::remove_file(dir.join("launches.json")).unwrap();
-    press(&mut app, KeyCode::Char('l'));
-    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Char('5'));
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter); // Play this save
     assert_shows(&render(&mut app, 200, 30), &["launched with 2 addons, loading save01.zds"]);
@@ -1243,8 +1352,7 @@ fn test_play_save_without_its_launch_uses_the_needed_files() {
     // Its version of core is gone: nothing would load the save, so there is no Play button.
     let (mut app, dir2) = app_with_playable_save("incomplete");
     std::fs::remove_file(dir2.join("mods/core-1.0.pk3")).unwrap();
-    press(&mut app, KeyCode::Char('l'));
-    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Char('5'));
     press(&mut app, KeyCode::Enter);
     let screen = render(&mut app, 130, 40);
     assert_shows(&screen, &["≠ CORE", "[Use these addons]"]);
@@ -1316,8 +1424,7 @@ fn test_footer_follows_the_cursor() {
 
     assert!(footer(&mut app).contains("[R]Play"));
     press(&mut app, KeyCode::Char('r'));
-    press(&mut app, KeyCode::BackTab);
-    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::Char('1'));
     let line = footer(&mut app);
     assert!(line.contains("[T]Stop") && !line.contains("[R]Play"), "the game is running: {}", line);
 }
@@ -1603,7 +1710,7 @@ fn test_clashing_addons_are_marked_in_the_tree() {
 #[test]
 fn test_empty_console_says_how_to_launch() {
     let mut app = app(config());
-    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::Char('3'));
     assert_shows(&render(&mut app, 100, 24), &["Press [R] to launch it"]);
     press(&mut app, KeyCode::Char('r'));
     assert!(!render(&mut app, 100, 24).contains("Press [R] to launch it"));
@@ -1621,7 +1728,7 @@ fn test_short_terminals_get_single_line_bars() {
     let screen = render(&mut app, 100, 24);
     let lines: Vec<&str> = screen.lines().collect();
     assert!(lines[0].contains("UZDOOM LOADER") && lines[0].contains("addon"), "{}", screen);
-    assert!(lines[1].contains("Addons| Mod Folders") || lines[1].contains("Console"), "{}", screen);
+    assert!(lines[1].contains("[1]Addons | [2]Mod Folders"), "{}", screen);
     assert!(lines[23].contains("[Q]uit"), "{}", screen);
     click_text(&mut app, 100, 24, "Mod Folders");
     assert_shows(&render(&mut app, 100, 24), &["Mod Folders (0 folders)"]);
