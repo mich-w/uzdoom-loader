@@ -37,7 +37,7 @@ use crate::types::{
     COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT,
     CONSOLE_OUTPUT_DRAIN_AMOUNT, CONSOLE_OUTPUT_MAX_LINES, MAX_PATH_SUGGESTIONS, PATH_INPUT_START, FOOTER_HEIGHT,
     HEADER_HEIGHT, HELP_MENU_WIDTH, MESSAGE_HEIGHT, MODIFIER_BOLD, MODIFIER_CROSSED_OUT,
-    DETAILS_BESIDE_MIN_WIDTH, DETAILS_LABEL_WIDTH, DETAILS_READING, IMPORT_POPUP_WIDTH, APP_SETTINGS_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, TREE_ARROW_WIDTH, DRAG_SCROLL_MS, DROP_LINE_LABEL, TIP_ORDER, TITLE_ADDONS, TITLE_ORDER_VIEW, ORDER_VIEW_EMPTY, FooterItem, TIP_NONE_ENABLED, longest_fitting, WELCOME_CHECK_MS, TREE_CHECKBOX, SCAN_CHECKBOX, PAGE_JUMP_ITEMS,
+    DETAILS_BESIDE_MIN_WIDTH, DETAILS_LABEL_WIDTH, DETAILS_READING, IMPORT_POPUP_WIDTH, APP_SETTINGS_WIDTH, WHEEL_GAIN, WHEEL_MAX_SPEED, WHEEL_QUICK_MS, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, TREE_ARROW_WIDTH, DRAG_SCROLL_MS, DROP_LINE_LABEL, TIP_ORDER, TITLE_ADDONS, TITLE_ORDER_VIEW, ORDER_VIEW_EMPTY, FooterItem, TIP_NONE_ENABLED, longest_fitting, WELCOME_CHECK_MS, TREE_CHECKBOX, SCAN_CHECKBOX, PAGE_JUMP_ITEMS,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, LAUNCH_ERROR_TAIL_LINES, HISTORY_REFRESH_MS,
     HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS, CHECKING_GRACE_MS, CHECKING_WIDTH, REMOVE_WIDTH, REMOVE_MAX_FOLDERS,
@@ -58,6 +58,7 @@ mod history_tabs;
 mod keys;
 mod render;
 mod scroll_text;
+mod scrolling;
 mod checking;
 mod undo;
 mod welcome;
@@ -68,6 +69,7 @@ pub use welcome::{welcome_lines, IwadStep};
 
 use checking::AfterReading;
 pub use checking::Checking;
+pub use scrolling::Wheel;
 use scroll_text::{draw_scrollbar, ScrollText};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,8 +149,9 @@ pub struct App {
     running_launch: Option<u64>,
     /// Clickable areas recorded while drawing the last frame; the last one under the pointer wins.
     click_regions: Vec<(Rect, ClickTarget)>,
-    /// Scrollbar being dragged (and its area) between mouse down and up.
-    scrollbar_drag: Option<(ScrollTarget, Rect)>,
+    /// Scrollbar being dragged, between mouse down and up.
+    scrollbar_grab: Option<scrolling::ScrollbarGrab>,
+    wheel: Wheel,
     /// Addon or folder being dragged in the Addons tree, from the button going down on it.
     tree_drag: Option<drag::TreeDrag>,
     /// Addons tree filter (case-insensitive substring of the file name); empty = no filter.
@@ -637,16 +640,16 @@ impl AddMode {
     }
 
     /// Move the highlight; entering the list from the input picks the first (↓) or last (↑) entry.
-    pub fn select_suggestion(&mut self, direction: i32) {
+    /// Move the highlight by `delta` rows, from the start or the end if there is none yet.
+    pub fn select_suggestion(&mut self, delta: isize) {
         let count = self.suggestions.len();
         if count == 0 {
             return;
         }
-        self.selected_suggestion = Some(match (self.selected_suggestion, direction > 0) {
-            (None, true) => 0,
-            (None, false) => count - 1,
-            (Some(i), true) => (i + 1).min(count - 1),
-            (Some(i), false) => i.saturating_sub(1),
+        self.selected_suggestion = Some(match self.selected_suggestion {
+            None if delta > 0 => 0,
+            None => count - 1,
+            Some(i) => i.saturating_add_signed(delta).min(count - 1),
         });
     }
 

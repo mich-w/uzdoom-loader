@@ -44,10 +44,16 @@ impl ScrollText {
         self.follow = self.offset >= max;
     }
 
-    /// Jump to `fraction` (0.0 = top, 1.0 = bottom) of the scrollable range.
-    pub(super) fn scroll_to(&mut self, fraction: f64) {
+    /// Display rows and the first visible one.
+    pub(super) fn position(&self) -> (usize, usize) {
         let max = self.max_offset();
-        self.offset = (fraction * max as f64).round() as usize;
+        (self.rows, if self.follow { max } else { self.offset.min(max) })
+    }
+
+    /// Show the rows from `offset` on.
+    pub(super) fn scroll_to_row(&mut self, offset: usize) {
+        let max = self.max_offset();
+        self.offset = offset.min(max);
         self.follow = self.offset >= max;
     }
 

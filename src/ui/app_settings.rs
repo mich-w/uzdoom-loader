@@ -11,7 +11,7 @@ struct Row {
     help: &'static str,
 }
 
-const ROWS: usize = 6;
+const ROWS: usize = 7;
 
 /// Folder names as the addon list shows them.
 pub(super) struct FolderLabels {
@@ -86,6 +86,11 @@ impl App {
                 value: on_off(prefs.mouse),
                 help: "Off lets the terminal select and copy text (with it on, most terminals do that with Shift held).",
             },
+            Row {
+                name: "Faster scrolling",
+                value: on_off(prefs.fast_wheel),
+                help: "The quicker you turn the mouse wheel, the further each step scrolls.",
+            },
         ]
     }
 
@@ -102,7 +107,8 @@ impl App {
             2 => prefs.check_save = !prefs.check_save,
             3 => prefs.scan_at_start = !prefs.scan_at_start,
             4 => self.config.settings.show_suggestions = !self.config.settings.show_suggestions,
-            _ => prefs.mouse = !prefs.mouse,
+            5 => prefs.mouse = !prefs.mouse,
+            _ => prefs.fast_wheel = !prefs.fast_wheel,
         }
     }
 

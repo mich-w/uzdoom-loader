@@ -161,6 +161,13 @@ pub const CONSOLE_OUTPUT_DRAIN_AMOUNT: usize = 500;
 /// Console rows scrolled per mouse wheel step
 pub const MOUSE_SCROLL_LINES: usize = 3;
 
+/// Wheel steps in the same direction less than this many milliseconds apart make it faster.
+pub const WHEEL_QUICK_MS: f64 = 120.0;
+
+/// What the quickest step adds to the wheel's speed (rows per step), and the most it gets to.
+pub const WHEEL_GAIN: f64 = 0.5;
+pub const WHEEL_MAX_SPEED: f64 = 5.0;
+
 /// Columns at the start of a folder row in the addon tree (cursor marker, arrow, space) where one click
 /// expands or collapses the folder.
 pub const TREE_ARROW_WIDTH: u16 = 4;

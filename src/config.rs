@@ -85,6 +85,8 @@ pub struct Preferences {
     pub scan_at_start: bool,
     /// Capture the mouse; off leaves it to the terminal (selecting text).
     pub mouse: bool,
+    /// Scroll further per step while the wheel is turned fast.
+    pub fast_wheel: bool,
 }
 
 impl Default for Preferences {
@@ -95,6 +97,7 @@ impl Default for Preferences {
             check_save: true,
             scan_at_start: true,
             mouse: true,
+            fast_wheel: true,
         }
     }
 }

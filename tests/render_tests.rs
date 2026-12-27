@@ -491,17 +491,72 @@ fn test_scrollbar_click_and_drag() {
         .map(|(y, _)| (99u16, y as u16))
         .next()
         .expect("tree scrollbar");
-    click_at(&mut app, 99, down_y - 1); // bottom of the track
-    assert!(cursor_row(&render(&mut app, 100, 20)).contains("addon39.pk3"));
+    let thumb = |app: &mut App| -> Vec<u16> {
+        let screen = render(app, 100, 20);
+        let rows = screen.lines().enumerate().filter(|(_, l)| l.chars().nth(99) == Some('█'));
+        rows.map(|(y, _)| y as u16).collect()
+    };
+    let top = *thumb(&mut app).first().unwrap();
 
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 99, down_y - 1);
-    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 99, 0); // drag to the top
-    mouse(&mut app, MouseEventKind::Up(MouseButton::Left), 99, 0);
-    let row = cursor_row(&render(&mut app, 100, 20));
-    assert!(!row.contains("addon"), "dragging to the top selects the folder header: {}", row);
+    // Held anywhere on the thumb, it moves exactly with the pointer, and back.
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 99, top + 1);
+    assert_eq!(thumb(&mut app)[0], top, "grabbing it moves nothing");
+    let end = down_y - thumb(&mut app).len() as u16;
+    for y in (top..=end).chain((top..end).rev()) {
+        mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 50, y + 1); // the column doesn't matter
+        assert_eq!(thumb(&mut app)[0], y);
+    }
+    // Past the end and back into the list: the last row is shown and the cursor came along.
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 99, 19);
+    let screen = render(&mut app, 100, 20);
+    assert_shows(&screen, &["addon39.pk3", "▸"]);
+    mouse(&mut app, MouseEventKind::Up(MouseButton::Left), 99, 19);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 99, 0);
+    assert!(render(&mut app, 100, 20).contains("addon39.pk3"), "released");
 
-    click_at(&mut app, 99, down_y); // ↓ arrow steps one item
-    assert!(cursor_row(&render(&mut app, 100, 20)).contains("addon00.pk3"));
+    // Beside the thumb it jumps to the pointer; the arrows scroll by a row.
+    click_at(&mut app, 99, top);
+    assert_eq!(thumb(&mut app)[0], top);
+    assert_shows(&render(&mut app, 100, 20), &["(40)"]);
+    click_at(&mut app, 99, down_y);
+    let screen = render(&mut app, 100, 20);
+    assert!(!screen.contains("(40)") && screen.contains("addon00.pk3"), "{}", screen);
+    click_at(&mut app, 99, top - 1);
+    assert_shows(&render(&mut app, 100, 20), &["(40)"]);
+}
+
+#[test]
+fn test_wheel_gets_faster_when_turned_fast() {
+    use std::time::{Duration, Instant};
+    let mut wheel = uzdoom_loader::ui::Wheel::default();
+    let mut now = Instant::now();
+    let mut turn = |ms: u64, direction: isize| {
+        now += Duration::from_millis(ms);
+        wheel.turn(direction, now)
+    };
+    assert_eq!([turn(0, 1), turn(300, 1), turn(200, 1), turn(150, -1)], [1, 1, 1, -1], "step by step");
+    let fast: Vec<isize> = (0..20).map(|_| turn(20, 1)).collect();
+    assert!(fast.is_sorted() && fast[0] == 1 && fast[19] == 5, "{:?}", fast);
+    assert_eq!(turn(20, -1), -1, "the other way starts slowly");
+    assert_eq!(turn(500, -1), -1);
+
+    // In the list, and switched off in App Settings.
+    for (fast_wheel, steps) in [(true, None), (false, Some("addon09.pk3"))] {
+        let mut app = big_app();
+        if !fast_wheel {
+            open_menu_entry(&mut app, "App Settings…");
+            click_text(&mut app, 100, 30, "Faster scrolling");
+            press(&mut app, KeyCode::Esc);
+        }
+        for _ in 0..10 {
+            mouse(&mut app, MouseEventKind::ScrollDown, 5, 10);
+        }
+        let row = cursor_row(&render(&mut app, 100, 30));
+        match steps {
+            Some(addon) => assert!(row.contains(addon), "{}", row),
+            None => assert!(!row.contains("addon09.pk3"), "further than 10 rows: {}", row),
+        }
+    }
 }
 
 #[test]

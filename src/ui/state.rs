@@ -40,7 +40,8 @@ impl App {
             missing_report_text: String::new(),
             popup: None,
             click_regions: Vec::new(),
-            scrollbar_drag: None,
+            scrollbar_grab: None,
+            wheel: Wheel::default(),
             tree_drag: None,
             filter: String::new(),
             filter_cursor: None,
@@ -378,18 +379,6 @@ impl App {
             addon_count, scan_path_count
         );
         self.popup = None;
-    }
-
-    pub(super) fn scroll_list_state(list: &mut ListState, count: usize, scroll_down: bool) {
-        if let Some(current) = list.selected() {
-            if scroll_down {
-                if current < count - 1 {
-                    list.select(Some(current + 1));
-                }
-            } else if current > 0 {
-                list.select(Some(current - 1));
-            }
-        }
     }
 
     pub fn enter_add_mode(&mut self) {

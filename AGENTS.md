@@ -88,6 +88,7 @@ src/
     checking.rs reading the addons in threads before a check against a save (`after_reading`, `Popup::Checking`)
     welcome.rs welcome screen of the Addons tab (no addons yet): steps to a first launch, engine and IWAD check
     app_settings.rs App Settings popup (`,`): rows of `Config::preferences`, `FolderLabels` (folder names in the lists)
+    scrolling.rs scrollbars held with the mouse (`ScrollbarGrab`), the wheel (`Wheel`), `scroll_by()` / `scroll_to_row()` for every `ScrollTarget`
     undo.rs    Ctrl+Z: `remember()` before a change, `action_undo()`
     scroll_text.rs ScrollText: wrapped, row-scrolled text box (Console, launch error, missing report)
   types.rs   colors, modifiers, layout sizes, timings, footers (`Footer::fit`), ADDON_EXTENSIONS
@@ -138,7 +139,7 @@ folders:            BTreeMap<String, FolderInfo>  // scan paths: absolute dir �
 tree_expanded:      BTreeMap<String, bool>        // Addons tree folder → expanded (missing = expanded)
 order_view:         bool                          // Addons tab shows the enabled addons in load order, no folders
 excluded_paths:     BTreeSet<String>              // deleted addon files under a scan path; rescans skip them
-preferences:        Preferences                   // App Settings, not in profiles: { folder_names, after_launch, check_save, scan_at_start, mouse }
+preferences:        Preferences                   // App Settings, not in profiles: { folder_names, after_launch, check_save, scan_at_start, mouse, fast_wheel }
 settings:           Settings                      // { show_suggestions, pre_args, post_args, iwad, skill, warp, executable }
 profiles:           BTreeMap<String, Profile>     // name → { addon_order, enabled (keys), settings }
 active_profile:     Option<String>                // last saved/loaded profile
@@ -449,9 +450,9 @@ is being typed, a clicked hint other than `[Enter]`/`[Esc]` ends the editing fir
 the last region under the pointer (`keys.rs::click`), so later-drawn popups win. Every popup first
 registers a full-screen `ClickTarget::Backdrop` so clicks never reach what is behind it: `closes: true`
 for the command menu, folder menu and help, `false` for everything else. The footer is drawn before
-content and popups for that reason. Scrollbars register `ClickTarget::Scrollbar(ScrollTarget)`: the end
-cells step (`scroll_by`), the track jumps (`scroll_to` with `scrollbar_fraction`), and `scrollbar_drag`
-follows `Drag` events until `Up`. The wheel still scrolls whatever is on top (`handle_mouse_event`).
+content and popups for that reason. Scrollbars register `ClickTarget::Scrollbar(ScrollTarget)` (`scrolling.rs`): the end
+cells scroll by a row, the track jumps, and a `ScrollbarGrab` moves the view as far as the pointer goes until `Up`, taking a
+list's cursor along when it would be out of sight. The wheel scrolls whatever is on top (`handle_mouse_event`; a list moves its cursor), `Wheel::turn()` rows per step.
 Double-click (`is_double_click`, same cell within `MOUSE_DOUBLE_CLICK_MS`) loads a profile or toggles a
 scan path checkbox. In the lists one click on a control acts (`is_control_or_double_click`): the arrow of a folder row
 (its first `TREE_ARROW_WIDTH` columns) or a checkbox (`TREE_CHECKBOX`, `SCAN_CHECKBOX`; keep them in step with the row

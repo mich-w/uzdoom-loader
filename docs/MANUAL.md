@@ -143,7 +143,7 @@ switches to the addons the save was made with and starts the game in it, like `R
 `H` shows the full list.
 
 **Mouse:** click tabs, rows, menu items, buttons and any `[X]` key hint in the footer or a popup title.
-Scrollbars can be clicked or dragged. Click a checkbox to toggle it and a folder's arrow to
+Scrollbars can be clicked or dragged, and the wheel gets faster when you turn it fast. Click a checkbox to toggle it and a folder's arrow to
 expand or collapse it; double-clicking the name does the same. Double-click a profile to load it.
 Drag a folder past other folders, or an addon to any place in the list, to change the load order; a line shows where
 it will land. `Esc` cancels, `Ctrl+Z` undoes. Clicking outside the menu or help closes it.
@@ -162,6 +162,7 @@ wins) or is another version of the same mod, judged by the file names. `V` lists
 - *Check my last save before playing:* the [launch warning](#launch-warning).
 - *Look for new addons at startup:* turn it off if your drives are slow; *Rescan Mod Folders* looks for them any time.
 - *Suggest paths while typing*, and *Mouse:* off leaves it to the terminal, to select and copy text.
+- *Faster scrolling:* off makes every step of the wheel scroll the same distance.
 
 They belong to the app, not to profiles; what the game is started with is in Launch Options.
 

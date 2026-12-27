@@ -717,15 +717,15 @@ impl App {
                 return;
             }
             MouseEventKind::Drag(MouseButton::Left) => {
-                if let Some((target, area)) = self.scrollbar_drag {
-                    self.scroll_to(target, Self::scrollbar_fraction(area, mouse.row));
+                if let Some(grab) = self.scrollbar_grab {
+                    self.drag_scrollbar(grab, mouse.row);
                 } else {
                     self.drag_tree_to(mouse.row);
                 }
                 return;
             }
             MouseEventKind::Up(_) => {
-                self.scrollbar_drag = None;
+                self.scrollbar_grab = None;
                 self.finish_tree_drag();
                 return;
             }
@@ -735,59 +735,38 @@ impl App {
             MouseEventKind::ScrollUp if self.is_dragging() => return self.scroll_drag(-(MOUSE_SCROLL_LINES as isize)),
             _ => {}
         }
-        if matches!(self.popup, Some(Popup::ClearConfirm(_))) {
-            return;
-        }
-        if matches!(self.popup, Some(Popup::LaunchError)) {
-            match mouse.kind {
-                MouseEventKind::ScrollDown => self.launch_error_view.scroll_by(MOUSE_SCROLL_LINES as isize),
-                MouseEventKind::ScrollUp => self.launch_error_view.scroll_by(-(MOUSE_SCROLL_LINES as isize)),
-                _ => {}
-            }
-            return;
-        }
-        if matches!(self.popup, Some(Popup::LaunchOptions(_))) {
-            return;
-        }
         let direction: isize = match mouse.kind {
             MouseEventKind::ScrollDown => 1,
             MouseEventKind::ScrollUp => -1,
             _ => return,
         };
-        let down = direction > 0;
-
+        let step = self.wheel_step(direction);
         let profile_count = self.config.profiles.len();
-        match self.popup.as_mut() {
+        let target = match self.popup.as_mut() {
             Some(Popup::Profiles(popup)) => {
-                if profile_count > 0 {
-                    Self::scroll_list_state(&mut popup.list_state, profile_count, down);
+                if let Some(row) = popup.list_state.selected().filter(|_| profile_count > 0) {
+                    popup.list_state.select(Some(Self::moved_row(row, step, profile_count)));
                 }
+                return;
             }
-            Some(Popup::Help) => self.scroll_by(ScrollTarget::Help, direction),
-            Some(Popup::Menu) => self.scroll_by(ScrollTarget::Menu, direction),
-            Some(Popup::FolderMenu) => self.scroll_by(ScrollTarget::FolderMenu, direction),
-            Some(Popup::MissingReport) => self.report_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
-            Some(Popup::Import(_)) => self.import_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
-            Some(Popup::Save(_)) => self.save_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
-            Some(Popup::AddPath(_)) => self.scroll_by(ScrollTarget::Suggestions, direction),
-            Some(_) => {}
+            Some(Popup::LaunchError) => ScrollTarget::LaunchError,
+            Some(Popup::Help) => ScrollTarget::Help,
+            Some(Popup::Menu) => ScrollTarget::Menu,
+            Some(Popup::FolderMenu) => ScrollTarget::FolderMenu,
+            Some(Popup::MissingReport) => ScrollTarget::Report,
+            Some(Popup::Import(_)) => ScrollTarget::Import,
+            Some(Popup::Save(_)) => ScrollTarget::Save,
+            Some(Popup::AddPath(_)) => ScrollTarget::Suggestions,
+            Some(_) => return,
             None => match self.current_tab {
-                Tab::Console => self.console_view.scroll_by(direction * MOUSE_SCROLL_LINES as isize),
-                Tab::ScanPaths => {
-                    let last = self.config.folders.len().saturating_sub(1);
-                    self.scan_selected = (self.scan_selected as isize + direction).clamp(0, last as isize) as usize;
-                }
-                Tab::History | Tab::Saves => self.scroll_by(ScrollTarget::History, direction),
-                Tab::Addons if self.details_focused() => {
-                    self.scroll_by(ScrollTarget::Details, direction * MOUSE_SCROLL_LINES as isize);
-                }
-                Tab::Addons => {
-                    let last = self.get_tree_items().len().saturating_sub(1);
-                    let index = (self.selected_item as isize + direction).clamp(0, last as isize);
-                    self.select_item(index as usize);
-                }
+                Tab::Console => ScrollTarget::Console,
+                Tab::ScanPaths => ScrollTarget::ScanPaths,
+                Tab::History | Tab::Saves => ScrollTarget::History,
+                Tab::Addons if self.details_focused() => ScrollTarget::Details,
+                Tab::Addons => ScrollTarget::Tree,
             },
-        }
+        };
+        self.scroll_by(target, step);
     }
 
     /// Act on a left click on `target` (drawn in `area`).
@@ -921,18 +900,10 @@ impl App {
                 self.confirm_import(button);
             }
             ClickTarget::Scrollbar(target) => {
-                self.scrollbar_drag = Some((target, area));
                 if matches!(target, ScrollTarget::Tree | ScrollTarget::Details) {
                     self.focus_details(target == ScrollTarget::Details);
                 }
-                // The end cells are the ↑ / ↓ arrows: step by one; the track jumps.
-                if area.height >= 3 && mouse.row == area.y {
-                    self.scroll_by(target, -1);
-                } else if area.height >= 3 && mouse.row == area.bottom() - 1 {
-                    self.scroll_by(target, 1);
-                } else {
-                    self.scroll_to(target, Self::scrollbar_fraction(area, mouse.row));
-                }
+                self.grab_scrollbar(target, area, mouse.row);
             }
         }
     }
@@ -954,103 +925,6 @@ impl App {
         self.last_mouse_click = if double { None } else { Some(Instant::now()) };
         self.last_mouse_pos = Some(position);
         double
-    }
-
-    /// Position of `row` along a scrollbar's track (between the arrow cells), 0.0 = top, 1.0 = bottom.
-    pub(super) fn scrollbar_fraction(area: Rect, row: u16) -> f64 {
-        let (start, len) = if area.height >= 3 { (area.y + 1, area.height - 2) } else { (area.y, area.height) };
-        if len <= 1 {
-            return 0.0;
-        }
-        (row.saturating_sub(start) as f64 / (len - 1) as f64).clamp(0.0, 1.0)
-    }
-
-    fn scroll_by(&mut self, target: ScrollTarget, delta: isize) {
-        let down = delta > 0;
-        match target {
-            ScrollTarget::Tree => {
-                let last = self.get_tree_items().len().saturating_sub(1);
-                self.select_item((self.selected_item as isize + delta).clamp(0, last as isize) as usize);
-            }
-            ScrollTarget::ScanPaths => {
-                let last = self.config.folders.len().saturating_sub(1);
-                self.scan_selected = (self.scan_selected as isize + delta).clamp(0, last as isize) as usize;
-            }
-            ScrollTarget::Console => self.console_view.scroll_by(delta),
-            ScrollTarget::Menu => {
-                let count = self.get_menu_commands().len();
-                Self::scroll_list_state(&mut self.menu_list_state, count, down);
-            }
-            ScrollTarget::FolderMenu => {
-                let count = Self::get_folder_menu_commands().len();
-                Self::scroll_list_state(&mut self.folder_menu_list_state, count, down);
-            }
-            ScrollTarget::Help => {
-                let count = Self::get_help_items().len();
-                Self::scroll_list_state(&mut self.help_list_state, count, down);
-            }
-            ScrollTarget::Report => self.report_view.scroll_by(delta),
-            ScrollTarget::Import => self.import_view.scroll_by(delta),
-            ScrollTarget::LaunchError => self.launch_error_view.scroll_by(delta),
-            ScrollTarget::History => {
-                let (count, state) = self.history_list();
-                Self::scroll_list_state(state, count, down);
-            }
-            ScrollTarget::Save => self.save_view.scroll_by(delta),
-            ScrollTarget::Details => {
-                if let Some(view) = self.details_view() {
-                    view.scroll_by(delta);
-                }
-            }
-            ScrollTarget::Suggestions => {
-                if let Some(mode) = self.active_path_input() {
-                    mode.select_suggestion(if down { 1 } else { -1 });
-                }
-            }
-        }
-    }
-
-    /// Jump to `fraction` (0.0..=1.0) of the scrollable range.
-    pub(super) fn scroll_to(&mut self, target: ScrollTarget, fraction: f64) {
-        let at = |max: usize| (fraction * max as f64).round() as usize;
-        match target {
-            ScrollTarget::Tree => {
-                let last = self.get_tree_items().len().saturating_sub(1);
-                self.select_item(at(last));
-            }
-            ScrollTarget::ScanPaths => self.scan_selected = at(self.config.folders.len().saturating_sub(1)),
-            ScrollTarget::Console => self.console_view.scroll_to(fraction),
-            ScrollTarget::Menu => {
-                let last = self.get_menu_commands().len().saturating_sub(1);
-                self.menu_list_state.select(Some(at(last)));
-            }
-            ScrollTarget::FolderMenu => {
-                let last = Self::get_folder_menu_commands().len().saturating_sub(1);
-                self.folder_menu_list_state.select(Some(at(last)));
-            }
-            ScrollTarget::Help => {
-                let last = Self::get_help_items().len().saturating_sub(1);
-                self.help_list_state.select(Some(at(last)));
-            }
-            ScrollTarget::Report => self.report_view.scroll_to(fraction),
-            ScrollTarget::Import => self.import_view.scroll_to(fraction),
-            ScrollTarget::LaunchError => self.launch_error_view.scroll_to(fraction),
-            ScrollTarget::History => {
-                let (count, state) = self.history_list();
-                state.select(count.checked_sub(1).map(at));
-            }
-            ScrollTarget::Save => self.save_view.scroll_to(fraction),
-            ScrollTarget::Details => {
-                if let Some(view) = self.details_view() {
-                    view.scroll_to(fraction);
-                }
-            }
-            ScrollTarget::Suggestions => {
-                if let Some(mode) = self.active_path_input().filter(|m| !m.suggestions.is_empty()) {
-                    mode.selected_suggestion = Some(at(mode.suggestions.len() - 1));
-                }
-            }
-        }
     }
 
     /// Click on an Addons tree row: select it. A click on a folder's arrow, or a double-click on its name,
