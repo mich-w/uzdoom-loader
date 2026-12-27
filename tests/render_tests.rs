@@ -2415,3 +2415,41 @@ fn test_header_shows_the_version_where_it_fits() {
     let narrow = first(render(&mut app, 34, 30));
     assert!(narrow.contains("UZDOOM LOADER") && !narrow.contains(version), "{}", narrow);
 }
+
+#[test]
+fn test_filter_on_the_history_and_saves_tabs() {
+    let (mut app, dir) = app_with_history("filter");
+    press(&mut app, KeyCode::Char('3'));
+    assert_shows(&render(&mut app, 130, 30), &["Launch History (2 launches", "[/]Filter"]);
+    press(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, "COOP maps"); // words in any place: the profile and an addon
+    let screen = render(&mut app, 130, 30);
+    assert_shows(&screen, &["Launch History - filter: COOP maps", "(1 match)", "[Enter]Keep", "[coop]"]);
+    press(&mut app, KeyCode::Enter); // keep it: Enter now restores the launch found
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, 130, 34), &["Read from a launch on", "✓ /doom/mods/maps.wad"]);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Esc); // clears the filter, on the same launch
+    let screen = render(&mut app, 130, 30);
+    assert_shows(&screen, &["Launch History (2 launches", "Saves made then: save01.zds"]);
+
+    // The Saves tab has its own; digits are text while typing.
+    press(&mut app, KeyCode::Char('4'));
+    assert_shows(&render(&mut app, 130, 30), &["Saves (1 save"]);
+    press(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, "save01 maps.wad");
+    assert_shows(&render(&mut app, 130, 30), &["Saves - filter: save01 maps.wad", "(1 match)", "save01.zds"]);
+    type_text(&mut app, "x");
+    assert_shows(&render(&mut app, 130, 30), &["(0 matches)", "Nothing matches."]);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter); // nothing selected: nothing happens
+    press(&mut app, KeyCode::Char('3'));
+    assert_shows(&render(&mut app, 130, 30), &["Launch History (2 launches"]);
+
+    // Switching tabs ends the typing.
+    press(&mut app, KeyCode::Char('/'));
+    click_text(&mut app, 130, 30, "Addons");
+    press(&mut app, KeyCode::Char('f'));
+    assert_shows(&render(&mut app, 130, 30), &["Load order (enabled addons only"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

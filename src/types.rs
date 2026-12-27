@@ -336,6 +336,7 @@ pub fn footer_history(saves: bool, count: usize, running: bool) -> Footer {
     }
     hints.extend([
         play,
+        ("[/]Filter", 4),
         ("[m]Menu", 0),
         ("[Tab]Switch", 3),
         ("[H]elp", 0),

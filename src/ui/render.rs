@@ -358,6 +358,19 @@ impl App {
         f.render_widget(tab_bar, area);
     }
 
+    /// The filter in the title of a list: its text (being typed or not), the number of matches, the keys.
+    pub(super) fn filter_spans(&self, filter: &str, matches: usize) -> Vec<Span<'static>> {
+        let mut spans = vec![Span::styled("filter: ", Style::reset().fg(COLOR_SELECTION))];
+        match self.filter_cursor {
+            Some(cursor) => spans.extend(Self::cursor_spans(filter, cursor, true)),
+            None => spans.push(Span::raw(filter.to_string())),
+        }
+        spans.push(Span::raw(format!(" ({} match{}) ", matches, if matches == 1 { "" } else { "es" })));
+        let hint = if self.filter_cursor.is_some() { "[Enter]Keep [Esc]Clear " } else { "[/]Edit [Esc]Clear " };
+        spans.extend(Self::styled_title(hint).spans);
+        spans
+    }
+
     pub(super) fn render_addons_content(
         &mut self,
         f: &mut Frame,
@@ -372,14 +385,7 @@ impl App {
         let mut title = vec![Span::raw(text)];
         if filter_shown {
             let matches = items.iter().filter(|i| matches!(i, TreeItem::File { .. })).count();
-            title.push(Span::styled("filter: ", Style::reset().fg(COLOR_SELECTION)));
-            match self.filter_cursor {
-                Some(cursor) => title.extend(Self::cursor_spans(&self.filter, cursor, true)),
-                None => title.push(Span::raw(self.filter.clone())),
-            }
-            title.push(Span::raw(format!(" ({} match{}) ", matches, if matches == 1 { "" } else { "es" })));
-            let hint = if self.filter_cursor.is_some() { "[Enter]Keep [Esc]Clear " } else { "[/]Edit [Esc]Clear " };
-            title.extend(Self::styled_title(hint).spans);
+            title.extend(self.filter_spans(&self.filter, matches));
         }
         let title = Line::from(title);
         self.add_hint_clicks(&title, content_chunk.x + 1, content_chunk.y, content_chunk.right().saturating_sub(1));

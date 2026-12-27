@@ -647,8 +647,7 @@ impl App {
             }
             Some(LaunchWarningButton::Inspect) => {
                 self.switch_tab(Tab::Saves);
-                let row = self.history_lists.saves.iter().position(|s| s.path == warning.save.path);
-                self.history_lists.save_state.select(row);
+                self.history_lists.select_save(&warning.save.path);
                 self.open_save_inspector();
             }
             _ => {}
@@ -1133,6 +1132,7 @@ impl App {
                     ("Launch History, Restore a Launch", "3 / L, Enter"),
                     ("Play the Selected Save", "4, R"),
                     ("What a Save Needs", "4, Enter"),
+                    ("Filter by Name, Level, Date, Addon", "/ (Esc clears)"),
                     ("Import a Command, Script or Game Log", "I"),
                 ],
             ),

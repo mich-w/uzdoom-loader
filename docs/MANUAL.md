@@ -137,7 +137,7 @@ switches to the addons the save was made with and starts the game in it, like `R
 | Everywhere      | `1`-`5` or `Tab` / `Shift+Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
 | Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details pane · `Shift+V` scroll in it · `W`/`S` reorder · `/` filter · `F` load order view · `A`/`D` all / none · `Del` remove (asks for a whole mod folder) · `P` add path |
 | Mod Folders     | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current (asks first) |
-| History, Saves  | `↑↓` `PgUp/PgDn` `Home/End` select · `Enter` or double-click restore the launch / inspect the save · Saves: `R` play the selected save |
+| History, Saves  | `↑↓` `PgUp/PgDn` `Home/End` select · `/` filter · `Enter` or double-click restore the launch / inspect the save · Saves: `R` play the selected save |
 | Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |
 
 `H` shows the full list.

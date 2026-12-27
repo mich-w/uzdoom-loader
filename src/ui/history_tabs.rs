@@ -13,6 +13,12 @@ pub(super) struct HistoryLists {
     groups: Vec<Vec<usize>>,
     /// Newest first.
     pub(super) saves: Vec<crate::history::Save>,
+    /// What is listed of `groups` and of `saves`: all, or what matches the filter.
+    group_rows: Vec<usize>,
+    save_rows: Vec<usize>,
+    /// Filters of the History and the Saves tab; empty = all are listed.
+    launch_filter: String,
+    save_filter: String,
     /// The launch each save was written during (index into `launches`).
     save_launch: Vec<Option<usize>>,
     /// Name, level and time of the saves that could be read, with the file's last change when it was read.
@@ -25,7 +31,7 @@ pub(super) struct HistoryLists {
 impl HistoryLists {
     /// The launches of the selected row (indexes into `launches`), newest first.
     fn selected_group(&self) -> Option<&Vec<usize>> {
-        self.groups.get(self.launch_state.selected()?)
+        self.groups.get(*self.group_rows.get(self.launch_state.selected()?)?)
     }
 
     /// The newest launch of the selected row.
@@ -35,8 +41,56 @@ impl HistoryLists {
 
     /// The selected save and the launch it was written during.
     pub(super) fn selected_save(&self) -> Option<(&crate::history::Save, Option<usize>)> {
-        let row = self.save_state.selected()?;
+        let row = *self.save_rows.get(self.save_state.selected()?)?;
         Some((self.saves.get(row)?, self.save_launch.get(row).copied().flatten()))
+    }
+
+    /// Select the save at `path`, showing all saves if the filter hides it.
+    pub(super) fn select_save(&mut self, path: &Path) {
+        let Some(index) = self.saves.iter().position(|s| s.path == path) else {
+            return;
+        };
+        if !self.save_rows.contains(&index) {
+            self.save_filter.clear();
+            self.fill_rows();
+        }
+        self.save_state.select(self.save_rows.iter().position(|&i| i == index));
+    }
+
+    /// Everything the filter looks at: what the row shows, and the names of the addons.
+    fn launch_text(&self, index: usize) -> String {
+        let launch = &self.launches[index];
+        let iwad = launch.settings.iwad.trim();
+        let mut text = vec![
+            crate::history::format_time(launch.started),
+            launch.profile.clone().unwrap_or_default(),
+            if iwad.is_empty() { String::new() } else { crate::iwad::Iwad::short_name(Path::new(iwad)) },
+            if launch.failed() { "failed".to_string() } else { String::new() },
+        ];
+        text.extend(launch.addons.iter().map(|a| file_label(Path::new(a))));
+        text.join(" ").to_lowercase()
+    }
+
+    fn save_text(&self, index: usize) -> String {
+        let save = &self.saves[index];
+        let SaveSummary { title, level, .. } = self.summary(save).cloned().unwrap_or_default();
+        let game = save.path.parent().map(file_label).unwrap_or_default();
+        let time = crate::history::format_time(save.modified);
+        let addons = self.save_launch[index].map(|i| self.launch_text(i)).unwrap_or_default();
+        [time, title, level, file_label(&save.path), game, addons].join(" ").to_lowercase()
+    }
+
+    /// Work out the rows: all, or the ones with every word of the filter.
+    fn fill_rows(&mut self) {
+        let words = |filter: &str| filter.to_lowercase().split_whitespace().map(str::to_string).collect::<Vec<_>>();
+        let (launch_words, save_words) = (words(&self.launch_filter), words(&self.save_filter));
+        let matches = |text: String, words: &[String]| words.iter().all(|w| text.contains(w.as_str()));
+        let group_matches =
+            |g: &usize| launch_words.is_empty() || self.groups[*g].iter().any(|&i| matches(self.launch_text(i), &launch_words));
+        let group_rows = (0..self.groups.len()).filter(group_matches).collect();
+        let save_matches = |s: &usize| save_words.is_empty() || matches(self.save_text(*s), &save_words);
+        let save_rows = (0..self.saves.len()).filter(save_matches).collect();
+        (self.group_rows, self.save_rows) = (group_rows, save_rows);
     }
 
     fn summary(&self, save: &crate::history::Save) -> Option<&SaveSummary> {
@@ -69,22 +123,53 @@ impl HistoryLists {
         let older = |state: &ListState| state.selected().is_some_and(|row| row > 0);
         let launch = self.selected_launch().filter(|_| older(&self.launch_state)).map(|i| self.launches[i].started);
         let save = self.selected_save().filter(|_| older(&self.save_state)).map(|(s, _)| s.path.clone());
-        let groups = crate::history::setup_groups(&launches);
-        let launch_row =
-            launch.and_then(|started| groups.iter().position(|g| g.iter().any(|&i| launches[i].started == started)));
-        let save_row = save.and_then(|path| saves.iter().position(|s| s.path == path));
-        self.launch_state.select((!launches.is_empty()).then(|| launch_row.unwrap_or(0)));
-        self.save_state.select((!saves.is_empty()).then(|| save_row.unwrap_or(0)));
         self.save_launch = saves.iter().map(|s| crate::history::launch_for_save(&launches, s.modified)).collect();
         self.read_summaries(&saves);
+        self.groups = crate::history::setup_groups(&launches);
         self.launches = launches;
-        self.groups = groups;
         self.saves = saves;
+        self.fill_rows();
+        self.select_rows(launch, save);
         self.read_at = Some(Instant::now());
+    }
+
+    /// Select the rows of the launch started at `launch` and of the save at `save`, where listed, else the newest.
+    fn select_rows(&mut self, launch: Option<u64>, save: Option<PathBuf>) {
+        let has = |g: &usize, started: u64| self.groups[*g].iter().any(|&i| self.launches[i].started == started);
+        let launch_row = launch.and_then(|started| self.group_rows.iter().position(|g| has(g, started)));
+        let save_row = save.and_then(|path| self.save_rows.iter().position(|&s| self.saves[s].path == path));
+        self.launch_state.select((!self.group_rows.is_empty()).then(|| launch_row.unwrap_or(0)));
+        self.save_state.select((!self.save_rows.is_empty()).then(|| save_row.unwrap_or(0)));
     }
 }
 
+fn file_label(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy()).into_owned()
+}
+
 impl App {
+    /// The filter of the current tab.
+    pub(super) fn history_filter(&self) -> &String {
+        if self.current_tab == Tab::Saves { &self.history_lists.save_filter } else { &self.history_lists.launch_filter }
+    }
+
+    /// Filter the current tab's list and select the first match; without a filter, stay on the selected entry.
+    pub(super) fn set_history_filter(&mut self, filter: String) {
+        let saves_tab = self.current_tab == Tab::Saves;
+        let lists = &mut self.history_lists;
+        let launch = lists.selected_launch().map(|i| lists.launches[i].started);
+        let save = lists.selected_save().map(|(s, _)| s.path.clone());
+        let filtering = !filter.trim().is_empty();
+        if saves_tab {
+            lists.save_filter = filter;
+        } else {
+            lists.launch_filter = filter;
+        }
+        lists.fill_rows();
+        // The other tab's list didn't change.
+        lists.select_rows(launch.filter(|_| saves_tab || !filtering), save.filter(|_| !saves_tab || !filtering));
+    }
+
     pub(super) fn on_history_tab(&self) -> bool {
         matches!(self.current_tab, Tab::History | Tab::Saves)
     }
@@ -92,6 +177,7 @@ impl App {
     /// Show `tab`; the History and Saves tabs are read anew.
     pub(super) fn switch_tab(&mut self, tab: Tab) {
         self.current_tab = tab;
+        self.filter_cursor = None;
         if self.on_history_tab() {
             self.refresh_history();
         }
@@ -121,9 +207,9 @@ impl App {
     pub(super) fn history_list(&mut self) -> (usize, &mut ListState) {
         let lists = &mut self.history_lists;
         if self.current_tab == Tab::Saves {
-            (lists.saves.len(), &mut lists.save_state)
+            (lists.save_rows.len(), &mut lists.save_state)
         } else {
-            (lists.groups.len(), &mut lists.launch_state)
+            (lists.group_rows.len(), &mut lists.launch_state)
         }
     }
 
@@ -132,10 +218,11 @@ impl App {
         if key == KeyCode::Char('r') && self.current_tab == Tab::Saves {
             return self.action_play_selected_save();
         }
-        let (count, state) = self.history_list();
-        let row = state.selected().unwrap_or(0);
+        let row = self.history_list().1.selected().unwrap_or(0);
         let row = match key {
             KeyCode::Enter => return self.action_open_entry(),
+            KeyCode::Char('/') => return self.filter_cursor = Some(self.history_filter().chars().count()),
+            KeyCode::Esc if !self.history_filter().is_empty() => return self.set_history_filter(String::new()),
             KeyCode::Up | KeyCode::Char('k') => row.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => row + 1,
             KeyCode::PageUp => row.saturating_sub(PAGE_JUMP_ITEMS),
@@ -144,6 +231,7 @@ impl App {
             KeyCode::End | KeyCode::Char('G') => usize::MAX,
             _ => return self.handle_common_keys(key),
         };
+        let (count, state) = self.history_list();
         if count > 0 {
             state.select(Some(row.min(count - 1)));
         }
@@ -186,9 +274,10 @@ impl App {
         // profile.
         let same_iwad = lists.groups.len() > 1 && launches.iter().all(|l| l.settings.iwad == launches[0].settings.iwad);
         let columns: Vec<[String; 9]> = lists
-            .groups
+            .group_rows
             .iter()
-            .map(|group| {
+            .map(|&g| {
+                let group = &lists.groups[g];
                 let newest = &launches[group[0]];
                 let played: u64 = group.iter().filter_map(|&i| launches[i].seconds()).sum();
                 let failed = group.iter().filter(|&&i| launches[i].failed()).count();
@@ -290,9 +379,9 @@ impl App {
     /// Saves rows (newest first: time, name in the game, level, file, game folder, launch) and the selected save's details.
     fn history_save_rows(lists: &HistoryLists) -> (Vec<String>, Option<String>) {
         let columns: Vec<[String; 6]> = lists
-            .saves
+            .save_rows
             .iter()
-            .zip(&lists.save_launch)
+            .map(|&i| (&lists.saves[i], &lists.save_launch[i]))
             .map(|(s, launch)| {
                 let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let game = s.path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
@@ -339,12 +428,23 @@ impl App {
             let title = format!(" Launch History ({} launch{}, newest first) ", count, if count == 1 { "" } else { "es" });
             (title, self.history_launch_rows())
         };
+        let filter_shown = self.filter_cursor.is_some() || !self.history_filter().is_empty();
+        let title = if filter_shown {
+            let mut spans = vec![Span::raw(if saves_tab { " Saves - " } else { " Launch History - " })];
+            spans.extend(self.filter_spans(self.history_filter(), rows.len()));
+            Line::from(spans)
+        } else {
+            Line::from(title)
+        };
+        self.add_hint_clicks(&title, area.x + 1, area.y, area.right().saturating_sub(1));
         let block = Block::default().borders(Borders::ALL).title(title);
         let inner = block.inner(area);
         f.render_widget(block, area);
 
         if rows.is_empty() {
-            let empty = if saves_tab {
+            let empty = if self.history_count() > 0 {
+                "Nothing matches. The filter looks at names, levels, dates, profiles and the addons of the launch."
+            } else if saves_tab {
                 "No savegames found in the engines' save folders."
             } else {
                 "No launches recorded yet. From now on every launch is listed here with the saves made during it, so you \

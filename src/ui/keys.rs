@@ -62,7 +62,7 @@ impl App {
             Some(Popup::Checking(_)) => return self.handle_checking_key(key),
             None => {}
         }
-        if self.filter_cursor.is_some() && self.current_tab == Tab::Addons {
+        if self.filter_cursor.is_some() && (self.current_tab == Tab::Addons || self.on_history_tab()) {
             self.handle_filter_key(event);
             return;
         }
@@ -650,26 +650,37 @@ impl App {
         }
     }
 
-    /// Typing the Addons filter: text edits apply live, ↑↓ move in the list, Enter/Tab keep the filter,
+    /// Typing the filter of the Addons, History or Saves tab: text edits apply live, ↑↓ move in the list, Enter/Tab keep the filter,
     /// Esc clears it.
     pub(super) fn handle_filter_key(&mut self, key: KeyEvent) {
+        let history = self.on_history_tab();
         let last = self.get_tree_items().len().saturating_sub(1);
         match key.code {
             KeyCode::Esc => {
                 self.filter_cursor = None;
-                self.set_filter(String::new());
+                self.change_filter(String::new());
             }
             KeyCode::Enter | KeyCode::Tab | KeyCode::BackTab => self.filter_cursor = None,
+            KeyCode::Up | KeyCode::Down if history => self.handle_history_key(key.code),
             KeyCode::Up => self.select_item(self.selected_item.saturating_sub(1)),
             KeyCode::Down => self.select_item((self.selected_item + 1).min(last)),
             _ => {
-                let mut text = self.filter.clone();
+                let mut text = if history { self.history_filter().clone() } else { self.filter.clone() };
                 let mut cursor = self.filter_cursor.unwrap_or(0);
                 if crate::input::edit_text(&mut text, &mut cursor, key) == Edit::Changed {
-                    self.set_filter(text);
+                    self.change_filter(text);
                 }
                 self.filter_cursor = Some(cursor);
             }
+        }
+    }
+
+    /// Change the current tab's filter.
+    fn change_filter(&mut self, filter: String) {
+        if self.on_history_tab() {
+            self.set_history_filter(filter);
+        } else {
+            self.set_filter(filter);
         }
     }
 

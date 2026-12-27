@@ -393,6 +393,9 @@ message, tab bar and footer are one line each without borders (render code check
 (`render_list_popup`) are as tall as their rows, with the key column after the longest label.
 `get_menu_commands()` depends on the tab, and the Console gets a short menu.
 
+The History and Saves tabs have filters of their own (`HistoryLists::fill_rows()`: every word must be in `launch_text()` /
+`save_text()`); `App::filter_cursor` belongs to the current tab's filter.
+
 The tree filter (`App::filter`, edited while `filter_cursor` is `Some`) is applied in
 `get_tree_items()`: only addons whose label contains it (case-insensitive) are listed, and all folders
 are expanded. While filtering, `a`/`d`, and Space and `Delete` on a folder act on the listed addons only
@@ -477,7 +480,7 @@ returned an error.
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (both cancel a running scan first) · `←→` · `Enter` |
-| History, Saves                | `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` / double-click restore launch / inspect save · Saves: `r` play the save |
+| History, Saves                | `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` / double-click restore launch / inspect save · Saves: `r` play the save · `/` filter |
 | Save inspector                | `Tab`/`←→` button · `Enter` run · `↑↓` `PgUp/PgDn` `g` scroll · `Esc` stop search / back      |
 | Launch warning                | `←→`/`Tab` button · `Enter` run (Launch anyway / Play the save / Inspect save / Cancel) · `Esc` cancel |
 | Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: `Enter` load · type a name to save it as a profile · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |
