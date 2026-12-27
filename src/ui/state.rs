@@ -40,6 +40,7 @@ impl App {
             missing_report_text: String::new(),
             popup: None,
             click_regions: Vec::new(),
+            quit_at: None,
             scrollbar_grab: None,
             wheel: Wheel::default(),
             tree_drag: None,
@@ -144,7 +145,11 @@ impl App {
     /// Read which game the engine runs by default: another one may have been picked in it.
     pub(super) fn check_default_iwad(&mut self) {
         let engine = crate::utils::engine_name(&self.game_exec());
-        self.default_iwad = crate::iwad::engine_default(&self.save_dirs, &engine);
+        let app_id = match crate::engine::sandbox_of(&self.game_exec()) {
+            crate::engine::Sandbox::Flatpak(id) => Some(id),
+            _ => None,
+        };
+        self.default_iwad = crate::iwad::engine_default(&self.save_dirs, &engine, app_id.as_deref());
     }
 
     /// Whether `game_exec()` exists (native, Flatpak or Snap) and its label ("UZDoom (Flatpak)");
@@ -237,9 +242,8 @@ impl App {
             info!("{}", message);
             self.finish_launch(&message);
             self.game = None;
-            if self.on_history_tab() {
-                self.refresh_history();
-            }
+            self.quit_at = None;
+            self.history_lists.outdated = true; // read by `check_history`
             self.message = message.clone();
             if failed {
                 self.show_launch_error(message);
@@ -909,9 +913,27 @@ impl App {
         use crate::config::AfterLaunch;
         match self.config.preferences.after_launch {
             AfterLaunch::Stay => {}
-            // Only when nothing needs to be read.
-            AfterLaunch::Quit if !troubled && crate::engine::locate(&exec).is_some() => self.running = false,
-            AfterLaunch::Console | AfterLaunch::Quit => self.switch_tab(Tab::Console),
+            AfterLaunch::Console => self.switch_tab(Tab::Console),
+            AfterLaunch::Quit => {
+                self.switch_tab(Tab::Console);
+                // Only when nothing needs to be read.
+                self.quit_at = (!troubled).then(|| Instant::now() + Duration::from_millis(QUIT_AFTER_LAUNCH_MS));
+            }
+        }
+    }
+
+    /// Quit some time after a launch if App Settings say so and the game is still running.
+    pub fn check_quit(&mut self) {
+        if self.quit_at.is_some_and(|at| Instant::now() >= at) {
+            self.quit_at = None;
+            self.running = self.game.is_none();
+        }
+    }
+
+    /// After a launch that replaced the setup: don't quit, only this session can undo that.
+    pub(super) fn stay_for_undo(&mut self) {
+        if self.quit_at.take().is_some() {
+            self.message.push_str(". Not quitting, so that Ctrl+Z still works");
         }
     }
 }

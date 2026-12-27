@@ -332,12 +332,18 @@ pub fn addon_scripts(path: &Path) -> Arc<AddonScripts> {
     if let Some(scripts) = stamp.and_then(|s| remembered_scripts(path, s)) {
         return scripts;
     }
+    let (libraries, autoloaded, classes) = (acs_libraries(path), autoloaded_modules(path), addon_classes(path));
+    // The file's content can't be read any better next time, but the drive or the permissions may be back.
+    let retry = [libraries.as_ref().err(), autoloaded.as_ref().err(), classes.as_ref().err()]
+        .iter()
+        .flatten()
+        .any(|e| e.raw_os_error().is_some());
     let scripts = Arc::new(AddonScripts {
-        libraries: acs_libraries(path).map_err(|e| e.to_string()),
-        autoloaded: autoloaded_modules(path).unwrap_or_default(),
-        classes: addon_classes(path).unwrap_or_default(),
+        libraries: libraries.map_err(|e| e.to_string()),
+        autoloaded: autoloaded.unwrap_or_default(),
+        classes: classes.unwrap_or_default(),
     });
-    if let Some(stamp) = stamp {
+    if let Some(stamp) = stamp.filter(|_| !retry) {
         let mut read = SCRIPTS_READ.lock().unwrap_or_else(|e| e.into_inner());
         read.insert(path.to_path_buf(), (stamp, scripts.clone()));
     }

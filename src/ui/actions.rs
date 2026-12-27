@@ -442,18 +442,21 @@ impl App {
         }
         let setup = self.launch_setup(&last);
         match self.load_setup(&setup, "load the last launch") {
-            Ok(()) => {
+            Ok(different) => {
                 if let Some(profile) = last.profile.filter(|p| self.config.profiles.contains_key(p)) {
                     self.config.active_profile = Some(profile);
                 }
                 self.run_uzdoom();
+                if different {
+                    self.stay_for_undo();
+                }
             }
             Err(e) => self.message = format!("Not launched, can't use {}", e),
         }
     }
 
     /// A launch as an import; its engine is left out when that's the one in use anyway (e.g. detected).
-    fn launch_setup(&self, launch: &crate::history::Launch) -> crate::import::Imported {
+    pub(super) fn launch_setup(&self, launch: &crate::history::Launch) -> crate::import::Imported {
         let mut setup = crate::history::to_imported(launch);
         if setup.executable.as_ref() == Some(&self.game_exec()) {
             setup.executable = None;
@@ -462,8 +465,8 @@ impl App {
     }
 
     /// Make `setup` the current one (undoable as `label`); the active profile stays if nothing changes.
-    /// Fails, changing nothing, when one of its files can't be an addon.
-    fn load_setup(&mut self, setup: &crate::import::Imported, label: &str) -> Result<(), String> {
+    /// Fails, changing nothing, when one of its files can't be an addon. Returns whether anything is different now.
+    fn load_setup(&mut self, setup: &crate::import::Imported, label: &str) -> Result<bool, String> {
         let anchor = self.cursor_anchor();
         let old = self.config.clone();
         let result = self.config.import_setup(setup);
@@ -475,10 +478,11 @@ impl App {
         if changed(&old) != changed(&self.config) {
             self.config.active_profile = None;
         }
+        let different = changed(&old) != changed(&self.config) || old.addon_order != self.config.addon_order;
         self.push_undo(label.to_string(), old, true);
         self.config.check_addon_paths();
         self.reselect(anchor);
-        Ok(())
+        Ok(different)
     }
 
     pub fn action_history(&mut self) {
@@ -505,8 +509,12 @@ impl App {
 
     /// Play the save selected on the Saves tab with the addons it needs; the inspector opens when some are missing.
     pub(super) fn action_play_selected_save(&mut self) {
-        if self.game.is_some() || self.history_lists.selected_save().is_none() {
+        if self.game.is_some() || self.history_count() == 0 {
             return self.action_launch_doom(); // says that it is running
+        }
+        if self.history_lists.selected_save().is_none() {
+            self.message = "No save matches the filter (Esc clears it).".to_string();
+            return;
         }
         self.read_for_selected_save(AfterReading::PlaySave);
     }
@@ -616,10 +624,13 @@ impl App {
             return Err("The save is gone.".to_string());
         }
         let before = self.config.get_ordered_enabled();
-        self.load_setup(setup, "load the save's setup").map_err(|e| format!("Not launched, can't use {}", e))?;
+        let different = self.load_setup(setup, "load the save's setup").map_err(|e| format!("Not launched, can't use {}", e))?;
         self.start_game(Some(save));
         if self.game.is_some() && self.config.get_ordered_enabled() != before {
             self.message.push_str(". Your addons were switched to the save's (Ctrl+Z: back)");
+        }
+        if different {
+            self.stay_for_undo();
         }
         Ok(())
     }
@@ -639,8 +650,11 @@ impl App {
             }
             Some(LaunchWarningButton::Inspect) => {
                 self.switch_tab(Tab::Saves);
-                self.history_lists.select_save(&warning.save.path);
-                self.open_save_inspector();
+                if self.history_lists.select_save(&warning.save.path) {
+                    self.open_save_inspector();
+                } else {
+                    self.message = "The save is gone.".to_string();
+                }
             }
             _ => {}
         }
@@ -660,7 +674,7 @@ impl App {
             }
             SaveButton::RestoreLaunch => match &popup.launch {
                 Some(launch) => {
-                    let imported = crate::history::to_imported(launch);
+                    let imported = self.launch_setup(launch);
                     self.open_import_preview(imported, PreviewBack::Save(popup));
                 }
                 None => self.popup = Some(Popup::Save(popup)),

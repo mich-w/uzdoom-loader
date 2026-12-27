@@ -161,6 +161,10 @@ pub const CONSOLE_OUTPUT_DRAIN_AMOUNT: usize = 500;
 /// Console rows scrolled per mouse wheel step
 pub const MOUSE_SCROLL_LINES: usize = 3;
 
+/// How long the game must have run before the loader quits after a launch (App Settings): one that can't start
+/// ends sooner, and its error must be seen.
+pub const QUIT_AFTER_LAUNCH_MS: u64 = 1500;
+
 /// Wheel steps in the same direction less than this many milliseconds apart make it faster.
 pub const WHEEL_QUICK_MS: f64 = 120.0;
 
@@ -324,8 +328,8 @@ pub fn footer_console(running: bool, autoscroll: bool) -> Footer {
     }
 }
 
-/// Footer for the History (`saves` false) and Saves tabs, listing `count` entries.
-pub fn footer_history(saves: bool, count: usize, running: bool) -> Footer {
+/// Footer for the History (`saves` false) and Saves tabs with `count` entries, `listed` of them with the filter.
+pub fn footer_history(saves: bool, count: usize, listed: usize, running: bool) -> Footer {
     let (status, enter) = if saves {
         (plural(count, "save", "saves"), "[Enter]What it needs")
     } else {
@@ -333,12 +337,13 @@ pub fn footer_history(saves: bool, count: usize, running: bool) -> Footer {
     };
     let play = match (saves, count) {
         _ if running => ("[T]Stop", 2),
+        (true, 1..) if listed == 0 => ("[Esc]Clear filter", 1),
         (true, 1..) => ("[R]Play this save", 1),
         (false, 1..) => ("[R]Play current setup", 3),
         _ => ("[R]Play", 2),
     };
     let mut hints = Vec::new();
-    if count > 0 {
+    if listed > 0 {
         hints.push((enter, 1));
     }
     hints.extend([

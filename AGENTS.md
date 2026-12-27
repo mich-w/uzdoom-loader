@@ -284,7 +284,7 @@ Launch options are stored in `Settings`: `iwad` (path, empty = engine default), 
 (or `.ipk3` / a known IWAD `.pk3` name). Folder scans skip IWADs, so they never become addons. Scans count symlinked files (test
 `entry.path().is_file()`, not `file_type()`, which doesn't follow links) but don't enter symlinked dirs.
 `iwad::engine_default()` reads the game
-run without `-iwad` from the engine's ini (`defaultiwad`, in the `save_dirs`); shown in the header and Launch Options (`App::default_iwad`).
+run without `-iwad` from the engine's ini (`defaultiwad`, in the `save_dirs`; a Flatpak's own folder first); shown in the header and Launch Options (`App::default_iwad`).
 `find_iwads()` looks directly inside `standard_iwad_dirs()` (`$DOOMWADDIR`, `$DOOMWADPATH`,
 `~/.config/{uzdoom,gzdoom}`, `/usr/share/games/doom`, …) and recursively under the scan paths.
 
@@ -302,7 +302,9 @@ the loader exiting. A thread follows that file and sends `GameEvent::Output` lin
 `GameEvent::Exited { message, failed }`. `GameProcess::stop()` signals the whole process group (wrappers
 that fork the game included): SIGTERM, then SIGKILL after `GAME_STOP_GRACE_MS`, from the follower thread
 (the UI never blocks); `Exited` is sent once no process of the group is left. `spawn_fake_process()`
-(`--fake-launch`) produces the same events. In the TUI, `App::game` holds the running process,
+(`--fake-launch`) produces the same events. With `AfterLaunch::Quit`, `check_quit()` ends the loop
+`QUIT_AFTER_LAUNCH_MS` after a launch unless the game ended by then; a launch that replaced the setup calls `stay_for_undo()`.
+In the TUI, `App::game` holds the running process,
 `check_console_output()` drains it every frame, and a failed exit opens the Launch Error popup with
 the last console lines.
 

@@ -1206,7 +1206,7 @@ fn test_history_groups_launches_with_the_same_setup() {
         ],
     );
     press(&mut app, KeyCode::Down);
-    assert_shows(&render(&mut app, 130, 34), &["Restoring it enables maps.wad; disables brutal.pk3.", "Played 3 times: "]);
+    assert_shows(&render(&mut app, 130, 34), &["Restoring it enables maps.wad; disables brutal.pk3.", "Played 3 times, last ", "All launches: "]);
     press(&mut app, KeyCode::Enter);
     assert_shows(&render(&mut app, 130, 34), &["✓ /doom/mods/maps.wad", "✓ /doom/mods/hud.pk3"]);
     let _ = std::fs::remove_dir_all(&dir);
@@ -2502,6 +2502,14 @@ fn test_filter_on_the_history_and_saves_tabs() {
     press(&mut app, KeyCode::Char('3'));
     assert_shows(&render(&mut app, 130, 30), &["Launch History (2 launches"]);
 
+    // R doesn't start something else when the filter leaves no save.
+    press(&mut app, KeyCode::Char('4'));
+    assert_shows(&render(&mut app, 130, 30), &["(0 matches)", "[Esc]Clear filter"]);
+    press(&mut app, KeyCode::Char('r'));
+    assert_shows(&render(&mut app, 130, 30), &["No save matches the filter"]);
+    assert_eq!(app.launches().len(), 2, "nothing launched");
+    press(&mut app, KeyCode::Char('3'));
+
     // Switching tabs ends the typing.
     press(&mut app, KeyCode::Char('/'));
     click_text(&mut app, 130, 30, "Addons");
@@ -2560,17 +2568,37 @@ fn test_app_settings_after_launch_and_save_check() {
     assert!(app.is_running());
     let _ = std::fs::remove_dir_all(&dir);
 
-    // Quitting: only when the engine is there, else the Console shows what happened.
-    for (exec, runs_on) in [("/bin/sh", false), ("/nope/uzdoom", true)] {
-        let mut config = Config::default();
+    // Quitting: once the game has run for a moment, not when it ended by then.
+    let launch = |stop: bool| {
+        let mut config = self::config();
         config.preferences.after_launch = AfterLaunch::Quit;
-        config.preferences.check_save = false;
-        config.addons.insert("/a.wad".into(), AddonInfo { path: "/a.wad".into(), enabled: true });
-        config.addon_order.push("/a.wad".into());
-        let mut app = self::app(config).with_exec_override(Some(exec));
+        let mut app = self::app(config);
         press(&mut app, KeyCode::Char('r'));
-        assert_eq!(app.is_running(), runs_on, "{}", exec);
-    }
+        app.check_quit();
+        assert!(app.is_running(), "not at once");
+        if stop {
+            press(&mut app, KeyCode::Char('t'));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(uzdoom_loader::types::QUIT_AFTER_LAUNCH_MS + 100));
+        app.check_console_output();
+        app.check_quit();
+        app.is_running()
+    };
+    assert!(!launch(false));
+    assert!(launch(true));
+
+    // Nor when the launch replaced the setup: only this session can undo that.
+    let (app, dir) = app_with_playable_save("no-quit");
+    let mut config = app.config().clone();
+    config.preferences.after_launch = AfterLaunch::Quit;
+    let mut app = self::app(config).with_history(Some(dir.join("launches.json")), vec![dir.join("savegames")]);
+    press(&mut app, KeyCode::Char('4'));
+    press(&mut app, KeyCode::Char('r'));
+    assert_shows(&render(&mut app, WIDE, 30), &["loading save01.zds", "Not quitting, so that Ctrl+Z still works"]);
+    std::thread::sleep(std::time::Duration::from_millis(uzdoom_loader::types::QUIT_AFTER_LAUNCH_MS + 100));
+    app.check_quit();
+    assert!(app.is_running());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -2587,4 +2615,51 @@ fn test_message_shows_how_to_close_it() {
     press(&mut app, KeyCode::Enter);
     click_text(&mut app, 100, 30, "[Esc]Close [x]");
     assert!(!render(&mut app, 100, 30).contains("Nothing to undo."));
+}
+
+#[test]
+fn test_restoring_a_launch_of_a_profile_on_auto() {
+    let mut app = app(config());
+    press(&mut app, KeyCode::Char('n'));
+    type_text(&mut app, "coop");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Char('3'));
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, 130, 34), &["(this is your profile 'coop')"]);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.config().active_profile.as_deref(), Some("coop"));
+    assert_eq!(app.config().settings.executable, "", "still Auto");
+}
+
+#[test]
+fn test_history_details_show_the_setup_before_the_launches() {
+    use uzdoom_loader::history::{save, Launch};
+    let dir = std::env::temp_dir().join(format!("uzdoom-render-many-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = |i: u64| Launch {
+        started: 1_800_000_000 + i * 1000,
+        ended: Some(1_800_000_500 + i * 1000),
+        executable: "uzdoom".into(),
+        addons: vec!["/doom/mods/brutal.pk3".into()],
+        ..Default::default()
+    };
+    let file = dir.join("launches.json");
+    save(&file, &(0..40).map(run).collect::<Vec<_>>()).unwrap();
+    let mut app = app(config()).with_history(Some(file), vec![]);
+    press(&mut app, KeyCode::Char('3'));
+    assert_shows(&render(&mut app, 100, 28), &["Played 40 times, last ", "Engine: UZDoom", "Addons (1): brutal.pk3", "All launches: "]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_inspecting_a_save_that_is_gone() {
+    let (mut app, dir) = app_with_playable_save("gone");
+    let saves = dir.join("savegames/doom.id.doom2");
+    press(&mut app, KeyCode::Char('r'));
+    std::fs::rename(saves.join("save01.zds"), saves.join("other.zds")).unwrap();
+    click_text(&mut app, 100, 30, "[Inspect save]");
+    assert_shows(&render(&mut app, 100, 30), &["The save is gone.", "other.zds"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }

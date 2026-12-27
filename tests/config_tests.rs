@@ -1162,3 +1162,13 @@ fn test_preferences_defaults_and_scan_at_start() {
     assert_eq!(config.preferences.after_launch, uzdoom_loader::config::AfterLaunch::Quit, "kept");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_shared_folder_without_anything_in_common() {
+    // Like C: and D: on Windows: there is no common start to cut the paths down to.
+    let mut config = Config::default();
+    for path in ["mods/a.wad", "/doom/b.wad"] {
+        config.addons.insert(path.to_string(), AddonInfo { path: path.to_string(), enabled: false });
+    }
+    assert_eq!(config.shared_folder(), None);
+}

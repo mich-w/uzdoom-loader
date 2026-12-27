@@ -45,12 +45,23 @@ pub fn short_title(title: &str) -> &str {
 }
 
 /// The game an engine runs without `-iwad`: the one last picked in its own dialog, which its ini remembers by title
-/// (`defaultiwad`). `dirs`: the engines' folders; the newest `<engine>.ini` in them counts.
-pub fn engine_default(dirs: &[PathBuf], engine: &str) -> Option<String> {
-    let file = format!("{}.ini", engine.to_lowercase());
-    let inis = dirs.iter().map(|d| d.join(&file));
+/// (`defaultiwad`). `dirs`: the engines' folders (`history::save_dirs`); the newest `<engine>.ini` in them counts. A
+/// Flatpak (`app_id`) has folders of its own, which other installs of the engine don't use.
+pub fn engine_default(dirs: &[PathBuf], engine: &str, app_id: Option<&str>) -> Option<String> {
+    let engine = engine.to_lowercase();
+    let file = format!("{}.ini", engine);
+    let of_app = |dir: &Path, id: Option<&str>| {
+        let names: Vec<_> = dir.iter().collect();
+        names.windows(3).any(|n| n[0] == ".var" && n[1] == "app" && id.is_none_or(|id| n[2] == id))
+    };
     let changed = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-    let (_, ini) = inis.filter_map(|p| changed(&p).map(|t| (t, p))).max()?;
+    let newest = |apps: bool| {
+        let own = dirs.iter().filter(|d| if apps { of_app(d, app_id) } else { !of_app(d, None) });
+        let inis = own.flat_map(|d| [d.join(&file), d.join(&engine).join(&file)]);
+        inis.filter_map(|p| changed(&p).map(|t| (t, p))).max().map(|(_, ini)| ini)
+    };
+    // A Flatpak allowed to may use the native folder instead.
+    let ini = app_id.and_then(|_| newest(true)).or_else(|| newest(false))?;
     let text = String::from_utf8_lossy(&std::fs::read(ini).ok()?).into_owned();
     let title = text.lines().find_map(|l| l.trim().strip_prefix("defaultiwad="))?.trim().to_string();
     (!title.is_empty()).then(|| short_title(&title).to_string())

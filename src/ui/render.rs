@@ -1693,7 +1693,7 @@ impl App {
             crate::types::footer_console(self.game.is_some(), self.console_view.follow)
         } else if self.on_history_tab() {
             let (saves, running) = (self.current_tab == Tab::Saves, self.game.is_some());
-            crate::types::footer_history(saves, self.history_count(), running)
+            crate::types::footer_history(saves, self.history_count(), self.history_list().0, running)
         } else {
             let item = match self.current_item() {
                 Some(TreeItem::Folder { expanded, .. }) => FooterItem::Folder { expanded },

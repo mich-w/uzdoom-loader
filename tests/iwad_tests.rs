@@ -94,15 +94,25 @@ fn test_engine_default_comes_from_the_newest_ini() {
         std::fs::create_dir_all(dir).unwrap();
     }
     let dirs = [new.clone(), old.clone(), d.join("none")];
-    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom"), None, "never started");
+    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom", None), None, "never started");
     std::fs::write(old.join("uzdoom.ini"), "[GlobalSettings]\ndefaultiwad=Freedoom: Phase 2\n").unwrap();
     let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
     std::fs::File::options().write(true).open(old.join("uzdoom.ini")).unwrap().set_modified(hour_ago).unwrap();
-    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom").as_deref(), Some("Freedoom 2"));
+    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom", None).as_deref(), Some("Freedoom 2"));
     std::fs::write(new.join("uzdoom.ini"), "[GlobalSettings]\r\ndefaultiwad=DOOM 2: Hell on Earth\r\n").unwrap();
-    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom").as_deref(), Some("Doom II"));
-    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "GZDoom"), None);
+    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom", None).as_deref(), Some("Doom II"));
+    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "GZDoom", None), None);
+    // A Flatpak has its own folder, and other installs don't look there.
+    let app = d.join(".var/app/org.zdoom.UZDoom/config");
+    std::fs::create_dir_all(app.join("uzdoom")).unwrap();
+    std::fs::write(app.join("uzdoom/uzdoom.ini"), "defaultiwad=Heretic\n").unwrap();
+    let all = [new.clone(), old.clone(), app];
+    let default = |id| uzdoom_loader::iwad::engine_default(&all, "UZDoom", id);
+    assert_eq!(default(Some("org.zdoom.UZDoom")).as_deref(), Some("Heretic"));
+    assert_eq!(default(None).as_deref(), Some("Doom II"));
+    assert_eq!(default(Some("org.other.UZDoom")).as_deref(), Some("Doom II"));
+
     std::fs::write(new.join("uzdoom.ini"), "defaultiwad=\n").unwrap();
-    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom"), None);
+    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom", None), None);
     let _ = std::fs::remove_dir_all(&d);
 }

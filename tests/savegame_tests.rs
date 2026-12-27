@@ -329,3 +329,21 @@ fn test_load_problems_name_what_differs_from_the_saves_launch() {
     );
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[cfg(unix)]
+#[test]
+fn test_an_unreadable_addon_is_read_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = temp_dir("retry");
+    let file = d.join("a.pk3");
+    scripts(&file, &[("Core.o", 66)], "Core", "");
+    let allow = |mode| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o000);
+    if std::fs::read(&file).is_err() { // root can read everything
+        assert!(addon_scripts(&file).libraries.is_err());
+    }
+    allow(0o644);
+    assert!(addon_scripts(&file).libraries.is_ok());
+    assert!(unread_scripts([file.clone()]).is_empty(), "remembered now");
+    let _ = std::fs::remove_dir_all(&d);
+}

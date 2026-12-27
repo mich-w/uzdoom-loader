@@ -26,6 +26,8 @@ pub(super) struct HistoryLists {
     launch_state: ListState,
     pub(super) save_state: ListState,
     read_at: Option<Instant>,
+    /// The game ended since: read them again.
+    pub(super) outdated: bool,
 }
 
 impl HistoryLists {
@@ -45,16 +47,17 @@ impl HistoryLists {
         Some((self.saves.get(row)?, self.save_launch.get(row).copied().flatten()))
     }
 
-    /// Select the save at `path`, showing all saves if the filter hides it.
-    pub(super) fn select_save(&mut self, path: &Path) {
+    /// Select the save at `path`, showing all saves if the filter hides it; `false` if it isn't there any more.
+    pub(super) fn select_save(&mut self, path: &Path) -> bool {
         let Some(index) = self.saves.iter().position(|s| s.path == path) else {
-            return;
+            return false;
         };
         if !self.save_rows.contains(&index) {
             self.save_filter.clear();
             self.fill_rows();
         }
         self.save_state.select(self.save_rows.iter().position(|&i| i == index));
+        true
     }
 
     /// Everything the filter looks at: what the row shows, and the names of the addons.
@@ -131,6 +134,7 @@ impl HistoryLists {
         self.fill_rows();
         self.select_rows(launch, save);
         self.read_at = Some(Instant::now());
+        self.outdated = false;
     }
 
     /// Select the rows of the launch started at `launch` and of the save at `save`, where listed, else the newest.
@@ -189,11 +193,12 @@ impl App {
         self.history_lists.update(launches, saves);
     }
 
-    /// While the game runs, list the saves it writes.
+    /// While the game runs, list the saves it writes, and once more when it ended.
     pub fn check_history(&mut self) {
         let due = |at: Instant| at.elapsed() >= Duration::from_millis(HISTORY_REFRESH_MS);
         // The save being checked must stay selected.
-        if self.game.is_some() && !self.is_checking() && self.on_history_tab() && self.history_lists.read_at.is_none_or(due) {
+        let outdated = self.history_lists.outdated || self.game.is_some() && self.history_lists.read_at.is_none_or(due);
+        if outdated && !self.is_checking() && self.on_history_tab() {
             self.refresh_history();
         }
     }
@@ -242,7 +247,7 @@ impl App {
         if self.current_tab == Tab::Saves {
             self.open_save_inspector();
         } else if let Some(index) = self.history_lists.selected_launch() {
-            let imported = crate::history::to_imported(&self.history_lists.launches[index]);
+            let imported = self.launch_setup(&self.history_lists.launches[index]);
             self.open_import_preview(imported, PreviewBack::Tab);
         }
     }
@@ -316,7 +321,7 @@ impl App {
                 .collect();
             lines.push(match runs.as_slice() {
                 [one] => format!("Played {}", one),
-                many => format!("Played {} times: {}", many.len(), many.join(" · ")),
+                many => format!("Played {} times, last {}", many.len(), many[0]),
             });
             let saves: Vec<String> = group
                 .iter()
@@ -327,11 +332,6 @@ impl App {
                     format!("{}{} ({})", name, title, crate::history::format_time(s.modified))
                 })
                 .collect();
-            lines.push(if saves.is_empty() {
-                "Saves made then: none found".to_string()
-            } else {
-                format!("Saves made then: {}", saves.join(", "))
-            });
             let iwad = match s.iwad.trim() {
                 "" => "(engine default)".to_string(),
                 i => display_path(i),
@@ -357,6 +357,15 @@ impl App {
                 .map(|a| Path::new(a).file_name().map_or(a.clone(), |n| n.to_string_lossy().into_owned()))
                 .collect();
             lines.push(format!("Addons ({}): {}", names.len(), if names.is_empty() { "none".to_string() } else { names.join(", ") }));
+            // The box may be too small for these: they can be many.
+            lines.push(if saves.is_empty() {
+                "Saves made then: none found".to_string()
+            } else {
+                format!("Saves made then: {}", saves.join(", "))
+            });
+            if runs.len() > 1 {
+                lines.push(format!("All launches: {}", runs.join(" · ")));
+            }
             lines.join("\n")
         });
         (rows, details)

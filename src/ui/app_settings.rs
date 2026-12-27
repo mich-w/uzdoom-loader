@@ -63,8 +63,8 @@ impl App {
                     AfterLaunch::Stay => "Stay on the tab",
                     AfterLaunch::Quit => "Quit the loader",
                 },
-                help: "Quitting leaves the game running, but the history then can't record when or how it ended. The \
-                       loader stays open when there is something to tell you about the launch.",
+                help: "Quitting leaves the game running, but the history then can't record when or how it ended. It \
+                       stays open when the launch fails or replaced your setup.",
             },
             Row {
                 name: "Check my last save before playing",

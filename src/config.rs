@@ -999,7 +999,9 @@ impl Config {
         let mut shared = rest.next()?.clone();
         for folder in rest {
             while !folder.starts_with(&shared) {
-                shared.pop();
+                if !shared.pop() {
+                    return None; // nothing in common: other drives, or relative paths
+                }
             }
         }
         // A folder with the others in it keeps its name.

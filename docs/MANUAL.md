@@ -158,7 +158,8 @@ wins) or is another version of the same mod, judged by the file names. `V` lists
 
 - *Folder names:* without the path all your folders share, the full path, or just the last folder.
 - *After starting the game:* show the Console, stay on the tab, or quit the loader (the game keeps running; the
-  history then can't record how it ended). It stays open when the launch message has a warning.
+  history then can't record how it ended). It stays open when the
+  game ends at once, when the launch message has a warning, and when the launch replaced your setup, so that you can undo that.
 - *Check my last save before playing:* the [launch warning](#launch-warning).
 - *Look for new addons at startup:* turn it off if your drives are slow; *Rescan Mod Folders* looks for them any time.
 - *Suggest paths while typing*, and *Mouse:* off leaves it to the terminal, to select and copy text.
