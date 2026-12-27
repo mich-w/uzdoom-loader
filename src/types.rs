@@ -213,6 +213,13 @@ pub fn longest_fitting(texts: &[&'static str], width: usize) -> Option<&'static 
 pub const TITLE_ADDONS: [&str; 2] =
     [" Addons (load order: later ones override earlier ones) ", " Addons (in load order) "];
 
+/// Titles of the addon list in the load order view.
+pub const TITLE_ORDER_VIEW: [&str; 2] =
+    [" Load order (enabled addons only; later ones override earlier ones) ", " Load order (enabled only) "];
+
+/// Text of the load order view without an enabled addon.
+pub const ORDER_VIEW_EMPTY: &str = "No addon is enabled. Press [F] for the folders with all your addons.";
+
 /// In the bottom border of the addon list while no addon is enabled.
 pub const TIP_NONE_ENABLED: [&str; 3] = [
     " Nothing is ticked, so plain Doom starts. [Space] or a click on a box ticks an addon, [R] plays. ",
@@ -238,8 +245,15 @@ pub enum FooterItem {
 }
 
 /// Footer for the Addons tab: what the keys do to the item under the cursor. Folding and moving are left out
-/// while a filter hides part of the list (they are refused then).
-pub fn footer_addons(enabled: usize, total: usize, item: FooterItem, filtering: bool, running: bool) -> Footer {
+/// while a filter hides part of the list (they are refused then). `order_view`: the load order view is shown.
+pub fn footer_addons(
+    enabled: usize,
+    total: usize,
+    item: FooterItem,
+    filtering: bool,
+    order_view: bool,
+    running: bool,
+) -> Footer {
     let mut hints = vec![if running { ("[T]Stop", 1) } else { ("[R]Play", 1) }];
     match item {
         FooterItem::Folder { expanded } => {
@@ -254,6 +268,7 @@ pub fn footer_addons(enabled: usize, total: usize, item: FooterItem, filtering: 
     if item != FooterItem::None && !filtering {
         hints.push(("[W]/[S]Move", 3));
     }
+    hints.push(if order_view { ("[F]Folders", 1) } else { ("[F]Load order", 4) });
     hints.extend([
         ("[P]Add mods", 2),
         ("[/]Filter", 4),

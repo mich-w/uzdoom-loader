@@ -443,6 +443,9 @@ impl App {
 
         let result = if path.is_dir() {
             let summary = self.config.add_folders(std::slice::from_ref(&path));
+            if summary.added > 0 {
+                self.config.order_view = false; // which has no disabled addons
+            }
             let off = if summary.added > 0 { " (off until you tick them)" } else { "" };
             Ok(format!("Added folder {}: {}{}", display_path(&path.to_string_lossy()), summary.describe(), off))
         } else if !path.exists() {
@@ -590,10 +593,14 @@ impl App {
 
     /// Folder headers and addons in load order. A folder header starts each run of addons from the same
     /// directory; collapsed folders hide their addons. With a filter, only matching addons are listed
-    /// and every folder is shown expanded.
+    /// and every folder is shown expanded. In the load order view there are only (enabled) addons.
     pub fn get_tree_items(&self) -> Vec<TreeItem> {
         let filtering = self.is_filtering();
         let visible = self.visible_addons();
+        if self.config.order_view {
+            let file = |(key, _, label): (&String, _, _)| TreeItem::File { name: key.clone(), label, selected: true };
+            return visible.into_iter().map(file).collect();
+        }
 
         let mut items = Vec::new();
         let mut previous_folder: Option<&str> = None;
@@ -620,15 +627,16 @@ impl App {
         items
     }
 
-    /// (key, folder, label) of the addons the tree lists, in load order: all of them, or the ones whose
-    /// label matches the filter.
+    /// (key, folder, label) of the addons the tree lists, in load order: all of them (in the load order view the
+    /// enabled ones), or the ones of these whose label matches the filter.
     fn visible_addons(&self) -> Vec<(&String, String, String)> {
         let needle = self.filter.trim().to_lowercase();
         self.config
             .addon_order
             .iter()
             .filter_map(|key| {
-                self.config.addons.get(key)?;
+                let addon = self.config.addons.get(key)?;
+                (addon.enabled || !self.config.order_view).then_some(())?;
                 Some((key, self.config.addon_folder(key), self.config.addon_label(key)))
             })
             .filter(|(_, _, label)| needle.is_empty() || label.to_lowercase().contains(&needle))

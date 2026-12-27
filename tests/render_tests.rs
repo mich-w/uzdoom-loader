@@ -287,6 +287,11 @@ fn test_no_panic_at_any_size() {
             press(a, KeyCode::Char('n'));
             type_text(a, "a-very-long-profile-name-that-does-not-fit");
         }),
+        ("load order view", |a| press(a, KeyCode::Char('f'))),
+        ("load order view, empty", |a| {
+            press(a, KeyCode::Char('d'));
+            press(a, KeyCode::Char('f'));
+        }),
         ("add mode", |a| {
             press(a, KeyCode::Char('p'));
             type_text(a, "/tmp/");
@@ -2238,4 +2243,74 @@ fn test_drag_scrolls_a_long_list() {
     assert_shows(&render(&mut app, 100, 24), &["Release to move addon01.pk3 before addon00.pk3"]);
     release(&mut app);
     assert!(order(&app).starts_with("addon01 addon00 addon02"), "{}", order(&app));
+}
+
+// ---- Load order view ----------------------------------------------------------------------------
+
+#[test]
+fn test_load_order_view_lists_the_enabled_addons() {
+    let mut app = app_with_folders();
+    app.handle_key(KeyCode::Char('/'), KeyModifiers::NONE);
+    type_text(&mut app, "b1");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char(' ')); // b1 off
+    press(&mut app, KeyCode::Esc);
+    let (x, y) = find(&render(&mut app, 100, 34), "b2.wad");
+    click_at(&mut app, x, y);
+    press(&mut app, KeyCode::Char('f'));
+    let screen = render(&mut app, 100, 34);
+    assert_shows(&screen, &["Load order (enabled addons only", "  [x] 1. a1.wad  a", "▸  [x] 4. b2.wad  b", "[x] 7. d2.wad  d", "[F]Folders"]);
+    assert!(!screen.contains("b1.wad") && !screen.contains('▼'), "{}", screen);
+
+    // Moves skip the disabled b1 in between.
+    press(&mut app, KeyCode::Char('w'));
+    assert_eq!(order(&app), "a1 a2 b2 a3 b1 c1 d1 d2");
+    assert!(cursor_row(&render(&mut app, 100, 34)).contains("3. b2.wad"));
+    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(order(&app), "a1 a2 a3 b1 c1 b2 d1 d2");
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Char('s')); // the last one stays
+    assert_eq!(order(&app), "a1 a2 a3 b1 c1 b2 d1 d2");
+
+    // Numbers are the places in the whole load order, also with a filter.
+    press(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, "d2");
+    assert_shows(&render(&mut app, 100, 34), &["[x] 7. d2.wad", "(1 match)"]);
+    press(&mut app, KeyCode::Esc);
+
+    // Back to the folders, on the same addon.
+    press(&mut app, KeyCode::Char('f'));
+    let screen = render(&mut app, 100, 34);
+    assert!(cursor_row(&screen).contains("[x] d2.wad") && screen.contains("[ ] b1.wad"), "{}", screen);
+}
+
+#[test]
+fn test_load_order_view_drag_disable_and_refusals() {
+    let mut app = app_with_folders();
+    press(&mut app, KeyCode::Char('f'));
+    let screen = drag(&mut app, "a1.wad", "c1.wad");
+    assert_shows(&screen, &["Release to load a1.wad after b2.wad."]); // the line is on the pointer's row
+    release(&mut app);
+    assert_eq!(order(&app), "a2 a3 b1 b2 a1 c1 d1 d2");
+    drag(&mut app, "a1.wad", "a2.wad");
+    release(&mut app);
+    assert_eq!(order(&app), "a1 a2 a3 b1 b2 c1 d1 d2");
+
+    // Disabling takes it off the list; the cursor stays on its row, now the next addon.
+    press(&mut app, KeyCode::Home);
+    press(&mut app, KeyCode::Char(' '));
+    let screen = render(&mut app, 100, 34);
+    assert_shows(&screen, &["Disabled a1.wad (Ctrl+Z undoes; F shows all addons)", "▸  [x] 1. a2.wad"]);
+    undo(&mut app);
+    assert_shows(&render(&mut app, 100, 34), &["[x] 1. a1.wad"]);
+
+    press(&mut app, KeyCode::Left);
+    assert_shows(&render(&mut app, 100, 34), &["The load order has no folders"]);
+    press(&mut app, KeyCode::Char('a'));
+    assert_shows(&render(&mut app, 100, 34), &["Everything in this list is enabled"]);
+    press(&mut app, KeyCode::Char('d'));
+    assert_shows(&render(&mut app, 100, 34), &["No addon is enabled. Press [F]", "Enabled: 0/8"]);
+    press(&mut app, KeyCode::Char('f'));
+    assert_shows(&render(&mut app, 100, 34), &["▼ a (3)", "[ ] a1.wad"]);
 }

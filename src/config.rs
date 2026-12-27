@@ -22,6 +22,9 @@ pub struct Config {
     /// Expanded/collapsed state of folders in the Addons tree (any addon parent dir).
     #[serde(default)]
     pub tree_expanded: BTreeMap<String, bool>,
+    /// The Addons tab lists the enabled addons in load order, without folders.
+    #[serde(default)]
+    pub order_view: bool,
     /// Addon files the user deleted that live under a scan path; rescans skip them.
     #[serde(default)]
     pub excluded_paths: BTreeSet<String>,

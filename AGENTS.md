@@ -135,6 +135,7 @@ addons:             BTreeMap<String, AddonInfo>   // opaque key (new: absolute p
 addon_order:        Vec<String>                   // load order; entries are keys of `addons`
 folders:            BTreeMap<String, FolderInfo>  // scan paths: absolute dir → { expanded, selected(checkbox) }
 tree_expanded:      BTreeMap<String, bool>        // Addons tree folder → expanded (missing = expanded)
+order_view:         bool                          // Addons tab shows the enabled addons in load order, no folders
 excluded_paths:     BTreeSet<String>              // deleted addon files under a scan path; rescans skip them
 settings:           Settings                      // { show_suggestions, pre_args, post_args, iwad, skill, warp, executable }
 profiles:           BTreeMap<String, Profile>     // name → { addon_order, enabled (keys), settings }
@@ -188,6 +189,8 @@ Things that are easy to get wrong:
   swap it with the next entry in the order, which may cross into another folder (that is how you
   interleave load order). `Config::load()` runs `normalize_order()` (drops dangling and duplicate keys,
   appends addons missing from the order).
+- **Load order view** (`Config::order_view`, `f`): `get_tree_items()` then has only the enabled addons, no `TreeItem::Folder`
+  rows. Moving and dragging go past the listed neighbour (`move_addon_to`), over the disabled addons in between.
 - **Folder names in the tree** leave out `Config::shared_folder()`, the path all addon folders start with (`ui::folder_label`);
   only the header under the cursor adds the full path. `TreeItem::Folder::name` is always the full path.
 - **Scan paths vs. tree folders.** The UI and the README call scan paths *mod folders* (tab `Mod Folders`); the code and
@@ -460,7 +463,7 @@ returned an error.
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |
 |                               | `+`/`=` expand all · `-` collapse all · `a` select all · `d` deselect all                         |
 |                               | `w`/`s` move addon or folder group up/down · `v` details pane · `Shift+V` scroll keys to the pane / list · `Esc` back to the list, then close the pane · `Delete` remove addon or folder                      |
-|                               | `/` filter by file name (`Enter` keep, `Esc` clear) · `Esc` clears an active filter              |
+|                               | `/` filter by file name (`Enter` keep, `Esc` clear) · `Esc` clears an active filter · `f` load order view / folders |
 | Scan Paths                    | `↑↓`/`k j` `PgUp/PgDn` `Home/End` · `Space` check · `a`/`d` check/uncheck all · `p` add folder     |
 |                               | `r` rescan · `Delete` remove checked (or current) scan paths and their addons · `m` folder menu   |
 | Console                       | `↑↓`/`k j` `PgUp/PgDn` scroll · `g`/`Home` top · `G`/`End` bottom + autoscroll · `a` autoscroll    |

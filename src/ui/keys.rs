@@ -620,6 +620,7 @@ impl App {
                 return self.filter_cursor = Some(self.filter.chars().count());
             }
             KeyCode::Esc if self.is_filtering() => return self.set_filter(String::new()),
+            KeyCode::Char('f') | KeyCode::Char('F') if !self.is_welcome() => return self.action_toggle_order_view(),
             _ => {}
         }
         if items.is_empty() {

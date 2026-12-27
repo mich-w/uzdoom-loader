@@ -134,6 +134,10 @@ fn main() {
         press(&mut app, KeyCode::Up);
     }
 
+    press(&mut app, KeyCode::Char('f'));
+    shot(&mut app, &out, "load-order");
+    press(&mut app, KeyCode::Char('f'));
+
     press(&mut app, KeyCode::Char('e'));
     shot(&mut app, &out, "launch-options");
     press(&mut app, KeyCode::Esc);

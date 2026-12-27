@@ -68,6 +68,7 @@ impl App {
             MenuAction::Relaunch => self.action_relaunch(),
             MenuAction::Details => self.action_details(),
             MenuAction::Undo => self.action_undo(),
+            MenuAction::OrderView => self.action_toggle_order_view(),
             MenuAction::AddAddon => self.action_add_addon(),
             MenuAction::ToggleSuggestions => self.action_toggle_suggestions(),
             MenuAction::RescanMissing => self.action_rescan_missing(),
@@ -104,6 +105,17 @@ impl App {
     pub(super) fn toggle_addon(&mut self, key: &str) {
         self.remember(format!("toggle {}", self.config.addon_label(key)));
         self.config.toggle_addon(key);
+        if self.config.order_view {
+            self.message = format!("Disabled {} (Ctrl+Z undoes; F shows all addons)", self.config.addon_label(key));
+        }
+    }
+
+    /// Switch between the folders with all addons and the load order view: the enabled ones, numbered.
+    pub(super) fn action_toggle_order_view(&mut self) {
+        let anchor = self.cursor_anchor();
+        self.config.order_view = !self.config.order_view;
+        self.select_item(0);
+        self.reselect(anchor);
     }
 
     /// Addons listed right under the folder header at the cursor (with a filter: only the matching ones).
@@ -162,9 +174,13 @@ impl App {
         }
     }
 
-    /// While filtering every folder is shown expanded, so expanding or collapsing would change state
-    /// the user can't see; it is refused.
+    /// While filtering every folder is shown expanded, and the load order view has none, so expanding or
+    /// collapsing would change state the user can't see; it is refused.
     fn refuse_fold_while_filtering(&mut self) -> bool {
+        if self.config.order_view {
+            self.message = "The load order has no folders to expand or collapse. Press F to see them.".to_string();
+            return true;
+        }
         if self.is_filtering() {
             self.message = "Folders are shown expanded while filtering. Clear the filter (Esc) to expand or collapse them.".to_string();
         }
@@ -211,6 +227,17 @@ impl App {
                     self.select_run(new_run);
                 }
             }
+            Some(TreeItem::File { name, .. }) if self.config.order_view => {
+                // Past the next listed addon, over the disabled ones in between.
+                let neighbour = self.selected_item.checked_add_signed(direction).and_then(|i| items.get(i));
+                if let Some(TreeItem::File { name: other, .. }) = neighbour {
+                    let anchor = self.cursor_anchor();
+                    if let Some(place) = self.config.addon_order.iter().position(|k| k == other) {
+                        self.config.move_addon_to(name, place + usize::from(direction > 0));
+                    }
+                    self.reselect(anchor);
+                }
+            }
             Some(TreeItem::File { name, .. }) => {
                 let anchor = self.cursor_anchor();
                 if direction < 0 {
@@ -234,6 +261,10 @@ impl App {
     }
 
     fn set_visible_enabled(&mut self, enabled: bool) {
+        if enabled && self.config.order_view {
+            self.message = "Everything in this list is enabled. Press F to see the other addons.".to_string();
+            return;
+        }
         self.remember(if enabled { "enable all" } else { "disable all" });
         if !self.is_filtering() {
             self.config.set_all_enabled(enabled);
@@ -1028,6 +1059,7 @@ impl App {
                 ("Disable All", "D   ", MenuAction::DeselectAll),
                 ("Expand All", "+/= ", MenuAction::ExpandAll),
                 ("Collapse All", "-   ", MenuAction::CollapseAll),
+                (if self.config.order_view { "Show Folders" } else { "Show Load Order" }, "F   ", MenuAction::OrderView),
                 ("Undo", "Ctrl+Z", MenuAction::Undo),
             ]),
         }
@@ -1077,7 +1109,11 @@ impl App {
             ),
             (
                 "Load order",
-                vec![("Move an Addon or Folder Up / Down", "W / S"), ("Later Addons Override Earlier Ones", "")],
+                vec![
+                    ("Move an Addon or Folder Up / Down", "W / S"),
+                    ("Enabled Addons in Load Order / Folders", "F"),
+                    ("Later Addons Override Earlier Ones", ""),
+                ],
             ),
             (
                 "Addon list",

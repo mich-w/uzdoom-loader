@@ -118,7 +118,9 @@ impl App {
             let content_chunk = chunks[3];
 
             if self.current_tab == Tab::Addons {
-                let list_items = {
+                let list_items = if self.config.order_view && !self.is_welcome() {
+                    self.order_view_rows(items)
+                } else {
                     let welcome = self.is_welcome();
                     let selected_item = self.selected_item;
                     let missing_addons = self.config.missing_addons.clone();
@@ -354,7 +356,8 @@ impl App {
     ) {
         let filter_shown = self.filter_cursor.is_some() || self.is_filtering();
         let title_width = if filter_shown { 0 } else { content_chunk.width.saturating_sub(2) as usize };
-        let text = longest_fitting(&TITLE_ADDONS, title_width).unwrap_or(TITLE_ADDONS[1]);
+        let titles = if self.config.order_view { &TITLE_ORDER_VIEW } else { &TITLE_ADDONS };
+        let text = longest_fitting(titles, title_width).unwrap_or(titles[1]);
         let mut title = vec![Span::raw(text)];
         if filter_shown {
             let matches = items.iter().filter(|i| matches!(i, TreeItem::File { .. })).count();
@@ -425,6 +428,10 @@ impl App {
                 ..list_content_area
             };
             self.render_welcome(f, area);
+        } else if items.is_empty() && self.config.order_view && !self.is_filtering() {
+            let area = Rect { x: list_content_area.x + 1, width: list_content_area.width.saturating_sub(2), ..list_content_area };
+            let text = Paragraph::new(ORDER_VIEW_EMPTY).style(Style::reset().fg(COLOR_WELCOME_TEXT));
+            f.render_widget(text.wrap(ratatui::widgets::Wrap { trim: false }), area.intersection(list_content_area));
         }
     }
 
@@ -436,13 +443,53 @@ impl App {
         let tips: &[&str] = if self.is_welcome() {
             &[]
         } else if self.config.selected_count() == 0 {
-            &TIP_NONE_ENABLED
+            if self.config.order_view { &[] } else { &TIP_NONE_ENABLED }
         } else if self.config.total_count() > 1 && !self.is_filtering() {
             &TIP_ORDER
         } else {
             &[]
         };
         longest_fitting(tips, width).map(str::to_string)
+    }
+
+    /// Rows of the load order view: checkbox, place in the load order, file name, folder.
+    fn order_view_rows(&self, items: &[TreeItem]) -> Vec<ListItem<'static>> {
+        let enabled = self.config.get_ordered_enabled();
+        let shared = self.config.shared_folder();
+        let number_width = enabled.len().to_string().len();
+        let label_width = items.iter().map(|i| if let TreeItem::File { label, .. } = i { label.chars().count() } else { 0 }).max();
+        let rows = items.iter().enumerate().filter_map(|(row, item)| {
+            let TreeItem::File { name, label, .. } = item else {
+                return None;
+            };
+            let selected = row == self.selected_item;
+            let style = if selected {
+                Style::reset().fg(COLOR_SELECTION).add_modifier(MODIFIER_BOLD)
+            } else {
+                Style::reset().fg(COLOR_SELECTED_ADDON)
+            };
+            let place = enabled.iter().position(|(key, _)| key == name).map_or(0, |i| i + 1);
+            let mut line = vec![Span::styled(format!("{} [x] {:>number_width$}. ", if selected { "▸ " } else { "  " }, place), style)];
+            let padding = " ".repeat(label_width.unwrap_or(0).saturating_sub(label.chars().count()));
+            if self.config.missing_addons.contains(name) {
+                line.push(Span::styled(label.clone(), Style::reset().fg(COLOR_MISSING_ADDON_NAME).add_modifier(MODIFIER_CROSSED_OUT)));
+                line.push(Span::raw(" (missing)"));
+            } else {
+                line.push(Span::styled(label.clone(), style));
+            }
+            let folder = folder_label(&self.config.addon_folder(name), shared.as_deref());
+            line.push(Span::styled(format!("{}  {}", padding, folder), Style::reset().fg(COLOR_FOLDER_PATH)));
+            if let Some(notes) = self.conflicts.get(name) {
+                line.push(Self::conflict_note(notes));
+            }
+            Some(ListItem::new(Line::from(line)))
+        });
+        rows.collect()
+    }
+
+    fn conflict_note(notes: &[String]) -> Span<'static> {
+        let more = if notes.len() > 1 { format!(" (+{}, V shows all)", notes.len() - 1) } else { String::new() };
+        Span::styled(format!("  ! {}{}", notes[0], more), Style::reset().fg(COLOR_MESSAGE_TEXT))
     }
 
     pub(super) fn build_list_items_owned(
@@ -536,8 +583,7 @@ impl App {
                         } else {
                             let mut line = vec![Span::styled(format!("{} {} {}", prefix, checkbox, label), normal_style)];
                             if let Some(notes) = conflicts.get(name) {
-                                let more = if notes.len() > 1 { format!(" (+{}, V shows all)", notes.len() - 1) } else { String::new() };
-                                line.push(Span::styled(format!("  ! {}{}", notes[0], more), Style::reset().fg(COLOR_MESSAGE_TEXT)));
+                                line.push(Self::conflict_note(notes));
                             }
                             ListItem::new(Line::from(line))
                         }
@@ -1629,7 +1675,7 @@ impl App {
                 None => FooterItem::None,
             };
             let (enabled, total) = (self.config.selected_count(), self.config.total_count());
-            crate::types::footer_addons(enabled, total, item, self.is_filtering(), self.game.is_some())
+            crate::types::footer_addons(enabled, total, item, self.is_filtering(), self.config.order_view, self.game.is_some())
         };
         let area = chunks[4];
         let footer_line = Self::styled_title(&footer.fit(area.width.saturating_sub(2) as usize));

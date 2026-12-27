@@ -54,6 +54,9 @@ fn short_name(item: &TreeItem) -> String {
 /// Where the item at `source` lands when it is dropped on `hover`: past it in the direction of the drag.
 /// `None` where dropping changes nothing.
 fn drop_target(config: &Config, items: &[TreeItem], source: usize, hover: usize) -> Option<DropTarget> {
+    if config.order_view {
+        return order_view_target(config, items, source, hover);
+    }
     let is_header = |i: &usize| matches!(items[*i], TreeItem::Folder { .. });
     let headers: Vec<usize> = (0..items.len()).filter(is_header).collect();
     let run_of = |index: usize| headers.partition_point(|h| *h <= index).checked_sub(1);
@@ -111,6 +114,22 @@ fn drop_target(config: &Config, items: &[TreeItem], source: usize, hover: usize)
         }
     };
     Some(DropTarget { line, to: DropTo::Place(place), tip })
+}
+
+/// `drop_target` in the load order view, where every row is an addon.
+fn order_view_target(config: &Config, items: &[TreeItem], source: usize, hover: usize) -> Option<DropTarget> {
+    let (TreeItem::File { label, .. }, TreeItem::File { name: other, label: other_label, .. }) = (&items[source], &items[hover])
+    else {
+        return None;
+    };
+    let after = hover > source;
+    (hover != source).then_some(())?;
+    let place = config.addon_order.iter().position(|k| k == other)? + usize::from(after);
+    Some(DropTarget {
+        line: hover + usize::from(after),
+        to: DropTo::Place(place),
+        tip: format!("load {} {} {}", label, if after { "after" } else { "before" }, other_label),
+    })
 }
 
 impl App {

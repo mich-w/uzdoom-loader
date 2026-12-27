@@ -37,6 +37,14 @@ New files in your mod folders are found at the next start, or right away with *R
 3. Press `R` to launch. Output appears in the Console tab; `T` stops the game.
 4. Press `O` for **Profiles**, then `N` to save this setup under a name.
 
+## Load order view
+
+`F` switches between the folders with all your addons and the load order: just the enabled addons, numbered, each
+with its folder behind it. Drag them or use `W` / `S` there too (they skip the disabled addons in between); an addon
+you disable leaves the list. The loader remembers which view you use.
+
+![Load order view: the enabled addons, numbered, with their folders](screenshots/load-order.png)
+
 ## Details pane
 
 `V` opens a pane next to the list (below it on terminals narrower than 100 columns) with what is in the
@@ -120,7 +128,7 @@ launches. **Launch anyway** goes on; it won't ask again for the same addons unti
 | Where           | Keys                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------- |
 | Everywhere      | `1`-`5` or `Tab` / `Shift+Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
-| Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details pane · `Shift+V` scroll in it · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove (asks for a whole mod folder) · `P` add path |
+| Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details pane · `Shift+V` scroll in it · `W`/`S` reorder · `/` filter · `F` load order view · `A`/`D` all / none · `Del` remove (asks for a whole mod folder) · `P` add path |
 | Mod Folders     | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current (asks first) |
 | History, Saves  | `↑↓` `PgUp/PgDn` `Home/End` select · `Enter` or double-click restore the launch / inspect the save · Saves: `R` play the selected save |
 | Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |
