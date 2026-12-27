@@ -41,6 +41,119 @@ pub struct Launch {
     pub exit: Option<String>,
 }
 
+impl Launch {
+    /// The game didn't end by itself or by being stopped.
+    pub fn failed(&self) -> bool {
+        self.exit.as_deref().is_some_and(|e| e.contains(" exited with ") || e.starts_with("Failed "))
+    }
+
+    /// How long it ran, when its end is known.
+    pub fn seconds(&self) -> Option<u64> {
+        self.ended.map(|end| end.saturating_sub(self.started))
+    }
+
+    /// Both load the same: engine, launch options and addons in the same order.
+    pub fn same_setup(&self, other: &Launch) -> bool {
+        self.addons == other.addons && self.options_unlike(&other.executable, &other.settings).is_empty()
+    }
+
+    /// The launch options that differ from these.
+    fn options_unlike(&self, executable: &str, settings: &Settings) -> Vec<&'static str> {
+        let own = &self.settings;
+        let options = [
+            ("engine", crate::engine::same_engine(&self.executable, executable)),
+            ("IWAD", own.iwad.trim() == settings.iwad.trim()),
+            ("skill", own.skill == settings.skill),
+            ("warp", own.warp.trim() == settings.warp.trim()),
+            ("pre args", own.pre_args.trim() == settings.pre_args.trim()),
+            ("post args", own.post_args.trim() == settings.post_args.trim()),
+        ];
+        options.into_iter().filter(|(_, same)| !same).map(|(name, _)| name).collect()
+    }
+
+    /// What restoring it would change in a setup with this engine, these options and enabled addons (in order).
+    pub fn changes_to(&self, executable: &str, settings: &Settings, enabled: &[String]) -> SetupChanges {
+        let only_in = |a: &[String], b: &[String]| -> Vec<String> { a.iter().filter(|p| !b.contains(p)).cloned().collect() };
+        let common = |a: &[String], b: &[String]| -> Vec<String> { a.iter().filter(|p| b.contains(p)).cloned().collect() };
+        SetupChanges {
+            enables: only_in(&self.addons, enabled),
+            disables: only_in(enabled, &self.addons),
+            reorders: common(&self.addons, enabled) != common(enabled, &self.addons),
+            options: self.options_unlike(executable, settings),
+        }
+    }
+}
+
+/// How a launch differs from the current setup.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SetupChanges {
+    /// Addon files it had that aren't enabled now.
+    pub enables: Vec<String>,
+    /// Enabled addon files it didn't have.
+    pub disables: Vec<String>,
+    /// The addons in both load in another order.
+    pub reorders: bool,
+    /// Launch options with another value.
+    pub options: Vec<&'static str>,
+}
+
+impl SetupChanges {
+    /// In a few words, for a list.
+    pub fn short(&self) -> String {
+        let mut parts = Vec::new();
+        let counts = [("+", self.enables.len()), ("-", self.disables.len())];
+        let counts: Vec<String> = counts.iter().filter(|(_, n)| *n > 0).map(|(sign, n)| format!("{}{}", sign, n)).collect();
+        if !counts.is_empty() {
+            parts.push(format!("{} addons", counts.join(" ")));
+        }
+        if self.reorders {
+            parts.push("other order".to_string());
+        }
+        if !self.options.is_empty() {
+            parts.push("other options".to_string());
+        }
+        if parts.is_empty() { "current setup".to_string() } else { parts.join(", ") }
+    }
+
+    /// With the names of the addons.
+    pub fn describe(&self) -> String {
+        let names = |files: &[String]| {
+            let name = |f: &String| Path::new(f).file_name().map_or(f.clone(), |n| n.to_string_lossy().into_owned());
+            files.iter().map(name).collect::<Vec<_>>().join(", ")
+        };
+        let mut parts = Vec::new();
+        if !self.enables.is_empty() {
+            parts.push(format!("enables {}", names(&self.enables)));
+        }
+        if !self.disables.is_empty() {
+            parts.push(format!("disables {}", names(&self.disables)));
+        }
+        if self.reorders {
+            parts.push("changes the load order".to_string());
+        }
+        if !self.options.is_empty() {
+            parts.push(format!("changes {}", self.options.join(", ")));
+        }
+        if parts.is_empty() {
+            "It is the current setup.".to_string()
+        } else {
+            format!("Restoring it {}.", parts.join("; "))
+        }
+    }
+}
+
+/// Launches in a row with the same setup, as indexes into `launches`: newest first, also within each group.
+pub fn setup_groups(launches: &[Launch]) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for i in (0..launches.len()).rev() {
+        match groups.last_mut() {
+            Some(group) if launches[group[0]].same_setup(&launches[i]) => group.push(i),
+            _ => groups.push(vec![i]),
+        }
+    }
+    groups
+}
+
 /// A savegame file and when it was last written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Save {
@@ -205,6 +318,15 @@ pub fn format_time(secs: u64) -> String {
     match crate::platform::local_time(secs) {
         Some([year, month, day, hour, minute]) => format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}"),
         None => secs.to_string(),
+    }
+}
+
+/// `45 s`, `29 min` or `2 h 5 min`.
+pub fn format_duration(seconds: u64) -> String {
+    match (seconds / 3600, seconds / 60 % 60) {
+        (0, 0) => format!("{} s", seconds),
+        (0, minutes) => format!("{} min", minutes),
+        (hours, minutes) => format!("{} h {} min", hours, minutes),
     }
 }
 

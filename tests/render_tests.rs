@@ -1083,15 +1083,60 @@ fn test_history_lists_launches_with_their_saves() {
     let (mut app, dir) = app_with_history("list");
     press(&mut app, KeyCode::Char('l'));
     let screen = render(&mut app, 130, 30);
-    assert_shows(&screen, &["Launch History", "0 addons", "2 addons", "1 save ", "[coop]", "Saves made during it: none found"]);
+    assert_shows(&screen, &["Launch History", "0 addons", "2 addons", "1 save ", "[coop]", "Saves made then: none found"]);
     assert_shows(&screen, &["Launch History (2 launches, newest first)", "[Enter]Restore setup"]);
     let newest = screen.find("0 addons").unwrap();
     assert!(newest < screen.find("2 addons").unwrap(), "newest first");
     press(&mut app, KeyCode::Down);
     assert_shows(
         &render(&mut app, 130, 30),
-        &["Engine: GZDoom", "Skill: 3", "Post args: +map MAP07", "Saves made during it: save01.zds \"test\" (", "Addons (2): maps.wad, hud.pk3"],
+        &["Engine: GZDoom", "Skill: 3", "Post args: +map MAP07", "Saves made then: save01.zds \"test\" (", "Addons (2): maps.wad, hud.pk3"],
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_history_groups_launches_with_the_same_setup() {
+    use uzdoom_loader::history::{save, Launch};
+    let dir = std::env::temp_dir().join(format!("uzdoom-render-groups-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let t0 = 1_800_000_000;
+    let run = |start: u64, secs: u64, addons: &[&str], exit: &str| Launch {
+        started: t0 + start,
+        ended: Some(t0 + start + secs),
+        executable: "uzdoom".into(),
+        addons: addons.iter().map(|a| format!("/doom/mods/{}", a)).collect(),
+        exit: Some(exit.into()),
+        ..Default::default()
+    };
+    let (ok, crash) = ("UZDoom exited cleanly", "UZDoom exited with exit status: 139");
+    let launches = [
+        run(0, 60, &["brutal.pk3", "hud.pk3"], ok),
+        run(3600, 30, &["maps.wad", "hud.pk3"], crash),
+        run(7200, 600, &["maps.wad", "hud.pk3"], ok),
+        run(10_800, 5400, &["maps.wad", "hud.pk3"], ok),
+        run(18_000, 20, &["hud.pk3", "brutal.pk3"], crash),
+    ];
+    let file = dir.join("launches.json");
+    save(&file, &launches).unwrap();
+    let mut app = app(config()).with_history(Some(file), vec![]);
+    press(&mut app, KeyCode::Char('3'));
+    let screen = render(&mut app, 130, 34);
+    assert_shows(
+        &screen,
+        &[
+            "Launch History (5 launches, newest first)",
+            "20 s         ! failed     2 addons   other order",
+            "×3   1 h 40 min   ! 1 failed   2 addons   +1 -1 addons",
+            "1 min                     2 addons   current setup",
+            "Restoring it changes the load order.",
+            "20 s, ! UZDoom exited with exit status: 139",
+        ],
+    );
+    press(&mut app, KeyCode::Down);
+    assert_shows(&render(&mut app, 130, 34), &["Restoring it enables maps.wad; disables brutal.pk3.", "Played 3 times: "]);
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, 130, 34), &["✓ /doom/mods/maps.wad", "✓ /doom/mods/hud.pk3"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1099,11 +1144,11 @@ fn test_history_lists_launches_with_their_saves() {
 fn test_history_restores_a_launch_through_the_import_preview() {
     let (mut app, dir) = app_with_history("restore");
     press(&mut app, KeyCode::Char('l'));
-    click_text(&mut app, 130, 30, "2 addons");
+    click_text(&mut app, 130, 30, "[coop]");
     press(&mut app, KeyCode::Enter);
     assert_shows(&render(&mut app, 130, 34), &["Read from a launch on", "✓ /doom/mods/maps.wad", "✓ /doom/mods/hud.pk3"]);
     press(&mut app, KeyCode::Esc); // back to the history, same launch selected
-    assert_shows(&render(&mut app, 130, 30), &["Launch History", "Saves made during it: save01.zds"]);
+    assert_shows(&render(&mut app, 130, 30), &["Launch History", "Saves made then: save01.zds"]);
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Tab); // Save & load -> Apply now
     press(&mut app, KeyCode::Enter);
@@ -1168,7 +1213,7 @@ fn test_history_tabs_keep_the_selection_and_show_new_saves() {
     press(&mut app, KeyCode::Char('4'));
     assert_shows(&render(&mut app, 130, 30), &["Saves (1 save, newest first)"]);
     press(&mut app, KeyCode::Char('3'));
-    assert_shows(&render(&mut app, 130, 30), &["Saves made during it: save01.zds"]); // still the older launch
+    assert_shows(&render(&mut app, 130, 30), &["Saves made then: save01.zds"]); // still the older launch
 
     // The newest save stays selected when it was; an older one stays itself.
     let saves = dir.join("savegames/doom.id.doom2");

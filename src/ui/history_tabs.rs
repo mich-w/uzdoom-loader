@@ -9,6 +9,8 @@ use crate::savegame::SaveSummary;
 pub(super) struct HistoryLists {
     /// Oldest first; listed newest first.
     pub(super) launches: Vec<crate::history::Launch>,
+    /// The rows of the History tab: launches in a row with the same setup (`history::setup_groups`).
+    groups: Vec<Vec<usize>>,
     /// Newest first.
     pub(super) saves: Vec<crate::history::Save>,
     /// The launch each save was written during (index into `launches`).
@@ -21,10 +23,14 @@ pub(super) struct HistoryLists {
 }
 
 impl HistoryLists {
-    /// Index into `launches` of the selected row.
+    /// The launches of the selected row (indexes into `launches`), newest first.
+    fn selected_group(&self) -> Option<&Vec<usize>> {
+        self.groups.get(self.launch_state.selected()?)
+    }
+
+    /// The newest launch of the selected row.
     fn selected_launch(&self) -> Option<usize> {
-        let row = self.launch_state.selected()?;
-        self.launches.len().checked_sub(row + 1)
+        self.selected_group().map(|group| group[0])
     }
 
     /// The selected save and the launch it was written during.
@@ -63,13 +69,16 @@ impl HistoryLists {
         let older = |state: &ListState| state.selected().is_some_and(|row| row > 0);
         let launch = self.selected_launch().filter(|_| older(&self.launch_state)).map(|i| self.launches[i].started);
         let save = self.selected_save().filter(|_| older(&self.save_state)).map(|(s, _)| s.path.clone());
-        let launch_row = launch.and_then(|started| launches.iter().rev().position(|l| l.started == started));
+        let groups = crate::history::setup_groups(&launches);
+        let launch_row =
+            launch.and_then(|started| groups.iter().position(|g| g.iter().any(|&i| launches[i].started == started)));
         let save_row = save.and_then(|path| saves.iter().position(|s| s.path == path));
         self.launch_state.select((!launches.is_empty()).then(|| launch_row.unwrap_or(0)));
         self.save_state.select((!saves.is_empty()).then(|| save_row.unwrap_or(0)));
         self.save_launch = saves.iter().map(|s| crate::history::launch_for_save(&launches, s.modified)).collect();
         self.read_summaries(&saves);
         self.launches = launches;
+        self.groups = groups;
         self.saves = saves;
         self.read_at = Some(Instant::now());
     }
@@ -103,13 +112,18 @@ impl App {
         }
     }
 
+    /// Launches or saves listed on the current tab.
+    pub(super) fn history_count(&self) -> usize {
+        if self.current_tab == Tab::Saves { self.history_lists.saves.len() } else { self.history_lists.launches.len() }
+    }
+
     /// Number of rows and selection of the list on the current tab (History or Saves).
     pub(super) fn history_list(&mut self) -> (usize, &mut ListState) {
         let lists = &mut self.history_lists;
         if self.current_tab == Tab::Saves {
             (lists.saves.len(), &mut lists.save_state)
         } else {
-            (lists.launches.len(), &mut lists.launch_state)
+            (lists.groups.len(), &mut lists.launch_state)
         }
     }
 
@@ -145,56 +159,101 @@ impl App {
         }
     }
 
-    /// History rows (newest first) and the details of the selected launch (engine, options, the
-    /// saves made during it, the addons).
-    fn history_launch_rows(lists: &HistoryLists, game_running: bool) -> (Vec<String>, Option<String>) {
+    /// What restoring `launch` would change now.
+    fn changes_to_now(&self, launch: &crate::history::Launch) -> crate::history::SetupChanges {
+        let enabled: Vec<String> =
+            self.config.get_ordered_enabled().iter().map(|(_, p)| p.to_string_lossy().into_owned()).collect();
+        launch.changes_to(&self.game_exec(), &self.config.settings, &enabled)
+    }
+
+    /// History rows (launches in a row with the same setup, newest first) and the details of the selected one.
+    fn history_launch_rows(&self) -> (Vec<String>, Option<String>) {
+        let lists = &self.history_lists;
+        let launches = &lists.launches;
         let iwad_title = |iwad: &str| match iwad.trim() {
             "" => "default IWAD".to_string(),
             i => crate::iwad::Iwad::short_name(Path::new(i)),
         };
-        let last = lists.launches.len().saturating_sub(1);
-        // Columns: start - end, addons, IWAD, saves, profile; each as wide as its longest value.
-        let columns: Vec<[String; 5]> = lists
-            .launches
+        let times = |i: usize| {
+            let end = match launches[i].ended {
+                Some(end) => crate::history::format_end(launches[i].started, end),
+                None if i + 1 == launches.len() && self.game.is_some() => "running".to_string(),
+                None => "?".to_string(),
+            };
+            format!("{} - {}", crate::history::format_time(launches[i].started), end)
+        };
+        // Columns: the newest launch, how many, time played, failed ones, addons, compared to now, IWAD, saves,
+        // profile.
+        let same_iwad = lists.groups.len() > 1 && launches.iter().all(|l| l.settings.iwad == launches[0].settings.iwad);
+        let columns: Vec<[String; 9]> = lists
+            .groups
             .iter()
-            .enumerate()
-            .rev()
-            .map(|(i, l)| {
-                let end = match l.ended {
-                    Some(end) => crate::history::format_end(l.started, end),
-                    None if i == last && game_running => "running".to_string(),
-                    None => "?".to_string(),
-                };
-                let saves = match lists.saves_of(i).len() {
-                    0 => String::new(),
-                    1 => "1 save".to_string(),
-                    n => format!("{} saves", n),
-                };
+            .map(|group| {
+                let newest = &launches[group[0]];
+                let played: u64 = group.iter().filter_map(|&i| launches[i].seconds()).sum();
+                let failed = group.iter().filter(|&&i| launches[i].failed()).count();
+                let saves: usize = group.iter().map(|&i| lists.saves_of(i).len()).sum();
                 [
-                    format!("{} - {}", crate::history::format_time(l.started), end),
-                    count_of(l.addons.len(), "addon"),
-                    iwad_title(&l.settings.iwad),
-                    saves,
-                    l.profile.as_ref().map(|p| format!("[{}]", p)).unwrap_or_default(),
+                    times(group[0]),
+                    if group.len() > 1 { format!("×{}", group.len()) } else { String::new() },
+                    if played > 0 { crate::history::format_duration(played) } else { String::new() },
+                    match failed {
+                        0 => String::new(),
+                        1 if group.len() == 1 => "! failed".to_string(),
+                        n => format!("! {} failed", n),
+                    },
+                    count_of(newest.addons.len(), "addon"),
+                    self.changes_to_now(newest).short(),
+                    if same_iwad { String::new() } else { iwad_title(&newest.settings.iwad) },
+                    if saves == 0 { String::new() } else { count_of(saves, "save") },
+                    newest.profile.as_ref().map(|p| format!("[{}]", p)).unwrap_or_default(),
                 ]
             })
             .collect();
         let rows = Self::aligned_rows(&columns);
-        let details = lists.selected_launch().map(|i| {
-            let l = &lists.launches[i];
+        let details = lists.selected_group().map(|group| {
+            let l = &launches[group[0]];
             let s = &l.settings;
+            let mut lines = vec![self.changes_to_now(l).describe()];
+            // Every launch, and what is special about it.
+            let runs: Vec<String> = group
+                .iter()
+                .map(|&i| {
+                    let run = &launches[i];
+                    let played = run.seconds().map(|s| format!(", {}", crate::history::format_duration(s)));
+                    let exit = run.exit.as_ref().filter(|_| run.failed()).map(|e| format!(", ! {}", e));
+                    format!("{}{}{}", times(i), played.unwrap_or_default(), exit.unwrap_or_default())
+                })
+                .collect();
+            lines.push(match runs.as_slice() {
+                [one] => format!("Played {}", one),
+                many => format!("Played {} times: {}", many.len(), many.join(" · ")),
+            });
+            let saves: Vec<String> = group
+                .iter()
+                .flat_map(|&i| lists.saves_of(i))
+                .map(|s| {
+                    let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let title = lists.summary(s).map_or(String::new(), |s| format!(" \"{}\"", s.title));
+                    format!("{}{} ({})", name, title, crate::history::format_time(s.modified))
+                })
+                .collect();
+            lines.push(if saves.is_empty() {
+                "Saves made then: none found".to_string()
+            } else {
+                format!("Saves made then: {}", saves.join(", "))
+            });
             let iwad = match s.iwad.trim() {
                 "" => "(engine default)".to_string(),
                 i => display_path(i),
             };
-            let skill = s.skill.map_or("-".to_string(), |k| k.to_string());
-            let mut lines = vec![format!(
+            lines.push(format!(
                 "Engine: {}   IWAD: {}   Skill: {}   Warp: {}",
                 crate::engine::engine_label(&l.executable),
                 iwad,
-                skill,
+                s.skill.map_or("-".to_string(), |k| k.to_string()),
                 if s.warp.is_empty() { "-" } else { &s.warp }
-            )];
+            ));
             let args: Vec<String> = [("Pre args", &s.pre_args), ("Post args", &s.post_args)]
                 .iter()
                 .filter(|(_, v)| !v.is_empty())
@@ -203,23 +262,6 @@ impl App {
             if !args.is_empty() {
                 lines.push(args.join("   "));
             }
-            if let Some(exit) = &l.exit {
-                lines.push(format!("Ended: {}", exit));
-            }
-            let saves: Vec<String> = lists
-                .saves_of(i)
-                .iter()
-                .map(|s| {
-                    let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let title = lists.summary(s).map_or(String::new(), |s| format!(" \"{}\"", s.title));
-                    format!("{}{} ({})", name, title, crate::history::format_time(s.modified))
-                })
-                .collect();
-            lines.push(if saves.is_empty() {
-                "Saves made during it: none found".to_string()
-            } else {
-                format!("Saves made during it: {}", saves.join(", "))
-            });
             let names: Vec<String> = l
                 .addons
                 .iter()
@@ -231,7 +273,7 @@ impl App {
         (rows, details)
     }
 
-    /// Rows of cells, each column as wide as its longest cell.
+    /// Rows of cells, each column as wide as its longest cell; columns without any text are left out.
     fn aligned_rows<const N: usize>(columns: &[[String; N]]) -> Vec<String> {
         let widths: Vec<usize> =
             (0..N).map(|c| columns.iter().map(|r| r[c].chars().count()).max().unwrap_or(0)).collect();
@@ -239,7 +281,7 @@ impl App {
             .iter()
             .map(|r| {
                 let cells: Vec<String> =
-                    r.iter().zip(&widths).map(|(cell, w)| format!("{:<width$}", cell, width = *w)).collect();
+                    r.iter().zip(&widths).filter(|(_, w)| **w > 0).map(|(cell, w)| format!("{:<width$}", cell, width = *w)).collect();
                 format!(" {}", cells.join("   ").trim_end())
             })
             .collect()
@@ -295,7 +337,7 @@ impl App {
         } else {
             let count = lists.launches.len();
             let title = format!(" Launch History ({} launch{}, newest first) ", count, if count == 1 { "" } else { "es" });
-            (title, Self::history_launch_rows(lists, self.game.is_some()))
+            (title, self.history_launch_rows())
         };
         let block = Block::default().borders(Borders::ALL).title(title);
         let inner = block.inner(area);

@@ -305,7 +305,8 @@ the last console lines.
 (`$XDG_STATE_HOME/uzdoom-loader/launches.json`, newest `HISTORY_MAX_LAUNCHES` kept). The TUI records it in
 `run_uzdoom` (`App::record_launch`) and its end when `Exited` arrives (`finish_launch`); `--launch` records
 it without an end, right before `exec`. With `--fake-launch` nothing is written: launches are kept in
-`App::history` only. A save belongs to the launch it was written during (`launch_for_save`: started before
+`App::history` only. The History tab's rows are `setup_groups()` (launches in a row with `Launch::same_setup`), compared with
+the current setup by `Launch::changes_to()`. A save belongs to the launch it was written during (`launch_for_save`: started before
 it, and its end, else the next launch's start, plus `SAVE_MATCH_GRACE_SECS` not yet passed). Saves are
 `.zds` files under `history::save_dirs()` (`~/.config/<engine>`, `~/.local/share/games/<engine>`, the
 Flatpak apps' folders) and any `-savedir` in post args. The History tab lists launches newest

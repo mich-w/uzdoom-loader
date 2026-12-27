@@ -380,7 +380,7 @@ pub const LAUNCH_CHECK_MAX_SAVES: usize = 5;
 pub const HISTORY_REFRESH_MS: u64 = 3000;
 
 /// Lines for the details of the selected launch or save (at most half the tab).
-pub const HISTORY_DETAILS_HEIGHT: u16 = 8;
+pub const HISTORY_DETAILS_HEIGHT: u16 = 12;
 
 /// Addons read at the same time to check a save.
 pub const SCRIPT_READERS: usize = 8;

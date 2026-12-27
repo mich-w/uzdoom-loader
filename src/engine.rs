@@ -19,6 +19,18 @@ pub const SNAP_BIN_DIRS: &[&str] = &["/snap/bin", "/var/lib/snapd/snap/bin"];
 /// Folders a Snap reaches through its `removable-media` interface.
 pub const REMOVABLE_MEDIA_DIRS: &[&str] = &["/media", "/run/media", "/mnt"];
 
+/// The app id in an executable that names a Flatpak app: `flatpak:<id>`, a bare `<id>`, or its exported launcher.
+fn flatpak_id(exec: &str) -> Option<&str> {
+    let exec = exec.trim();
+    let id = exec.strip_prefix(FLATPAK_PREFIX).unwrap_or(exec.rsplit(['/', '\\']).next().unwrap_or(exec)).trim();
+    (id.contains('.') && flatpak_engine(id).is_some()).then_some(id)
+}
+
+/// Two `Settings::executable` values that start the same engine: a Flatpak app can be written in several ways.
+pub fn same_engine(a: &str, b: &str) -> bool {
+    a.trim() == b.trim() || flatpak_id(a).is_some_and(|id| flatpak_id(b) == Some(id))
+}
+
 /// How an engine is packaged, which decides how it is launched and what it can read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sandbox {

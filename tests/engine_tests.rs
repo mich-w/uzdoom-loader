@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use uzdoom_loader::config::Settings;
 use uzdoom_loader::engine::{
-    engine_label, flatpak_engine, Engine, flatpak_missing_grants, parse_flatpak_filesystems, sandbox_of, sandbox_of_path, snap_can_read,
+    engine_label, flatpak_engine, same_engine, Engine, flatpak_missing_grants, parse_flatpak_filesystems, sandbox_of, sandbox_of_path, snap_can_read,
     Launcher, Sandbox,
 };
 use uzdoom_loader::run::LaunchCommand;
@@ -28,6 +28,11 @@ fn test_flatpak_app_ids_name_engines() {
     assert_eq!(flatpak_engine("org.example.Editor"), None);
     assert_eq!(engine_name("flatpak:org.zdoom.UZDoom"), "UZDoom");
     assert_eq!(engine_name("org.zdoom.GZDoom"), "GZDoom");
+    for same in ["org.zdoom.UZDoom", " flatpak:org.zdoom.UZDoom", "/var/lib/flatpak/exports/bin/org.zdoom.UZDoom"] {
+        assert!(same_engine("flatpak:org.zdoom.UZDoom", same), "{}", same);
+    }
+    assert!(!same_engine("flatpak:org.zdoom.UZDoom", "uzdoom") && !same_engine("uzdoom", "/usr/bin/uzdoom"));
+    assert!(same_engine("uzdoom", "uzdoom "));
     assert_eq!(sandbox_of("flatpak:org.zdoom.UZDoom"), Sandbox::Flatpak("org.zdoom.UZDoom".into()));
 }
 

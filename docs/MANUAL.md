@@ -86,6 +86,11 @@ ended). The **History** tab (`3` or `L`) lists them, newest first, with the save
 engines' save folders, native and Flatpak, and in any `-savedir`. Select the launch a save came from and
 press `Enter` to get that setup back through the same preview as Import.
 
+Launches in a row with the same setup (engine, launch options, addons and their order) share one entry: `×5` says how
+many, with the time played in all of them. `! failed` marks launches the game didn't end cleanly. Each entry also says how it
+differs from what you have now: `+2 -1 addons` means that restoring it enables two addons and disables one. The box
+below names them and lists every launch with its exit message.
+
 ![History tab: past launches with their saves, and the details of the selected one](screenshots/history.png)
 
 ## Which addons does a save need?
