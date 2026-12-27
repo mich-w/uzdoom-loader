@@ -496,13 +496,11 @@ impl App {
     /// Open the Import preview with `imported`; Esc there goes to `back`.
     pub(super) fn open_import_preview(&mut self, mut imported: crate::import::Imported, back: PreviewBack) {
         self.config.locate_imported_files(&mut imported);
-        let name = self.unique_profile_name(&imported);
         self.import_view = ScrollText::default();
         self.popup = Some(Popup::Import(ImportPopup {
-            name_cursor: name.chars().count(),
-            name,
+            same_as: self.config.profile_like(&imported),
             imported: Some(imported),
-            button: IMPORT_SAVE_LOAD,
+            button: IMPORT_LOAD,
             back,
             ..ImportPopup::default()
         }));
@@ -777,7 +775,7 @@ impl App {
         self.popup = Some(Popup::Import(ImportPopup {
             input_cursor: input.chars().count(),
             input,
-            button: IMPORT_SAVE_LOAD,
+            button: IMPORT_LOAD,
             ..ImportPopup::default()
         }));
         if source.is_some() {
@@ -795,37 +793,19 @@ impl App {
         if let Ok(imported) = parsed.as_mut() {
             self.config.locate_imported_files(imported);
         }
-        let name = parsed.as_ref().map(|imported| self.unique_profile_name(imported)).unwrap_or_default();
+        let same_as = parsed.as_ref().ok().and_then(|imported| self.config.profile_like(imported));
         let Some(Popup::Import(popup)) = self.popup.as_mut() else {
             return;
         };
         match parsed {
             Ok(imported) => {
-                popup.name_cursor = name.chars().count();
-                popup.name = name;
+                popup.same_as = same_as;
                 popup.error = None;
                 popup.imported = Some(imported);
                 self.import_view = ScrollText::default();
             }
             Err(e) => popup.error = Some(e),
         }
-    }
-
-    /// A profile name for an import: the first addon's file name (or "Imported"), made unique.
-    fn unique_profile_name(&self, imported: &crate::import::Imported) -> String {
-        let base = imported
-            .files
-            .first()
-            .and_then(|f| f.file_stem())
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Imported".to_string());
-        let mut name = base.clone();
-        let mut n = 2;
-        while self.config.profiles.contains_key(&name) {
-            name = format!("{} ({})", base, n);
-            n += 1;
-        }
-        name
     }
 
     /// What an import would do, line by line, for the preview.
@@ -901,7 +881,8 @@ impl App {
             return;
         }
         let name = popup.name.trim().to_string();
-        if button != IMPORT_APPLY && name.is_empty() {
+        let same_as = popup.same_as.clone();
+        if button == IMPORT_SAVE && name.is_empty() {
             popup.error = Some("Type a name for the profile.".to_string());
             return;
         }
@@ -920,15 +901,18 @@ impl App {
                 self.config.profiles.insert(name.clone(), result.profile);
                 format!("Saved profile '{}' with {} (load it with O)", name, count_of(count, "addon"))
             }
-            IMPORT_SAVE_LOAD => {
+            _ if !name.is_empty() => {
                 self.config.profiles.insert(name.clone(), result.profile);
                 self.config.apply_profile(&name);
-                format!("Imported and loaded profile '{}' with {}", name, count_of(count, "addon"))
+                format!("Loaded {} and saved them as profile '{}'", count_of(count, "addon"), name)
             }
             _ => {
                 self.config.apply_profile_data(&result.profile);
-                self.config.active_profile = None;
-                format!("Imported {} into the current setup", count_of(count, "addon"))
+                self.config.active_profile = same_as;
+                match &self.config.active_profile {
+                    Some(name) => format!("Loaded profile '{}' with {}", name, count_of(count, "addon")),
+                    None => format!("Loaded {} (N saves the setup as a profile)", count_of(count, "addon")),
+                }
             }
         };
         if !result.added.is_empty() {

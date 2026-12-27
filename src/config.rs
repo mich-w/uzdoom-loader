@@ -502,6 +502,19 @@ impl Config {
         }
     }
 
+    /// The profile that is the same setup as `imported`, if there is one. Only when all its files are addons already:
+    /// nothing is added to find out.
+    pub fn profile_like(&self, imported: &crate::import::Imported) -> Option<String> {
+        let known = |f: &PathBuf| self.key_for_path(&Self::resolve_addon_path(f).to_string_lossy()).is_some();
+        if self.profiles.is_empty() || !imported.files.iter().all(known) {
+            return None;
+        }
+        let mut config = self.clone();
+        let profile = config.import_setup(imported).profile;
+        config.apply_profile_data(&profile);
+        config.matching_profile().cloned()
+    }
+
     pub fn import_setup(&mut self, imported: &crate::import::Imported) -> ImportResult {
         let mut result = ImportResult::default();
         let before: BTreeMap<String, (String, bool)> =
@@ -615,9 +628,10 @@ impl Config {
         self.active_profile.as_ref().and_then(|n| self.profiles.get(n)).is_some_and(|p| self.differs_from(p))
     }
 
-    /// A profile that would launch the same as the current state, if there is one.
+    /// A profile that would launch the same as the current state, if there is one: the active one, else the first.
     pub fn matching_profile(&self) -> Option<&String> {
-        self.profiles.iter().find(|(_, p)| !self.differs_from(p)).map(|(name, _)| name)
+        let matching = |name: &&String| self.profiles.get(*name).is_some_and(|p| !self.differs_from(p));
+        self.active_profile.iter().find(matching).or_else(|| self.profiles.keys().find(matching))
     }
 
     /// `profile` would launch something different from the current state.

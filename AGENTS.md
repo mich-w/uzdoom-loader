@@ -229,8 +229,9 @@ Things that are easy to get wrong:
   first) or a file under a scan path whose path ends with the relative path, noted in `located`.
   `Config::import_setup()` adds files that
   aren't addons yet (disabled, via `add_files`) and returns a `Profile` (imported addons enabled, in order,
-  ahead of the rest) without changing the current setup; the Import popup (`Popup::Import`) then saves it
-  (`profiles.insert`), loads it (`apply_profile`), or applies it unnamed (`apply_profile_data`).
+  ahead of the rest) without changing the current setup; the Import popup (`Popup::Import`) then loads it unnamed
+  (`apply_profile_data`), or under the typed name (`profiles.insert` + `apply_profile`), or only saves it. `Config::profile_like()`
+  finds the profile that is the same setup.
 - **Clearing.** `Config::clear_addons()` empties addons, order, scan paths, tree state, exclusions and
   the missing lists but keeps `settings` and `profiles`; `reset()` returns to defaults (keeps only
   `show_suggestions`). The UI (`App::clear_config`, menu-only via `MenuAction::ClearConfig` /
@@ -477,7 +478,7 @@ returned an error.
 | History, Saves                | `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` / double-click restore launch / inspect save · Saves: `r` play the save |
 | Save inspector                | `Tab`/`←→` button · `Enter` run · `↑↓` `PgUp/PgDn` `g` scroll · `Esc` stop search / back      |
 | Launch warning                | `←→`/`Tab` button · `Enter` run (Launch anyway / Inspect save / Cancel) · `Esc` cancel            |
-| Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: type profile name · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |
+| Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: `Enter` load · type a name to save it as a profile · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |
 | Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · one click on a folder arrow or checkbox · drag a folder or addon to reorder · double-click toggles / loads a profile · click outside menu/help closes it |
 
 ## Windows

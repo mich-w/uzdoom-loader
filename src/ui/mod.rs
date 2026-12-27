@@ -324,7 +324,9 @@ pub struct ImportPopup {
     pub error: Option<String>,
     /// The setup read from the source: the preview step.
     pub imported: Option<crate::import::Imported>,
-    /// Profile name for the Save buttons.
+    /// The profile that is the same setup, if there is one.
+    pub same_as: Option<String>,
+    /// Name to save the setup under, if it should become a profile.
     pub name: String,
     pub name_cursor: usize,
     /// The selected button (`IMPORT_BUTTONS`).
@@ -333,12 +335,12 @@ pub struct ImportPopup {
     pub back: PreviewBack,
 }
 
-/// Import preview buttons: save as a profile, save and load it, apply without a profile, cancel.
-pub const IMPORT_BUTTONS: [&str; 4] = ["Save as profile", "Save & load", "Apply now", "Cancel"];
-pub const IMPORT_SAVE: usize = 0;
-pub const IMPORT_SAVE_LOAD: usize = 1;
-pub const IMPORT_APPLY: usize = 2;
-pub const IMPORT_CANCEL: usize = 3;
+/// Import preview buttons: load the setup (saved as a profile too when a name was typed), save it without
+/// loading, cancel.
+pub const IMPORT_BUTTONS: [&str; 3] = ["Load", "Only save profile", "Cancel"];
+pub const IMPORT_LOAD: usize = 0;
+pub const IMPORT_SAVE: usize = 1;
+pub const IMPORT_CANCEL: usize = 2;
 
 /// Launch Options popup state. Edits apply to `config.settings` directly; `backup` restores them on
 /// cancel.

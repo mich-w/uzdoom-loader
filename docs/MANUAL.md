@@ -75,9 +75,10 @@ skip that check. If you still have the command you launched it with, or its outp
 
 ![Import preview: executable, IWAD, launch options and the addons in load order](screenshots/import.png)
 
-The preview marks each addon as known (✓), new (+, will be added) or unusable (✗). Then choose
-**Save as profile**, **Save & load**, or **Apply now** (no profile); the imported addons are enabled in
-that order and everything else is disabled.
+The preview marks each addon as known (✓), new (+, will be added) or unusable (✗). **Load** (`Enter`)
+enables the imported addons in that order and disables everything else. To keep the setup as a profile too, type
+a name first; **Only save profile** saves it without loading. If the setup is one of your profiles already, the preview
+says which.
 
 ## Launch history
 

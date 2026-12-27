@@ -1452,33 +1452,25 @@ impl App {
             return;
         };
         let replaces = if self.config.profiles.contains_key(popup.name.trim()) { " (replaces it)" } else { "" };
-        let label = " Profile name: ";
+        let label = " Save as profile: ";
         let mut spans = vec![Span::styled(label, Style::reset().fg(COLOR_TEXT_FIELD_FOCUSED))];
         let room = rows[2].width.saturating_sub((label.chars().count() + replaces.chars().count()) as u16) as usize;
         spans.extend(Self::windowed_spans(&popup.name, popup.name_cursor, room, true));
         spans.push(Span::styled(replaces, Style::reset().fg(COLOR_MESSAGE_TEXT)));
+        if popup.name.is_empty() {
+            let hint = match &popup.same_as {
+                Some(name) => format!(" (this is your profile '{}')", name),
+                None => " (optional: type a name)".to_string(),
+            };
+            spans.push(Span::styled(hint, Style::reset().fg(COLOR_WELCOME_TEXT)));
+        }
         f.render_widget(Paragraph::new(Line::from(spans)), rows[2]);
         if let Some(error) = &popup.error {
             f.render_widget(Paragraph::new(format!(" {}", error)).style(error_style), rows[3]);
         }
 
-        let mut spans = Vec::new();
-        let mut clicks = Vec::new();
-        let mut x = rows[4].x + 1;
-        spans.push(Span::raw(" "));
-        for (i, label) in IMPORT_BUTTONS.iter().enumerate() {
-            let text = format!("[{}]", label);
-            let width = text.chars().count() as u16;
-            clicks.push((Rect { x, y: rows[4].y, width, height: 1 }.intersection(rows[4]), i));
-            let style = if i == popup.button { Style::reset().add_modifier(MODIFIER_REVERSED) } else { Style::reset() };
-            spans.push(Span::styled(text, style));
-            spans.push(Span::raw("   "));
-            x = x.saturating_add(width + 3);
-        }
-        f.render_widget(Paragraph::new(Line::from(spans)), rows[4]);
-        for (area, i) in clicks {
-            self.add_click(area, ClickTarget::ImportButton(i));
-        }
+        let button = popup.button;
+        self.render_buttons(f, rows[4], &IMPORT_BUTTONS, button, ClickTarget::ImportButton);
     }
 
     /// A one-line value changed with ←/→.

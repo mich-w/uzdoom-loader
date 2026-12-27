@@ -979,7 +979,7 @@ fn test_import_input_starts_with_the_game_log() {
 
 #[cfg(unix)]
 #[test]
-fn test_import_command_apply_now() {
+fn test_import_command_load() {
     let mut app = app(config());
     import_command(&mut app, "gzdoom -skill 2 -file /doom/mods/maps.wad /doom/mods/brutal.pk3 /nope/x.pk3 +map MAP07");
     let screen = render(&mut app, 120, 34);
@@ -994,11 +994,11 @@ fn test_import_command_apply_now() {
             "✓ /doom/mods/maps.wad",
             "✗ /nope/x.pk3",
             "Relative paths are read from",
-            "Profile name: ",
-            "[Save & load]",
+            "Save as profile: ",
+            "(optional: type a name)",
+            "[Load]   [Only save profile]   [Cancel]",
         ],
     );
-    press(&mut app, KeyCode::Tab); // Save & load -> Apply now
     press(&mut app, KeyCode::Enter);
     let config = app.config();
     let enabled: Vec<String> = config.get_ordered_enabled().into_iter().map(|(k, _)| k).collect();
@@ -1006,7 +1006,7 @@ fn test_import_command_apply_now() {
     assert_eq!(config.settings.skill, Some(2));
     assert_eq!(config.settings.post_args, "+map MAP07");
     assert_eq!(config.active_profile, None);
-    assert_shows(&render(&mut app, 120, 24), &["Imported 2 addons into the current setup", "skipped /nope/x.pk3"]);
+    assert_shows(&render(&mut app, 120, 24), &["Loaded 2 addons (N saves the setup as a profile)", "skipped /nope/x.pk3"]);
 }
 
 #[cfg(unix)]
@@ -1017,13 +1017,29 @@ fn test_import_saves_profile_with_mouse_and_esc_goes_back() {
     press(&mut app, KeyCode::Esc); // back to the source
     assert_shows(&render(&mut app, 120, 30), &["[Enter]Read"]);
     press(&mut app, KeyCode::Enter);
-    app.handle_key(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    click_text(&mut app, 120, 30, "[Only save profile]");
+    assert_shows(&render(&mut app, 120, 30), &["Type a name for the profile."]);
     type_text(&mut app, "hud only");
-    click_text(&mut app, 120, 30, "[Save as profile]");
+    click_text(&mut app, 120, 30, "[Only save profile]");
     let config = app.config();
     assert_eq!(config.profiles["hud only"].enabled, ["/doom/mods/hud.pk3"]);
     assert_eq!(config.active_profile, None, "saved, not loaded");
     assert!(config.addons["/doom/mods/brutal.pk3"].enabled, "the current setup is unchanged");
+
+    // The same setup again: it says that it is that profile, and loading it makes that the active one.
+    import_command(&mut app, "uzdoom -file /doom/mods/hud.pk3");
+    assert_shows(&render(&mut app, 120, 30), &["(this is your profile 'hud only')"]);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.config().active_profile.as_deref(), Some("hud only"));
+    assert_eq!(app.config().profiles.len(), 1);
+    assert_shows(&render(&mut app, 120, 30), &["Loaded profile 'hud only' with 1 addon"]);
+
+    // Another one, with a name: loaded and saved.
+    import_command(&mut app, "uzdoom -file /doom/mods/maps.wad");
+    type_text(&mut app, "maps");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.config().active_profile.as_deref(), Some("maps"));
+    assert_eq!(app.config().profiles["maps"].enabled, ["/doom/mods/maps.wad"]);
 }
 
 #[cfg(unix)]
@@ -1150,14 +1166,13 @@ fn test_history_restores_a_launch_through_the_import_preview() {
     press(&mut app, KeyCode::Esc); // back to the history, same launch selected
     assert_shows(&render(&mut app, 130, 30), &["Launch History", "Saves made then: save01.zds"]);
     press(&mut app, KeyCode::Enter);
-    press(&mut app, KeyCode::Tab); // Save & load -> Apply now
     press(&mut app, KeyCode::Enter);
     let config = app.config();
     let enabled: Vec<String> = config.get_ordered_enabled().into_iter().map(|(k, _)| k).collect();
     assert_eq!(enabled, ["/doom/mods/maps.wad", "/doom/mods/hud.pk3"]);
     assert_eq!(config.settings.executable, "gzdoom");
     assert_eq!(config.settings.skill, Some(3));
-    assert_shows(&render(&mut app, 130, 30), &["Imported 2 addons", "Addons (load order"]); // and shows them
+    assert_shows(&render(&mut app, 130, 30), &["Loaded 2 addons", "Addons (load order"]); // and shows them
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1351,7 +1366,6 @@ fn test_saves_tab_and_save_inspector() {
     assert_shows(&render(&mut app, 130, 34), &["Saves (1 save, newest first)", "[Enter]What it needs"]);
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter); // Use these addons
-    press(&mut app, KeyCode::Tab); // Save & load -> Apply now
     press(&mut app, KeyCode::Enter);
     let config = app.config();
     let enabled: Vec<String> = config.get_ordered_enabled().into_iter().map(|(_, p)| p.file_name().unwrap().to_string_lossy().into()).collect();
