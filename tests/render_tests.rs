@@ -2404,3 +2404,14 @@ fn test_header_names_the_default_game() {
     assert_shows(&render(&mut app, 120, 30), &["(engine default: Doom II, the last one picked in the engine)"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_header_shows_the_version_where_it_fits() {
+    let version = concat!(" v", env!("CARGO_PKG_VERSION"), " ");
+    let mut app = app(config());
+    let first = |screen: String| screen.lines().next().unwrap().to_string();
+    assert!(first(render(&mut app, 100, 30)).ends_with(&format!("{}╗", version)));
+    assert!(first(render(&mut app, 100, 14)).trim_end().ends_with(version.trim_end()), "one-line header");
+    let narrow = first(render(&mut app, 34, 30));
+    assert!(narrow.contains("UZDOOM LOADER") && !narrow.contains(version), "{}", narrow);
+}

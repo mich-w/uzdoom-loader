@@ -289,15 +289,24 @@ impl App {
                 Style::reset().bg(Color::Reset),
             ),
         ]);
+        let version = Line::styled(concat!(" v", env!("CARGO_PKG_VERSION"), " "), Style::reset().fg(COLOR_WELCOME_TEXT));
         if chunks[0].height < HEADER_HEIGHT {
             spans.insert(0, Span::styled(" UZDOOM LOADER ", Style::reset().fg(COLOR_TITLE_TEXT).bg(COLOR_TITLE_BAR_BG)));
-            f.render_widget(Paragraph::new(Line::from(spans)), chunks[0]);
+            let line = Line::from(spans);
+            let room = (chunks[0].width as usize).saturating_sub(line.width());
+            f.render_widget(Paragraph::new(line), chunks[0]);
+            if room > version.width() {
+                f.render_widget(Paragraph::new(version.right_aligned()), chunks[0]);
+            }
             return;
         }
+        // Next to the centered title, if there is room.
+        let version_fits = chunks[0].width as usize >= title_line.width() + 2 * (version.width() + 1);
+        let version = if version_fits { version } else { Line::default() };
         let header_block = Block::default()
             .borders(Borders::ALL)
-            .title(title_line)
-            .title_alignment(Alignment::Center)
+            .title(title_line.centered())
+            .title(version.right_aligned())
             .border_type(ratatui::widgets::BorderType::Double);
         let header = Paragraph::new(Line::from(spans)).block(header_block);
         f.render_widget(header, chunks[0]);

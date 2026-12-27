@@ -10,7 +10,7 @@ use crossterm::{
     terminal::enable_raw_mode,
 };
 use ratatui::{
-    layout::{Alignment, Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Rect},
     style::{Color, Style},
     text::{Line, Span},
     widgets::{
