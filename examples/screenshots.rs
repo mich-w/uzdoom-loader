@@ -271,12 +271,12 @@ impl Demo {
         self.frame(1200);
         self.click("[ ] monster-pack", 1, 500);
         self.click("[ ] minimap", 1, 700);
-        self.go("mods/hud", 6);
+        self.go("▼ hud", 3);
         self.press(300);
-        self.go("mods/maps", 6);
+        self.go("▼ maps", 3);
         self.frame(700);
         self.release(1100);
-        self.click("▼ ~/games/doom/mods/maps", 0, 600);
+        self.click("▼ maps", 0, 600);
         self.click("[H]elp", 1, 1600);
         press(&mut self.app, KeyCode::Esc);
         self.frame(400);
