@@ -737,6 +737,7 @@ pub enum MenuAction {
     AddAddon,
     ToggleSuggestions,
     RescanMissing,
+    RescanFolders,
     LaunchConfig,
     StopGame,
     Profiles,
@@ -769,9 +770,11 @@ impl MenuAction {
             | MenuAction::CollapseAll
             | MenuAction::Undo => "List",
             MenuAction::Profiles | MenuAction::History | MenuAction::Saves | MenuAction::Import => "Setups",
-            MenuAction::AddAddon | MenuAction::RescanMissing | MenuAction::ToggleSuggestions | MenuAction::ClearConfig => {
-                "Files"
-            }
+            MenuAction::AddAddon
+            | MenuAction::RescanFolders
+            | MenuAction::RescanMissing
+            | MenuAction::ToggleSuggestions
+            | MenuAction::ClearConfig => "Files",
             MenuAction::ToggleConsoleAutoscroll => "Console",
             MenuAction::Quit => "App",
         }

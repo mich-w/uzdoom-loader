@@ -707,6 +707,11 @@ impl App {
     }
 
     pub(super) fn rescan_scan_paths(&mut self) {
+        if self.config.folders.is_empty() {
+            self.message = "No mod folders to rescan. Press P to add one.".to_string();
+            return;
+        }
+        let anchor = self.cursor_anchor();
         let summary = self.config.rescan_configured_folders();
         self.config.check_addon_paths();
         self.message = format!(
@@ -714,6 +719,7 @@ impl App {
             count_of(self.config.folders.len(), "folder"),
             summary.describe()
         );
+        self.reselect(anchor);
     }
 
     /// Launch, or first show how the enabled addons differ from what the newest save needs.

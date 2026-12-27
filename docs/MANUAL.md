@@ -28,6 +28,8 @@ Without any addons yet, the Addons tab shows the steps to a first launch and wha
 You can also add folders or single files from inside the TUI with `P`: it lists your home folder to pick
 from, or type or paste any path.
 
+New files in your mod folders are found at the next start, or right away with *Rescan Mod Folders* in the menu (`M`).
+
 1. Tick addons with `Space`, reorder by dragging or with `W` / `S` (on a folder header this moves the whole group).
 2. Press `E` for **Launch Options**: pick the executable (Auto, each detected install, or *Custom* to
    type a command or path), the IWAD (*Custom*: type a path or file name) and the skill with `←` / `→`, set a warp, add wrapper commands such

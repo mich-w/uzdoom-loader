@@ -231,6 +231,25 @@ fn open_menu_entry(app: &mut App, name: &str) {
     press(app, KeyCode::Enter);
 }
 
+#[test]
+fn test_menu_rescans_the_mod_folders() {
+    let dir = std::env::temp_dir().join(format!("uzdoom-render-rescan-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.pk3"), "").unwrap();
+    let mut config = Config::default();
+    config.add_folders(std::slice::from_ref(&dir));
+    let mut app = app(config);
+    std::fs::write(dir.join("new.pk3"), "").unwrap();
+    open_menu_entry(&mut app, "Rescan Mod Folders");
+    assert_shows(&render(&mut app, 100, 30), &["Rescanned 1 folder", "[ ] a.pk3", "[ ] new.pk3"]);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let mut app = self::app(self::config());
+    open_menu_entry(&mut app, "Rescan Mod Folders");
+    assert_shows(&render(&mut app, 100, 30), &["No mod folders to rescan"]);
+}
+
+
 fn open_clear_confirm(app: &mut App) {
     open_menu_entry(app, "Clear Config…");
 }

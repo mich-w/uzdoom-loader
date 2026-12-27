@@ -70,6 +70,7 @@ impl App {
             MenuAction::AddAddon => self.action_add_addon(),
             MenuAction::ToggleSuggestions => self.action_toggle_suggestions(),
             MenuAction::RescanMissing => self.action_rescan_missing(),
+            MenuAction::RescanFolders => self.rescan_scan_paths(),
             MenuAction::LaunchConfig => self.action_launch_config(),
             MenuAction::StopGame => self.action_stop_game(),
             MenuAction::Profiles => self.action_profiles(),
@@ -994,6 +995,7 @@ impl App {
             commands.extend([
                 ("Import Command or Log…", "I   ", MenuAction::Import),
                 ("Add Addon/Folder", "P   ", MenuAction::AddAddon),
+                ("Rescan Mod Folders", "    ", MenuAction::RescanFolders),
                 ("Check Missing Files", "    ", MenuAction::RescanMissing),
                 ("Toggle Path Suggestions", "    ", MenuAction::ToggleSuggestions),
                 ("Clear Config…", "    ", MenuAction::ClearConfig),
