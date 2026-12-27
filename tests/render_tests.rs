@@ -1296,7 +1296,8 @@ fn test_history_tabs_keep_the_selection_and_show_new_saves() {
     press(&mut app, KeyCode::Char('4'));
     let details = |app: &mut App| {
         let screen = render(app, 130, 30);
-        screen.lines().find(|l| l.contains("/doom.id.doom2/")).unwrap_or_else(|| panic!("{}", screen)).to_string()
+        let folder = format!("{0}doom.id.doom2{0}", std::path::MAIN_SEPARATOR);
+        screen.lines().find(|l| l.contains(&folder)).unwrap_or_else(|| panic!("{}", screen)).to_string()
     };
     assert!(details(&mut app).contains("save02.zds"));
     press(&mut app, KeyCode::Down);
