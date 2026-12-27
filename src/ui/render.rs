@@ -159,6 +159,7 @@ impl App {
             Some(Popup::Import(_)) => self.render_import_popup(f),
             Some(Popup::Save(_)) => self.render_save_popup(f),
             Some(Popup::LaunchWarning(_)) => self.render_launch_warning(f),
+            Some(Popup::Checking(_)) => self.render_checking(f),
             None => {}
         }
     }

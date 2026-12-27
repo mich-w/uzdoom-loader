@@ -58,6 +58,7 @@ impl App {
             Some(Popup::Import(_)) => return self.handle_import_key(event),
             Some(Popup::Save(_)) => return self.handle_save_key(event),
             Some(Popup::LaunchWarning(_)) => return self.handle_launch_warning_key(key),
+            Some(Popup::Checking(_)) => return self.handle_checking_key(key),
             None => {}
         }
         if self.filter_cursor.is_some() && self.current_tab == Tab::Addons {

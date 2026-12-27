@@ -5,13 +5,16 @@
 //! the save needs. It also refuses a save with an object of a class it doesn't know, so addons whose
 //! ZScript / DECORATE defines classes of the save's objects (weapons, monsters, ...) are needed too.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::config::Config;
 use crate::history::Launch;
+use crate::types::SCRIPT_READERS;
 
 /// Largest file inside a savegame that is decompressed (map json of a big map is a few MB).
 const MAX_ENTRY_SIZE: usize = 256 * 1024 * 1024;
@@ -290,6 +293,79 @@ pub fn script_classes(text: &str) -> Vec<String> {
     classes
 }
 
+/// What of an addon matters to a savegame.
+#[derive(Debug)]
+pub struct AddonScripts {
+    /// `acs_libraries`, or why the file can't be read.
+    pub libraries: Result<Vec<(String, u64)>, String>,
+    /// `autoloaded_modules`.
+    pub autoloaded: Vec<String>,
+    /// `addon_classes`.
+    pub classes: BTreeSet<String>,
+}
+
+impl AddonScripts {
+    fn libraries(&self) -> &[(String, u64)] {
+        self.libraries.as_deref().unwrap_or_default()
+    }
+}
+
+type FileStamp = (u64, std::time::SystemTime);
+type ScriptsRead = HashMap<PathBuf, (FileStamp, Arc<AddonScripts>)>;
+
+/// Addons read so far, with the file's size and last change at the time. Reading a big one takes a while.
+static SCRIPTS_READ: LazyLock<Mutex<ScriptsRead>> = LazyLock::new(Mutex::default);
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let meta = path.metadata().ok().filter(|m| m.is_file())?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
+fn remembered_scripts(path: &Path, stamp: FileStamp) -> Option<Arc<AddonScripts>> {
+    let read = SCRIPTS_READ.lock().unwrap_or_else(|e| e.into_inner());
+    read.get(path).filter(|(s, _)| *s == stamp).map(|(_, scripts)| scripts.clone())
+}
+
+/// The scripts of the addon at `path`, read again only when its file changed.
+pub fn addon_scripts(path: &Path) -> Arc<AddonScripts> {
+    let stamp = file_stamp(path);
+    if let Some(scripts) = stamp.and_then(|s| remembered_scripts(path, s)) {
+        return scripts;
+    }
+    let scripts = Arc::new(AddonScripts {
+        libraries: acs_libraries(path).map_err(|e| e.to_string()),
+        autoloaded: autoloaded_modules(path).unwrap_or_default(),
+        classes: addon_classes(path).unwrap_or_default(),
+    });
+    if let Some(stamp) = stamp {
+        let mut read = SCRIPTS_READ.lock().unwrap_or_else(|e| e.into_inner());
+        read.insert(path.to_path_buf(), (stamp, scripts.clone()));
+    }
+    scripts
+}
+
+/// The files of `paths` that `addon_scripts` would have to read.
+pub fn unread_scripts(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let unread = |path: &PathBuf| file_stamp(path).is_some_and(|s| remembered_scripts(path, s).is_none());
+    paths.into_iter().filter(unread).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+/// Read `paths` for `addon_scripts`, several at a time, counting the finished ones in `done`.
+pub fn read_scripts(paths: &[PathBuf], done: &AtomicUsize) {
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(SCRIPT_READERS).min(paths.len());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some(path) = paths.get(next.fetch_add(1, Ordering::SeqCst)) {
+                    addon_scripts(path);
+                    done.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+        }
+    });
+}
+
 /// The compiled ACS libraries in an addon, as (lump name, file size): `acs/` files of a pk3 (any
 /// depth, e.g. under the folder a pk3 is packed in), or lumps between `A_START` and `A_END` of a WAD.
 pub fn acs_libraries(path: &Path) -> std::io::Result<Vec<(String, u64)>> {
@@ -516,14 +592,14 @@ pub fn inspect(save: SaveGame, config: &Config, more: &[PathBuf]) -> SaveReport 
             candidates.push((path.clone(), false));
         }
     }
-    let mut libraries: Vec<Vec<(String, u64)>> = Vec::new();
-    for (path, _) in &candidates {
-        libraries.push(acs_libraries(path).unwrap_or_else(|e| {
+    let scripts: Vec<Arc<AddonScripts>> = candidates.iter().map(|(path, _)| addon_scripts(path)).collect();
+    for ((path, _), scripts) in candidates.iter().zip(&scripts) {
+        if let Err(e) = &scripts.libraries {
             let name = path.file_name().map_or(path.to_string_lossy(), |n| n.to_string_lossy());
             report.unreadable.push(format!("{}: {}", name, e));
-            Vec::new()
-        }));
+        }
     }
+    let libraries: Vec<&[(String, u64)]> = scripts.iter().map(|s| s.libraries()).collect();
     let has = |i: usize, module: &AcsModule| libraries[i].iter().any(|(n, s)| *n == module.name && same_module(*s, module));
     // Several files can have a module (versions of a mod often share an unchanged library): the one
     // with the most of the save's modules wins, then an enabled addon, then the first.
@@ -560,11 +636,9 @@ pub fn inspect(save: SaveGame, config: &Config, more: &[PathBuf]) -> SaveReport 
     }
 
     // Modules each file loads on every map that the save doesn't have in that version: it wasn't loaded.
-    let foreign: Vec<Vec<String>> = candidates
-        .iter()
-        .enumerate()
-        .map(|(i, (path, _))| {
-            let mut names = if libraries[i].is_empty() { Vec::new() } else { autoloaded_modules(path).unwrap_or_default() };
+    let foreign: Vec<Vec<String>> = (0..candidates.len())
+        .map(|i| {
+            let mut names = if libraries[i].is_empty() { Vec::new() } else { scripts[i].autoloaded.clone() };
             names.retain(|name| {
                 libraries[i].iter().any(|(n, _)| n == name) && !save.modules.iter().any(|m| m.name == *name && has(i, m))
             });
@@ -575,10 +649,8 @@ pub fn inspect(save: SaveGame, config: &Config, more: &[PathBuf]) -> SaveReport 
     // Files with classes of the save's objects that nothing needed so far defines. Classes no file
     // defines are the engine's (or lost, which can't be told apart here).
     if !save.classes.is_empty() {
-        let defined: Vec<BTreeSet<String>> = candidates
-            .iter()
-            .map(|(p, _)| addon_classes(p).unwrap_or_default().intersection(&save.classes).cloned().collect())
-            .collect();
+        let defined: Vec<BTreeSet<String>> =
+            scripts.iter().map(|s| s.classes.intersection(&save.classes).cloned().collect()).collect();
         let mut left = save.classes.clone();
         for (i, (path, _)) in candidates.iter().enumerate() {
             if report.needed.contains(path) {
@@ -647,9 +719,10 @@ pub fn load_problems(save: &SaveGame, enabled: &[PathBuf], launch: Option<&Launc
     let mut needs_absent = false;
     let gone: Vec<&PathBuf> = if launch.is_some() { made_with.iter().collect() } else { others.iter().collect() };
     let gone: Vec<&PathBuf> = gone.into_iter().filter(|p| !enabled.contains(p) && p.is_file()).collect();
-    let libraries = |p: &Path| acs_libraries(p).unwrap_or_default();
-    let enabled_libs: Vec<Vec<(String, u64)>> = enabled.iter().map(|p| libraries(p)).collect();
-    let gone_libs: Vec<Vec<(String, u64)>> = gone.iter().map(|p| libraries(p)).collect();
+    let enabled_scripts: Vec<Arc<AddonScripts>> = enabled.iter().map(|p| addon_scripts(p)).collect();
+    let gone_scripts: Vec<Arc<AddonScripts>> = gone.iter().map(|p| addon_scripts(p)).collect();
+    let enabled_libs: Vec<&[(String, u64)]> = enabled_scripts.iter().map(|s| s.libraries()).collect();
+    let gone_libs: Vec<&[(String, u64)]> = gone_scripts.iter().map(|s| s.libraries()).collect();
 
     // Addon the save needs → what is enabled instead of it (another version), if anything.
     let mut missing: BTreeMap<String, Option<String>> = BTreeMap::new();
@@ -685,12 +758,11 @@ pub fn load_problems(save: &SaveGame, enabled: &[PathBuf], launch: Option<&Launc
 
     if !save.classes.is_empty() && !gone.is_empty() {
         let mut left = save.classes.clone();
-        for path in &enabled {
-            let classes = addon_classes(path).unwrap_or_default();
-            left.retain(|c| !classes.contains(c));
+        for scripts in &enabled_scripts {
+            left.retain(|c| !scripts.classes.contains(c));
         }
-        let sets: Vec<BTreeSet<String>> = gone.iter().map(|p| addon_classes(p).unwrap_or_default()).collect();
-        for (g, _) in cover(left, sets.iter().enumerate().collect(), |g| (!missing.contains_key(&name(gone[g])), g)) {
+        let sets: Vec<(usize, &BTreeSet<String>)> = gone_scripts.iter().map(|s| &s.classes).enumerate().collect();
+        for (g, _) in cover(left, sets, |g| (!missing.contains_key(&name(gone[g])), g)) {
             missing.entry(name(gone[g])).or_default();
         }
     }
@@ -709,8 +781,8 @@ pub fn load_problems(save: &SaveGame, enabled: &[PathBuf], launch: Option<&Launc
         if replaced.contains(&i) || enabled_libs[i].is_empty() {
             continue;
         }
-        let extra = autoloaded_modules(path)
-            .unwrap_or_default()
+        let extra = enabled_scripts[i]
+            .autoloaded
             .iter()
             .any(|m| enabled_libs[i].iter().any(|(n, _)| n == m) && !save.modules.iter().any(|s| s.name == *m));
         if extra {

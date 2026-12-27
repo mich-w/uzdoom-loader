@@ -476,8 +476,16 @@ impl App {
         }));
     }
 
-    /// The save inspector for the save selected on the Saves tab.
+    /// The save inspector for the save selected on the Saves tab, once the addons are read.
     pub(super) fn open_save_inspector(&mut self) {
+        let Some((_, launch)) = self.history_lists.selected_save() else {
+            return;
+        };
+        let made_with = launch.map(|i| self.history_lists.launches[i].addons.iter().map(PathBuf::from).collect());
+        self.after_reading(AfterReading::InspectSave, made_with.unwrap_or_default());
+    }
+
+    pub(super) fn inspect_save_now(&mut self) {
         let Some((save, launch)) = self.history_lists.selected_save() else {
             return;
         };
@@ -624,6 +632,7 @@ impl App {
                                 &thread_cancel,
                                 &mut progress,
                             );
+                        crate::savegame::read_scripts(&found, &Default::default()); // for the check that follows
                         let _ = tx.send(crate::savegame::SearchEvent::Done(found));
                     });
                     popup.status = None;

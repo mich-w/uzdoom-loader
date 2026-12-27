@@ -85,6 +85,7 @@ src/
     details.rs details pane of the Addons tab (`V`): `DetailsPane`, reading addons in a thread, keys, drawing
     drag.rs    drag and drop in the addon tree: drop target, auto-scroll, the move on release
     history_tabs.rs the History and Saves tabs: `HistoryLists`, reading them (`switch_tab`, `check_history`), keys, drawing
+    checking.rs reading the addons in threads before a check against a save (`after_reading`, `Popup::Checking`)
     welcome.rs welcome screen of the Addons tab (no addons yet): steps to a first launch, engine and IWAD check
     undo.rs    Ctrl+Z: `remember()` before a change, `action_undo()`
     scroll_text.rs ScrollText: wrapped, row-scrolled text box (Console, launch error, missing report)
@@ -333,6 +334,9 @@ save is in its own `~/.var/app/<id>`.
 `launch_warning()` reads the newest save of the configured IWAD and `savegame::load_problems()` compares it
 with the enabled addons, using the launch it was made in (or the disabled addons) to name what is
 missing; enabled addons whose file is gone (unmounted drive) are listed as "file not found". No warning once the same addons were launched after the save was written.
+Checks against a save go through `App::after_reading()`: `savegame::addon_scripts()` remembers what was read of each addon (by
+size and last change), and files not read yet are read in threads first (`read_scripts`), with `Popup::Checking` when that takes
+longer than `CHECKING_GRACE_MS`. Read an addon for a save check only with `addon_scripts()`, after `after_reading()`.
 `ImportPopup::back` (`PreviewBack`) says where Esc in the preview leads: the typed source, the tab, or the save inspector.
 
 ## TUI (`src/ui/`)

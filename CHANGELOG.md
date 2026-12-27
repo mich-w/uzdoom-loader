@@ -9,6 +9,8 @@
 - The number keys `1` to `5` switch tabs, and the tab bar shows them. On narrow terminals it names only the current tab.
 
 ### Changed
+- Play and the save inspector no longer freeze the app while they read big addons: these are read once, several at a
+  time, and a popup shows the progress if it takes a moment.
 - After loading a setup from the *History* or *Saves* tab, the addon list is shown.
 
 ## 0.4.0 (2026-12-26)

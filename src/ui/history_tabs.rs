@@ -97,7 +97,8 @@ impl App {
     /// While the game runs, list the saves it writes.
     pub fn check_history(&mut self) {
         let due = |at: Instant| at.elapsed() >= Duration::from_millis(HISTORY_REFRESH_MS);
-        if self.game.is_some() && self.on_history_tab() && self.history_lists.read_at.is_none_or(due) {
+        // The save being checked must stay selected.
+        if self.game.is_some() && !self.is_checking() && self.on_history_tab() && self.history_lists.read_at.is_none_or(due) {
             self.refresh_history();
         }
     }

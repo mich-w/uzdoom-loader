@@ -358,5 +358,12 @@ pub const HISTORY_REFRESH_MS: u64 = 3000;
 /// Lines for the details of the selected launch or save (at most half the tab).
 pub const HISTORY_DETAILS_HEIGHT: u16 = 8;
 
+/// Addons read at the same time to check a save.
+pub const SCRIPT_READERS: usize = 8;
+/// How long reading them may take before a popup says what is going on.
+pub const CHECKING_GRACE_MS: u64 = 100;
+/// Width of that popup.
+pub const CHECKING_WIDTH: u16 = 60;
+
 /// How often the save inspector's folder search reports progress.
 pub const SAVE_SEARCH_PROGRESS_MS: u128 = 100;

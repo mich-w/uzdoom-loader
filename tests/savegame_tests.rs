@@ -222,6 +222,29 @@ fn test_addon_classes_and_loadacs_from_pk3_and_wad() {
 }
 
 #[test]
+fn test_scripts_are_read_again_only_when_the_file_changed() {
+    let d = temp_dir("remembered");
+    let (a, b, gone) = (d.join("a.pk3"), d.join("b.pk3"), d.join("gone.pk3"));
+    scripts(&a, &[("Lib1.o", 10)], "Lib1", "class Foo : Actor {}");
+    scripts(&b, &[], "", "class Bar : Actor {}");
+    assert_eq!(unread_scripts([b.clone(), a.clone(), gone.clone(), a.clone()]), [a.clone(), b.clone()]);
+    let done = Default::default();
+    read_scripts(&[a.clone(), b.clone()], &done);
+    assert_eq!(done.into_inner(), 2);
+    assert!(unread_scripts([a.clone(), b.clone()]).is_empty());
+    let read = addon_scripts(&a);
+    assert_eq!(read.libraries, Ok(vec![("LIB1".to_string(), 10)]));
+    assert_eq!((read.autoloaded.clone(), read.classes.len()), (vec!["LIB1".to_string()], 1));
+    assert!(std::sync::Arc::ptr_eq(&read, &addon_scripts(&a)));
+
+    scripts(&a, &[("Lib1.o", 11)], "Lib1", "class Foo : Actor {}\nclass Foo2 : Actor {}");
+    assert_eq!(unread_scripts([a.clone(), b]), std::slice::from_ref(&a));
+    assert_eq!(addon_scripts(&a).classes.len(), 2);
+    assert!(addon_scripts(&gone).libraries.is_err());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn test_inspect_needs_addons_with_the_saves_classes() {
     let d = temp_dir("needs-classes");
     let (guns, core, guns_old, hud, clash) =

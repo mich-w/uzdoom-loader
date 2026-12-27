@@ -40,7 +40,7 @@ use crate::types::{
     DETAILS_BESIDE_MIN_WIDTH, DETAILS_LABEL_WIDTH, DETAILS_READING, IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, TREE_ARROW_WIDTH, DRAG_SCROLL_MS, DROP_LINE_LABEL, TIP_ORDER, TITLE_ADDONS, FooterItem, TIP_NONE_ENABLED, longest_fitting, WELCOME_CHECK_MS, TREE_CHECKBOX, SCAN_CHECKBOX, PAGE_JUMP_ITEMS,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, LAUNCH_ERROR_TAIL_LINES, HISTORY_REFRESH_MS,
-    HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS,
+    HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS, CHECKING_GRACE_MS, CHECKING_WIDTH,
 };
 
 use tracing::info;
@@ -57,6 +57,7 @@ mod history_tabs;
 mod keys;
 mod render;
 mod scroll_text;
+mod checking;
 mod undo;
 mod welcome;
 mod state;
@@ -64,6 +65,8 @@ mod state;
 pub use state::launch_files;
 pub use welcome::{welcome_lines, IwadStep};
 
+use checking::AfterReading;
+pub use checking::Checking;
 use scroll_text::{draw_scrollbar, ScrollText};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,6 +196,8 @@ pub enum Popup {
     Save(Box<SavePopup>),
     /// Before a launch: the newest save won't load with the enabled addons.
     LaunchWarning(LaunchWarning),
+    /// Reading the addons for a check against a save.
+    Checking(Checking),
 }
 
 /// The newest save and why it wouldn't load with what is about to be launched.
@@ -859,6 +864,7 @@ fn event_loop(
     loop {
         app.check_scan_complete();
         app.check_save_search();
+        app.check_reading();
         app.check_console_output();
         app.check_history();
         app.autosave();

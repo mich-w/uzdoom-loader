@@ -718,15 +718,29 @@ impl App {
 
     /// Launch, or first show how the enabled addons differ from what the newest save needs.
     pub(super) fn launch_or_warn(&mut self) {
+        // Nothing is read when there is nothing to check.
+        match self.save_to_check().filter(|_| self.game.is_none()) {
+            Some((save, _)) => {
+                let launches = self.launches();
+                let launch = crate::history::launch_for_save(&launches, save.modified);
+                let made_with = launch.map(|i| launches[i].addons.iter().map(PathBuf::from).collect());
+                self.after_reading(AfterReading::Launch, made_with.unwrap_or_default());
+            }
+            None => self.run_uzdoom(),
+        }
+    }
+
+    /// `launch_or_warn` with the addons read.
+    pub(super) fn launch_or_warn_now(&mut self) {
         match self.launch_warning() {
             Some(warning) if self.game.is_none() => self.popup = Some(Popup::LaunchWarning(warning)),
             _ => self.run_uzdoom(),
         }
     }
 
-    /// The newest save (of the configured IWAD), if it wouldn't load with the enabled addons. Not again
+    /// The newest save (of the configured IWAD), to be checked against the enabled addons before a launch. Not
     /// once these addons were launched after it was made: then the change is on purpose.
-    fn launch_warning(&self) -> Option<LaunchWarning> {
+    fn save_to_check(&self) -> Option<(crate::history::Save, crate::savegame::SaveGame)> {
         let launches = self.launches();
         let iwad = Path::new(self.config.settings.iwad.trim()).file_name().map(|n| n.to_string_lossy().into_owned());
         let (save, game) = crate::history::find_saves(&self.all_save_dirs(&launches))
@@ -738,9 +752,14 @@ impl App {
         let launched_since = launches.iter().any(|l| {
             l.started > save.modified && l.addons.iter().map(Path::new).eq(enabled.iter().map(PathBuf::as_path))
         });
-        if launched_since {
-            return None;
-        }
+        (!launched_since).then_some((save, game))
+    }
+
+    /// Why the newest save (`save_to_check`) wouldn't load with the enabled addons, if it wouldn't.
+    fn launch_warning(&self) -> Option<LaunchWarning> {
+        let (save, game) = self.save_to_check()?;
+        let launches = self.launches();
+        let enabled: Vec<PathBuf> = self.config.get_ordered_enabled().into_iter().map(|(_, p)| p).collect();
         let launch = crate::history::launch_for_save(&launches, save.modified).map(|i| &launches[i]);
         let others: Vec<PathBuf> =
             self.config.addons.values().filter(|a| !a.enabled).map(|a| PathBuf::from(&a.path)).collect();

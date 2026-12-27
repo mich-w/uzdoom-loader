@@ -38,6 +38,15 @@ fn unwrapped(screen: &str) -> String {
 
 fn press(app: &mut App, code: KeyCode) {
     app.handle_key(code, KeyModifiers::NONE);
+    finish_checking(app);
+}
+
+/// Wait for the addons a check of a save needs, in case reading them takes longer than usual.
+fn finish_checking(app: &mut App) {
+    while app.is_checking() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        app.check_reading();
+    }
 }
 
 fn type_text(app: &mut App, text: &str) {
@@ -297,6 +306,7 @@ fn test_no_panic_at_any_size() {
             press(a, KeyCode::Char('r'));
             assert_shows(&render(a, 100, 30), &["Your last save won't load"]);
         }),
+        ("checking", |a| *a = app_checking("no-panic-checking").0),
         ("details", |a| {
             let (app, _) = app_with_playable_save("no-panic-details");
             *a = app;
@@ -331,6 +341,7 @@ fn mouse(app: &mut App, kind: MouseEventKind, x: u16, y: u16) {
 fn click_at(app: &mut App, x: u16, y: u16) {
     mouse(app, MouseEventKind::Down(MouseButton::Left), x, y);
     mouse(app, MouseEventKind::Up(MouseButton::Left), x, y);
+    finish_checking(app);
 }
 
 /// Cell position of the first occurrence of `needle` on `screen`.
@@ -1317,6 +1328,35 @@ fn test_launch_warns_when_the_last_save_would_not_load() {
     click_text(&mut app, 100, 30, "[Launch anyway]");
     assert_eq!(app.launches().len(), 2, "launched");
     assert_eq!(app.config().get_ordered_enabled().len(), 1, "the setup stays as it was");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `app_with_playable_save` with an addon that takes a while to read, right after pressing R.
+fn app_checking(name: &str) -> (App, std::path::PathBuf) {
+    let (mut app, dir) = app_with_playable_save(name);
+    let code = "class Slow : Actor { }\n".repeat(300_000);
+    common::write_zip(&dir.join("mods/guns.pk3"), &[("a.zs", code.as_bytes(), true), ("b.zs", b"class BigGun : Weapon {}", true)]);
+    app.handle_key(KeyCode::Char('r'), KeyModifiers::NONE);
+    (app, dir)
+}
+
+#[test]
+fn test_reading_addons_before_a_launch_shows_the_progress() {
+    let (mut app, dir) = app_checking("checking");
+    assert_shows(&render(&mut app, 100, 30), &["Checking whether your last save loads", " addons read"]);
+    app.handle_key(KeyCode::Char('r'), KeyModifiers::NONE);
+    assert!(app.is_checking(), "other keys do nothing");
+    finish_checking(&mut app);
+    assert_shows(&render(&mut app, 100, 30), &["Your last save won't load", "guns.pk3 isn't enabled"]);
+    press(&mut app, KeyCode::Esc);
+    app.handle_key(KeyCode::Char('r'), KeyModifiers::NONE);
+    assert!(!app.is_checking(), "what was read is remembered");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let (mut app, dir) = app_checking("checking-cancel");
+    app.handle_key(KeyCode::Esc, KeyModifiers::NONE);
+    assert!(!app.is_checking());
+    assert_eq!(app.launches().len(), 1, "not launched");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
