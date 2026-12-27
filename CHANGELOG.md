@@ -27,6 +27,9 @@
 - Removing a whole mod folder with `Delete` asks first (`Delete` again confirms).
 - After loading a setup from the *History* or *Saves* tab, the addon list is shown.
 
+### Fixed
+- Launch Options shows a Flatpak engine set by its bare app id (`org.zdoom.UZDoom`) as the detected engine, not as *Custom*.
+
 ## 0.4.0 (2026-12-26)
 
 ### Added

@@ -31,6 +31,11 @@ pub fn same_engine(a: &str, b: &str) -> bool {
     a.trim() == b.trim() || flatpak_id(a).is_some_and(|id| flatpak_id(b) == Some(id))
 }
 
+/// The place in `engines` of the one a configured executable starts.
+pub fn listed(engines: &[Engine], configured: &str) -> Option<usize> {
+    engines.iter().position(|e| same_engine(&e.exec, configured))
+}
+
 /// How an engine is packaged, which decides how it is launched and what it can read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sandbox {

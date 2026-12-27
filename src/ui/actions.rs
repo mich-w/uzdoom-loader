@@ -974,7 +974,7 @@ impl App {
             .collect();
         engines.extend(detected.into_iter().filter(|e| e.exec != "uzdoom" && e.exec != "gzdoom"));
         let configured = settings.executable.trim().to_string();
-        let listed = engines.iter().position(|e| e.exec == configured);
+        let listed = crate::engine::listed(&engines, &configured);
         let (exec_choice, custom_exec) = match listed {
             _ if configured.is_empty() => (0, String::new()),
             Some(i) => (i + 1, String::new()),

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use uzdoom_loader::config::Settings;
 use uzdoom_loader::engine::{
-    engine_label, flatpak_engine, same_engine, Engine, flatpak_missing_grants, parse_flatpak_filesystems, sandbox_of, sandbox_of_path, snap_can_read,
+    engine_label, flatpak_engine, listed, same_engine, Engine, flatpak_missing_grants, parse_flatpak_filesystems, sandbox_of, sandbox_of_path, snap_can_read,
     Launcher, Sandbox,
 };
 use uzdoom_loader::run::LaunchCommand;
@@ -33,6 +33,11 @@ fn test_flatpak_app_ids_name_engines() {
     }
     assert!(!same_engine("flatpak:org.zdoom.UZDoom", "uzdoom") && !same_engine("uzdoom", "/usr/bin/uzdoom"));
     assert!(same_engine("uzdoom", "uzdoom "));
+
+    let engine = |exec: &str| Engine { exec: exec.into(), sandbox: Sandbox::None, path: None };
+    let engines = [engine("uzdoom"), engine("gzdoom"), engine("flatpak:org.zdoom.UZDoom")];
+    assert_eq!(listed(&engines, "org.zdoom.UZDoom"), Some(2), "the bare app id is the listed Flatpak");
+    assert_eq!(listed(&engines, "/opt/uzdoom"), None);
     assert_eq!(sandbox_of("flatpak:org.zdoom.UZDoom"), Sandbox::Flatpak("org.zdoom.UZDoom".into()));
 }
 

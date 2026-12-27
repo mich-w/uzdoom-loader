@@ -642,8 +642,9 @@ impl Config {
             .into_iter()
             .filter(|k| self.addons.contains_key(*k))
             .collect();
-        let settings_differ = Settings { show_suggestions: true, ..current.settings.clone() }
-            != Settings { show_suggestions: true, ..profile.settings.clone() };
+        let same_engine = crate::engine::same_engine(&current.settings.executable, &profile.settings.executable);
+        let compared = |s: &Settings| Settings { show_suggestions: true, executable: String::new(), ..s.clone() };
+        let settings_differ = !same_engine || compared(&current.settings) != compared(&profile.settings);
         existing != current.launch_order() || settings_differ
     }
 
