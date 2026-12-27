@@ -260,7 +260,7 @@ then a Snap in `SNAP_BIN_DIRS`. A Flatpak is stored as `flatpak:<app id>` (`FLAT
 launcher or bare app id in `PATH` counts as Flatpak too (`sandbox_of()`). `engine::locate()` says where an
 executable is (`utils::find_in_path()` for names and paths: must be an executable file; `~` and relative
 paths are expanded, and `LaunchCommand::new` expands the binary and a wrapper program the same way). The
-header shows `engine_label()` ("UZDoom (Flatpak)") + DETECTED / NOT FOUND (`App::exec_available()`,
+header shows `engine_label()` ("UZDoom (Flatpak)") + DETECTED / NOT FOUND first (`App::exec_available()`,
 re-checked only when the executable changes). Being in `Settings`, the executable is part of profiles.
 
 Launch Options lists uzdoom and gzdoom in `PATH` (marked when missing), every other detected engine, and

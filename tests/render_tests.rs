@@ -1672,7 +1672,7 @@ fn test_footer_and_header_fit_a_narrow_terminal() {
     config.settings.iwad = "/doom/some-long-iwad-name.wad".to_string();
     let mut app = app(config);
     let screen = render(&mut app, 80, 24);
-    assert_shows(&screen, &["[m]Menu", "[H]elp", "[Q]uit", "[R]Play", "Profile: a-rather-long-profile-name* | [UZDOOM"]);
+    assert_shows(&screen, &["[m]Menu", "[H]elp", "[Q]uit", "[R]Play", "NOT FOUND] | Profile: a-rather-long-profile-name*"]);
     assert!(screen.contains("UZDOOM DETECTED]") || screen.contains("UZDOOM NOT FOUND]"), "{}", screen);
     assert!(!screen.contains("0 folders"), "the counts, then the IWAD, go first when the header is too narrow:\n{}", screen);
     assert!(!screen.contains("[Tab]Switch"), "the least important hints go first:\n{}", screen);
@@ -2455,7 +2455,7 @@ fn test_header_names_the_default_game() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("uzdoom.ini"), "defaultiwad=DOOM 2: Hell on Earth\n").unwrap();
     let mut app = app(config()).with_history(None, vec![dir.clone()]);
-    assert_shows(&render(&mut app, 120, 30), &["|  IWAD: Doom II (default)  |"]);
+    assert_shows(&render(&mut app, 120, 30), &["|  IWAD: Doom II (default) "]);
     press(&mut app, KeyCode::Char('e'));
     assert_shows(&render(&mut app, 120, 30), &["(engine default: Doom II, the last one picked in the engine)"]);
     let _ = std::fs::remove_dir_all(&dir);
@@ -2662,4 +2662,18 @@ fn test_inspecting_a_save_that_is_gone() {
     click_text(&mut app, 100, 30, "[Inspect save]");
     assert_shows(&render(&mut app, 100, 30), &["The save is gone.", "other.zds"]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_engine_is_first_in_the_top_bar() {
+    let mut config = config();
+    config.settings.executable = "gzdoom-that-is-missing".into();
+    config.settings.iwad = "/doom/doom2.wad".into();
+    let mut app = app(config);
+    assert_shows(&render(&mut app, 120, 34), &["║  [GZDOOM-THAT-IS-MISSING NOT FOUND]  |  0 mod folders  |  3 addons  |  IWAD: Doom II "]);
+    // What doesn't fit is left out after it; on low terminals the title is in the same line.
+    assert_shows(&render(&mut app, 60, 34), &["║  [GZDOOM-THAT-IS-MISSING NOT FOUND] | IWAD: Doom II "]);
+    assert_shows(&render(&mut app, 120, 24), &[" UZDOOM LOADER   [GZDOOM-THAT-IS-MISSING NOT FOUND]"]);
+    press(&mut app, KeyCode::Char('p'));
+    assert_shows(&render(&mut app, 120, 34), &["║  [GZDOOM-THAT-IS-MISSING NOT FOUND]  |  0 mod", "[ADD MODE]"]);
 }

@@ -270,8 +270,10 @@ impl App {
                 None => break,
             }
         }
-        let text: String = facts.iter().zip(&kept).filter(|(_, k)| **k).map(|((t, _), _)| format!("{}{}", t, separator)).collect();
-        spans.insert(0, Span::raw(format!("  {}", text)));
+        // The engine stays at the left edge, whatever else there is to say.
+        let text: String = facts.iter().zip(&kept).filter(|(_, k)| **k).map(|((t, _), _)| format!("{}{}", separator, t)).collect();
+        spans.insert(1, Span::raw(text));
+        spans.insert(0, Span::raw("  "));
 
         let title_line = Line::from(vec![
             Span::styled(

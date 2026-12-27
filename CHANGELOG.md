@@ -22,6 +22,7 @@
 - The number keys `1` to `5` switch tabs, and the tab bar shows them. On narrow terminals it names only the current tab.
 
 ### Changed
+- The top bar starts with the engine and whether it was found.
 - Restoring a launch or importing a setup is one step: *Load*. Saving it as a profile is optional, and the preview says when it is
   one of your profiles already.
 - The warning before a launch names the addons your last save misses instead of their script modules, and *Play the save* starts
