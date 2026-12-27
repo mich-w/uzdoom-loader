@@ -10,6 +10,8 @@
 - The number keys `1` to `5` switch tabs, and the tab bar shows them. On narrow terminals it names only the current tab.
 
 ### Changed
+- Folders in the addon list are shown without the path they all share (`KETX/SOUNDS` instead of
+  `/media/games/doom/KETX/SOUNDS`), so they are easy to tell apart. The one under the cursor shows its full path.
 - Play and the save inspector no longer freeze the app while they read big addons: these are read once, several at a
   time, and a popup shows the progress if it takes a moment.
 - After loading a setup from the *History* or *Saves* tab, the addon list is shown.

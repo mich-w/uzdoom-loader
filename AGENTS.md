@@ -188,6 +188,8 @@ Things that are easy to get wrong:
   swap it with the next entry in the order, which may cross into another folder (that is how you
   interleave load order). `Config::load()` runs `normalize_order()` (drops dangling and duplicate keys,
   appends addons missing from the order).
+- **Folder names in the tree** leave out `Config::shared_folder()`, the path all addon folders start with (`ui::folder_label`);
+  only the header under the cursor adds the full path. `TreeItem::Folder::name` is always the full path.
 - **Scan paths vs. tree folders.** The UI and the README call scan paths *mod folders* (tab `Mod Folders`); the code and
   the config keep the old name. `folders` holds only scan paths. Tree expand/collapse state lives in
   `tree_expanded` (`get_folder_expanded` falls back to an old `folders[..].expanded`, then `true`).

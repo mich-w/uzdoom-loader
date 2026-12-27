@@ -31,7 +31,7 @@ use std::{
 
 use crate::types::{
     ACTION_MENU_WIDTH, COMPACT_BELOW_HEIGHT, ADDON_EXTENSIONS, ADD_MODE_INPUT_HEIGHT, COLOR_ADD_MODE_TEXT, COLOR_DESELECTED_ADDON,
-    COLOR_ERROR_BORDER, COLOR_ERROR_TEXT, COLOR_EXEC_FOUND, COLOR_EXEC_MISSING, COLOR_FOLDER_ENTRY,
+    COLOR_ERROR_BORDER, COLOR_ERROR_TEXT, COLOR_EXEC_FOUND, COLOR_EXEC_MISSING, COLOR_FOLDER_ENTRY, COLOR_FOLDER_PATH,
     COLOR_MESSAGE_TEXT, COLOR_MISSING_ADDON_NAME, COLOR_SELECTED_ADDON, COLOR_SELECTED_FOLDER,
     COLOR_SELECTION, COLOR_SUGGESTION_FILE, COLOR_SUGGESTION_FOLDER, COLOR_TEXT_FIELD_FOCUSED,
     COLOR_TITLE_BAR_BG, COLOR_TITLE_TEXT, COLOR_WELCOME_ERROR, COLOR_WELCOME_TEXT,
@@ -625,6 +625,14 @@ pub fn display_path(path: &str) -> String {
             format!("~{}", &path[home.to_string_lossy().trim_end_matches(std::path::is_separator).len()..])
         }
         _ => path.to_string(),
+    }
+}
+
+/// The name of an addon folder in the list: without the path it shares with the others (`Config::shared_folder`).
+fn folder_label(folder: &str, shared: Option<&Path>) -> String {
+    match shared.and_then(|s| Path::new(folder).strip_prefix(s).ok()) {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => display_path(folder),
     }
 }
 

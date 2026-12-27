@@ -1118,3 +1118,21 @@ fn test_move_addon_to() {
     config.move_addon_to("/c/1.pk3", 5);
     assert_eq!(config.addon_order.last().unwrap(), "/c/1.pk3");
 }
+
+#[cfg(unix)]
+#[test]
+fn test_shared_folder_of_the_addons() {
+    let shared = |paths: &[&str]| {
+        let mut config = Config::default();
+        for path in paths {
+            config.addons.insert(path.to_string(), AddonInfo { path: path.to_string(), enabled: true });
+        }
+        config.shared_folder().map(|p| p.to_string_lossy().into_owned())
+    };
+    assert_eq!(shared(&[]), None);
+    assert_eq!(shared(&["/games/doom/a.wad", "/games/doom/b.wad"]), None, "one folder");
+    assert_eq!(shared(&["/games/doom/x/a.wad", "/games/doom/y/b.wad"]).as_deref(), Some("/games/doom"));
+    assert_eq!(shared(&["/games/doom/xa/a.wad", "/games/doom/xb/b.wad"]).as_deref(), Some("/games/doom"), "whole names");
+    assert_eq!(shared(&["/games/doom/a.wad", "/games/doom/y/b.wad"]).as_deref(), Some("/games"), "doom keeps its name");
+    assert_eq!(shared(&["/games/a.wad", "/other/b.wad"]), None);
+}

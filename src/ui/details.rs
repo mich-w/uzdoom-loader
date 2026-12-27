@@ -244,12 +244,15 @@ impl App {
             Some(Item::Folder { name, paths }) => {
                 let keys = self.config.addons_in_folder(name);
                 let enabled = keys.iter().filter_map(|k| self.config.addons.get(k)).filter(|a| a.enabled).count();
-                let mut lines = vec![format!("Addons:    {}, {} enabled", paths.len(), enabled)];
+                let mut lines = vec![
+                    format!("Folder:    {}", display_path(name)),
+                    format!("Addons:    {}, {} enabled", paths.len(), enabled),
+                ];
                 lines.extend(read());
                 if self.config.folders.contains_key(name) {
                     lines.push("This is one of your mod folders: rescans look for addons in it.".to_string());
                 }
-                (display_path(name), lines)
+                (folder_label(name, self.config.shared_folder().as_deref()), lines)
             }
             Some(Item::Addon { key, label, path }) => {
                 let mut lines = vec![format!("File:      {}", display_path(&path.to_string_lossy()))];

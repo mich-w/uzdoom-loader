@@ -19,6 +19,9 @@ pub const COLOR_SELECTED_ADDON: Color = Color::Red;
 /// Deselected / disabled addon text
 pub const COLOR_DESELECTED_ADDON: Color = Color::DarkGray;
 
+/// Full path after the name of the folder under the cursor
+pub const COLOR_FOLDER_PATH: Color = Color::DarkGray;
+
 /// Unselected scan path folder entry
 pub const COLOR_FOLDER_ENTRY: Color = Color::Red;
 

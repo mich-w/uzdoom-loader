@@ -130,6 +130,7 @@ impl App {
                         missing_addons,
                         missing_scan_paths,
                         &self.conflicts,
+                        self.config.shared_folder().as_deref(),
                     )
                 };
                 let (list_area, details_area) = self.split_for_details(content_chunk);
@@ -450,6 +451,7 @@ impl App {
         missing_addons: Vec<String>,
         missing_scan_paths: Vec<String>,
         conflicts: &std::collections::BTreeMap<String, Vec<String>>,
+        shared_folder: Option<&Path>,
     ) -> Vec<ListItem<'static>> {
         if welcome && items.is_empty() {
             return Vec::new(); // render_addons_content draws the welcome text instead
@@ -470,6 +472,7 @@ impl App {
                         ..
                     } => {
                         let icon = if *expanded { "▼" } else { "▶" };
+                        let label = folder_label(name, shared_folder);
                         let is_missing_folder = missing_scan_paths.contains(name);
                         let style = if is_selected {
                             Style::reset()
@@ -484,15 +487,20 @@ impl App {
                         if is_missing_folder {
                             let line = Line::from(vec![
                                 Span::styled(format!("{}{} ({}): ", prefix, icon, child_count), style),
-                                Span::styled(format!("{} ", display_path(name)), Style::reset()
+                                Span::styled(format!("{} ", label), Style::reset()
                                     .fg(COLOR_MISSING_ADDON_NAME)
                                     .add_modifier(MODIFIER_CROSSED_OUT)),
                                 Span::styled("(missing mod folder)", Style::reset()),
                             ]);
                             ListItem::new(line)
                         } else {
-                            let text = format!("{}{} {} ({})", prefix, icon, display_path(name), child_count);
-                            ListItem::new(text).style(style)
+                            let mut line = vec![Span::styled(format!("{}{} {} ({})", prefix, icon, label, child_count), style)];
+                            // Where it is, for the one under the cursor.
+                            let path = display_path(name);
+                            if is_selected && path != label {
+                                line.push(Span::styled(format!("  {}", path), Style::reset().fg(COLOR_FOLDER_PATH)));
+                            }
+                            ListItem::new(Line::from(line))
                         }
                     }
                     TreeItem::File { name, label, selected } => {

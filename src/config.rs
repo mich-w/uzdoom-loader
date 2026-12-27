@@ -919,6 +919,25 @@ impl Config {
             .unwrap_or_else(|| "Root".to_string())
     }
 
+    /// The path all addon folders start with, which says nothing about any of them: their names are shown
+    /// without it. `None` when there is nothing to gain: a single folder, or next to nothing in common.
+    pub fn shared_folder(&self) -> Option<PathBuf> {
+        let folders: BTreeSet<PathBuf> = self.addons.keys().map(|key| PathBuf::from(self.addon_folder(key))).collect();
+        let mut rest = folders.iter();
+        let mut shared = rest.next()?.clone();
+        for folder in rest {
+            while !folder.starts_with(&shared) {
+                shared.pop();
+            }
+        }
+        // A folder with the others in it keeps its name.
+        if folders.contains(&shared) {
+            shared.pop();
+        }
+        let home = crate::platform::home_dir();
+        (folders.len() > 1 && shared.parent().is_some() && home.is_none_or(|h| !h.starts_with(&shared))).then_some(shared)
+    }
+
     /// Contiguous runs of `addon_order` with the same folder, as (folder, index range). Each run is one
     /// folder header in the Addons tree. Keys without an addon belong to the run they sit in.
     pub fn folder_runs(&self) -> Vec<(String, std::ops::Range<usize>)> {
