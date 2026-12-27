@@ -123,8 +123,9 @@ GZDoom 4.11 or newer; older versions expect `-loadgame` in another form.
 ## Launch warning
 
 When you press `R` and your newest save wouldn't load with the enabled addons, the loader says what differs
-(`lexicon-1.0.pk3 → lexicon-1.1.pk3`, an addon that isn't enabled, another load order) before it
-launches. **Launch anyway** goes on; it won't ask again for the same addons until you save again.
+(an addon that isn't enabled, another version of it, a file that is gone, another load order) before it
+launches. **Launch anyway** goes on; it won't ask again for the same addons until you save again. **Play the save**
+switches to the addons the save was made with and starts the game in it, like `R` on the Saves tab; `Ctrl+Z` brings yours back.
 **Inspect save** opens the save inspector. Saves of another IWAD than the one in Launch Options don't count.
 
 ![Launch warning: the last save and the addons that differ](screenshots/launch-warning.png)

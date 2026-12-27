@@ -792,13 +792,12 @@ impl App {
         let others: Vec<PathBuf> =
             self.config.addons.values().filter(|a| !a.enabled).map(|a| PathBuf::from(&a.path)).collect();
         let problems = crate::savegame::load_problems(&game, &enabled, launch, &others);
-        (!problems.is_empty()).then_some(LaunchWarning {
-            save,
-            title: game.title,
-            map: game.current_map,
-            problems,
-            button: LAUNCH_WARNING_LAUNCH,
-        })
+        if problems.is_empty() {
+            return None;
+        }
+        let report = crate::savegame::inspect(game, &self.config, &[]);
+        let play = self.play_setup(&report, launch);
+        Some(LaunchWarning { save, title: report.save.title, map: report.save.current_map, problems, play, button: 0 })
     }
 
     /// The game's own folder (where people put their IWADs, mostly on Windows), if it is known.

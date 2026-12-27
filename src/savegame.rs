@@ -706,9 +706,13 @@ fn cover<K: Ord>(
     }
 }
 
+/// Modules named in the line of `load_problems` about the ones no file has.
+const UNKNOWN_MODULES_SHOWN: usize = 4;
+
 /// Why the engine would refuse `save` with the `enabled` addons (in load order), one line per addon
 /// involved; empty if nothing speaks against it. What the save was made with comes from the `launch` it
-/// was written during, when recorded; otherwise from the `others` (addons that aren't enabled).
+/// was written during, when recorded; else, and for modules that launch's files don't have, from the `others`
+/// (addons that aren't enabled).
 pub fn load_problems(save: &SaveGame, enabled: &[PathBuf], launch: Option<&Launch>, others: &[PathBuf]) -> Vec<String> {
     let name = |p: &Path| p.file_name().map_or(p.to_string_lossy(), |n| n.to_string_lossy()).into_owned();
     let made_with: Vec<PathBuf> = launch.map(|l| l.addons.iter().map(PathBuf::from).collect()).unwrap_or_default();
@@ -717,12 +721,21 @@ pub fn load_problems(save: &SaveGame, enabled: &[PathBuf], launch: Option<&Launc
     // nothing else has is taken to be in one of them.
     let absent: Vec<PathBuf> = absent.into_iter().filter(|p| launch.is_none() || made_with.contains(p)).collect();
     let mut needs_absent = false;
+    // The same for files of the launch that are gone and not even addons any more.
+    let lost: Vec<&PathBuf> = made_with.iter().filter(|p| !absent.contains(p) && !p.is_file()).collect();
     let gone: Vec<&PathBuf> = if launch.is_some() { made_with.iter().collect() } else { others.iter().collect() };
     let gone: Vec<&PathBuf> = gone.into_iter().filter(|p| !enabled.contains(p) && p.is_file()).collect();
     let enabled_scripts: Vec<Arc<AddonScripts>> = enabled.iter().map(|p| addon_scripts(p)).collect();
     let gone_scripts: Vec<Arc<AddonScripts>> = gone.iter().map(|p| addon_scripts(p)).collect();
     let enabled_libs: Vec<&[(String, u64)]> = enabled_scripts.iter().map(|s| s.libraries()).collect();
     let gone_libs: Vec<&[(String, u64)]> = gone_scripts.iter().map(|s| s.libraries()).collect();
+    let other_with = |module: &AcsModule| {
+        let has = |p: &&PathBuf| {
+            addon_scripts(p).libraries().iter().any(|(n, s)| *n == module.name && same_module(*s, module))
+        };
+        others.iter().filter(|p| launch.is_some() && !enabled.contains(p) && p.is_file()).find(has)
+    };
+    let mut unknown: Vec<&str> = Vec::new();
 
     // Addon the save needs → what is enabled instead of it (another version), if anything.
     let mut missing: BTreeMap<String, Option<String>> = BTreeMap::new();
@@ -737,11 +750,12 @@ pub fn load_problems(save: &SaveGame, enabled: &[PathBuf], launch: Option<&Launc
             continue;
         }
         let from = (0..gone.len()).find(|&g| gone_libs[g].iter().any(|(n, s)| *n == module.name && same_module(*s, module)));
+        let from = from.map(|g| gone[g]).or_else(|| other_with(module));
         match (from, current) {
-            (Some(g), current) => {
+            (Some(file), current) => {
                 let instead = current.map(|(i, _)| i);
                 replaced.extend(instead);
-                let entry = missing.entry(name(gone[g])).or_default();
+                let entry = missing.entry(name(file)).or_default();
                 *entry = entry.take().or(instead.map(|i| name(&enabled[i])));
             }
             (None, Some((i, _))) => {
@@ -751,9 +765,15 @@ pub fn load_problems(save: &SaveGame, enabled: &[PathBuf], launch: Option<&Launc
                     problems.push(problem);
                 }
             }
-            (None, None) if !absent.is_empty() => needs_absent = true,
-            (None, None) => problems.push(format!("no enabled addon has the script module {}", module.name)),
+            (None, None) if !absent.is_empty() || !lost.is_empty() => needs_absent = true,
+            (None, None) => unknown.push(&module.name),
         }
+    }
+    if !unknown.is_empty() {
+        let more = unknown.len().saturating_sub(UNKNOWN_MODULES_SHOWN);
+        let more = if more > 0 { format!(" (+{})", more) } else { String::new() };
+        let names = unknown[..unknown.len().min(UNKNOWN_MODULES_SHOWN)].join(", ");
+        problems.push(format!("it needs an addon you don't have, with the scripts {}{}", names, more));
     }
 
     if !save.classes.is_empty() && !gone.is_empty() {
@@ -770,7 +790,7 @@ pub fn load_problems(save: &SaveGame, enabled: &[PathBuf], launch: Option<&Launc
     let map_wad = save.map_wad.trim();
     let has_name = |p: &PathBuf| name(p).eq_ignore_ascii_case(map_wad);
     if !map_wad.is_empty() && !map_wad.eq_ignore_ascii_case(save.game_wad.trim()) && !enabled.iter().any(has_name) {
-        if absent.iter().any(has_name) {
+        if absent.iter().any(has_name) || lost.iter().any(|p| has_name(p)) {
             needs_absent = true;
         } else {
             missing.entry(map_wad.to_string()).or_default();
@@ -793,13 +813,13 @@ pub fn load_problems(save: &SaveGame, enabled: &[PathBuf], launch: Option<&Launc
     let mut lines: Vec<String> = missing
         .into_iter()
         .map(|(file, instead)| match instead {
-            Some(other) => format!("{} → {}", file, other),
+            Some(other) => format!("{} is enabled instead of {}", other, file),
             None => format!("{} isn't enabled", file),
         })
         .collect();
     lines.extend(problems);
     if needs_absent {
-        lines.extend(absent.iter().map(|p| format!("{}: file not found", name(p))));
+        lines.extend(absent.iter().chain(lost).map(|p| format!("{}: file not found", name(p))));
     }
 
     // Same addons, other order: only the ones with ACS matter.

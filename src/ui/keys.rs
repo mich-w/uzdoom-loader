@@ -395,7 +395,7 @@ impl App {
         let Some(Popup::LaunchWarning(warning)) = self.popup.as_mut() else {
             return;
         };
-        let count = LAUNCH_WARNING_BUTTONS.len();
+        let count = warning.buttons().len();
         match key {
             KeyCode::Esc => self.popup = None,
             KeyCode::Enter => {

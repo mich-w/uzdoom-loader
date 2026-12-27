@@ -288,7 +288,7 @@ fn test_load_problems_name_what_differs_from_the_saves_launch() {
     assert!(problems(&made).is_empty());
     assert!(problems(&["maps.pk3", "lex-1.0.pk3", "core.pk3", "guns.pk3"]).is_empty(), "sounds don't matter");
     assert!(problems(&["guns.pk3", "maps.pk3", "lex-1.0.pk3", "core.pk3"]).is_empty(), "no ACS: any order");
-    assert_eq!(problems(&["maps.pk3", "lex-1.1.pk3", "core.pk3", "guns.pk3"]), ["lex-1.0.pk3 → lex-1.1.pk3"]);
+    assert_eq!(problems(&["maps.pk3", "lex-1.1.pk3", "core.pk3", "guns.pk3"]), ["lex-1.1.pk3 is enabled instead of lex-1.0.pk3"]);
     assert_eq!(problems(&["maps.pk3", "lex-1.0.pk3", "core.pk3"]), ["guns.pk3 isn't enabled"]);
     assert_eq!(problems(&["maps.pk3", "lex-1.0.pk3", "guns.pk3"]), ["core.pk3 isn't enabled"]);
     assert_eq!(problems(&["lex-1.0.pk3", "core.pk3", "guns.pk3"]), ["maps.pk3 isn't enabled"]);
@@ -298,12 +298,24 @@ fn test_load_problems_name_what_differs_from_the_saves_launch() {
     // Without a recorded launch, the disabled addons tell what is missing.
     let others = paths(&["lex-1.0.pk3", "guns.pk3", "sounds.pk3"]);
     let enabled = paths(&["maps.pk3", "lex-1.1.pk3", "core.pk3"]);
-    assert_eq!(load_problems(&save, &enabled, None, &others), ["guns.pk3 isn't enabled", "lex-1.0.pk3 → lex-1.1.pk3"]);
+    assert_eq!(load_problems(&save, &enabled, None, &others), ["guns.pk3 isn't enabled", "lex-1.1.pk3 is enabled instead of lex-1.0.pk3"]);
     assert_eq!(
         load_problems(&save, &enabled, None, &[]),
         ["lex-1.1.pk3 is another version than the save's"],
         "nothing known has the save's version"
     );
+
+    // Nothing has the save's scripts: one line, not one per module.
+    let unknown = load_problems(&save, &paths(&["maps.pk3", "guns.pk3"]), None, &[]);
+    assert_eq!(unknown, ["it needs an addon you don't have, with the scripts LEX, CORE"]);
+
+    // The launch's file is gone: another addon with the same script is named, else the file.
+    std::fs::rename(file("core.pk3"), file("core-copy.pk3")).unwrap();
+    let others = paths(&["core-copy.pk3", "sounds.pk3"]);
+    let enabled = paths(&["maps.pk3", "lex-1.0.pk3", "guns.pk3"]);
+    assert_eq!(load_problems(&save, &enabled, Some(&launch), &others), ["core-copy.pk3 isn't enabled"]);
+    assert_eq!(load_problems(&save, &enabled, Some(&launch), &[]), ["core.pk3: file not found"]);
+    std::fs::rename(file("core-copy.pk3"), file("core.pk3")).unwrap();
 
     // Enabled addons whose files are gone (an unmounted drive) are named as such.
     for f in ["maps.pk3", "lex-1.0.pk3"] {
@@ -311,6 +323,9 @@ fn test_load_problems_name_what_differs_from_the_saves_launch() {
     }
     assert_eq!(problems(&made), ["maps.pk3: file not found", "lex-1.0.pk3: file not found"]);
     let _ = std::fs::remove_file(file("sounds.pk3"));
-    assert_eq!(problems(&["core.pk3", "guns.pk3", "sounds.pk3"]).last().unwrap(), "sounds.pk3: file not found");
+    assert_eq!(
+        problems(&["core.pk3", "guns.pk3", "sounds.pk3"]),
+        ["sounds.pk3: file not found", "maps.pk3: file not found", "lex-1.0.pk3: file not found"]
+    );
     let _ = std::fs::remove_dir_all(&d);
 }

@@ -340,7 +340,7 @@ save is in its own `~/.var/app/<id>`.
 **Launch warning** (`Popup::LaunchWarning`). `r` and the menu go through `App::launch_or_warn()`:
 `launch_warning()` reads the newest save of the configured IWAD and `savegame::load_problems()` compares it
 with the enabled addons, using the launch it was made in (or the disabled addons) to name what is
-missing; enabled addons whose file is gone (unmounted drive) are listed as "file not found". No warning once the same addons were launched after the save was written.
+missing; enabled addons whose file is gone (unmounted drive) are listed as "file not found". `LaunchWarning::play` (`play_setup()`) is what its *Play the save* button loads. No warning once the same addons were launched after the save was written.
 Checks against a save go through `App::after_reading()`: `savegame::addon_scripts()` remembers what was read of each addon (by
 size and last change), and files not read yet are read in threads first (`read_scripts`), with `Popup::Checking` when that takes
 longer than `CHECKING_GRACE_MS`. Read an addon for a save check only with `addon_scripts()`, after `after_reading()`.
@@ -477,7 +477,7 @@ returned an error.
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (both cancel a running scan first) · `←→` · `Enter` |
 | History, Saves                | `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` / double-click restore launch / inspect save · Saves: `r` play the save |
 | Save inspector                | `Tab`/`←→` button · `Enter` run · `↑↓` `PgUp/PgDn` `g` scroll · `Esc` stop search / back      |
-| Launch warning                | `←→`/`Tab` button · `Enter` run (Launch anyway / Inspect save / Cancel) · `Esc` cancel            |
+| Launch warning                | `←→`/`Tab` button · `Enter` run (Launch anyway / Play the save / Inspect save / Cancel) · `Esc` cancel |
 | Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: `Enter` load · type a name to save it as a profile · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |
 | Mouse                         | wheel scrolls · click tabs, list rows, menu items, buttons, `[X]` hints · scrollbars: click/drag · one click on a folder arrow or checkbox · drag a folder or addon to reorder · double-click toggles / loads a profile · click outside menu/help closes it |
 

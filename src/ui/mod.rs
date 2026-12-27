@@ -221,13 +221,39 @@ pub struct LaunchWarning {
     pub map: String,
     /// One line per addon that differs (`savegame::load_problems`).
     pub problems: Vec<String>,
-    /// The selected button (`LAUNCH_WARNING_BUTTONS`).
+    /// The setup that loads the save (`App::play_setup`), if it is known.
+    pub play: Option<crate::import::Imported>,
+    /// The selected button (index into `buttons()`).
     pub button: usize,
 }
 
-pub const LAUNCH_WARNING_BUTTONS: [&str; 3] = ["Launch anyway", "Inspect save", "Cancel"];
-pub const LAUNCH_WARNING_LAUNCH: usize = 0;
-pub const LAUNCH_WARNING_INSPECT: usize = 1;
+/// Launch warning buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchWarningButton {
+    Launch,
+    /// Switch to the save's setup and start the game in the save.
+    PlaySave,
+    Inspect,
+    Cancel,
+}
+
+impl LaunchWarningButton {
+    pub fn label(self) -> &'static str {
+        match self {
+            LaunchWarningButton::Launch => "Launch anyway",
+            LaunchWarningButton::PlaySave => "Play the save",
+            LaunchWarningButton::Inspect => "Inspect save",
+            LaunchWarningButton::Cancel => "Cancel",
+        }
+    }
+}
+
+impl LaunchWarning {
+    pub fn buttons(&self) -> Vec<LaunchWarningButton> {
+        use LaunchWarningButton::*;
+        if self.play.is_some() { vec![Launch, PlaySave, Inspect, Cancel] } else { vec![Launch, Inspect, Cancel] }
+    }
+}
 
 /// Save inspector: what a savegame needs (its ACS modules and the files that have them).
 #[derive(Debug)]
@@ -453,7 +479,7 @@ pub enum ClickTarget {
     HistoryList,
     /// Save inspector button (index into `SavePopup::buttons`).
     SaveButton(usize),
-    /// Launch warning button (index into `LAUNCH_WARNING_BUTTONS`).
+    /// Launch warning button (index into `LaunchWarning::buttons()`).
     LaunchWarningButton(usize),
     SuggestionList,
     LaunchField(usize),

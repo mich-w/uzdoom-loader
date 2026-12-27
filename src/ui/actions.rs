@@ -572,7 +572,7 @@ impl App {
     /// The setup to play a save with: the one of the launch it was made during if its addons are still
     /// there and unchanged, else the current one if the save loads with it, else the files the save needs if
     /// all were found.
-    fn play_setup(
+    pub(super) fn play_setup(
         &self,
         report: &crate::savegame::SaveReport,
         launch: Option<&crate::history::Launch>,
@@ -609,28 +609,27 @@ impl App {
             return;
         };
         let save = popup.report.save.path.clone();
-        let problem = if self.game.is_some() {
-            Some("The game is already running. Stop it first (T).".to_string())
-        } else if !save.is_file() {
-            Some("The save is gone.".to_string())
-        } else {
-            None
-        };
-        if problem.is_some() {
-            popup.status = problem;
+        if let Err(problem) = self.start_in_save(&save, &setup) {
+            popup.status = Some(problem);
             self.popup = Some(Popup::Save(popup));
-            return;
+        }
+    }
+
+    /// Make `setup` the current one and start the game in `save`. An error: nothing was launched.
+    fn start_in_save(&mut self, save: &Path, setup: &crate::import::Imported) -> Result<(), String> {
+        if self.game.is_some() {
+            return Err("The game is already running. Stop it first (T).".to_string());
+        }
+        if !save.is_file() {
+            return Err("The save is gone.".to_string());
         }
         let before = self.config.get_ordered_enabled();
-        if let Err(e) = self.load_setup(&setup, "load the save's setup") {
-            popup.status = Some(format!("Not launched, can't use {}", e));
-            self.popup = Some(Popup::Save(popup));
-            return;
-        }
-        self.start_game(Some(&save));
+        self.load_setup(setup, "load the save's setup").map_err(|e| format!("Not launched, can't use {}", e))?;
+        self.start_game(Some(save));
         if self.game.is_some() && self.config.get_ordered_enabled() != before {
             self.message.push_str(". Your addons were switched to the save's (Ctrl+Z: back)");
         }
+        Ok(())
     }
 
     /// Run a launch warning button.
@@ -638,9 +637,15 @@ impl App {
         let Some(Popup::LaunchWarning(warning)) = self.popup.take() else {
             return;
         };
-        match button {
-            LAUNCH_WARNING_LAUNCH => self.run_uzdoom(),
-            LAUNCH_WARNING_INSPECT => {
+        match warning.buttons().get(button) {
+            Some(LaunchWarningButton::Launch) => self.run_uzdoom(),
+            Some(LaunchWarningButton::PlaySave) => {
+                let started = warning.play.as_ref().map(|setup| self.start_in_save(&warning.save.path, setup));
+                if let Some(Err(problem)) = started {
+                    self.message = problem;
+                }
+            }
+            Some(LaunchWarningButton::Inspect) => {
                 self.switch_tab(Tab::Saves);
                 let row = self.history_lists.saves.iter().position(|s| s.path == warning.save.path);
                 self.history_lists.save_state.select(row);

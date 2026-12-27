@@ -1423,9 +1423,9 @@ fn test_launch_warns_when_the_last_save_would_not_load() {
         &[
             "Your last save won't load with these addons:",
             "save01.zds \"test\", MAP07",
-            "• core-1.0.pk3 → core-1.1.pk3",
+            "• core-1.1.pk3 is enabled instead of core-1.0.pk3",
             "• guns.pk3 isn't enabled",
-            "[Launch anyway]",
+            "[Launch anyway]   [Play the save]   [Inspect save]   [Cancel]",
         ],
     );
     press(&mut app, KeyCode::Esc);
@@ -1434,6 +1434,25 @@ fn test_launch_warns_when_the_last_save_would_not_load() {
     click_text(&mut app, 100, 30, "[Launch anyway]");
     assert_eq!(app.launches().len(), 2, "launched");
     assert_eq!(app.config().get_ordered_enabled().len(), 1, "the setup stays as it was");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_launch_warning_plays_the_save_with_its_addons() {
+    let (mut app, dir) = app_with_playable_save("warning-play");
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Enter);
+    assert_shows(&render(&mut app, WIDE, 30), &["launched with 2 addons, loading save01.zds"]);
+    assert_eq!(app.config().get_ordered_enabled().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // An addon of the save is gone: no button for it, and the file is named.
+    let (mut app, dir) = app_with_playable_save("warning-gone");
+    std::fs::remove_file(dir.join("mods/core-1.0.pk3")).unwrap();
+    press(&mut app, KeyCode::Char('r'));
+    let screen = render(&mut app, 100, 30);
+    assert_shows(&screen, &["core-1.1.pk3 is another version than the save's", "[Launch anyway]   [Inspect save]"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

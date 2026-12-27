@@ -16,6 +16,8 @@
 ### Changed
 - Restoring a launch or importing a setup is one step: *Load*. Saving it as a profile is optional, and the preview says when it is
   one of your profiles already.
+- The warning before a launch names the addons your last save misses instead of their script modules, and *Play the save* starts
+  the game in it with the right ones.
 - The launch history lists launches in a row with the same setup as one entry, with the time played, failed launches marked and
   how the setup differs from your current one.
 - Folders in the addon list are shown without the path they all share (`KETX/SOUNDS` instead of

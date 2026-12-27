@@ -1321,10 +1321,15 @@ impl App {
             text.push(format!("  and {} more", more));
         }
         text.push(String::new());
-        text.push("The save itself is kept; Inspect save shows what it needs.".to_string());
+        text.push(if warning.play.is_some() {
+            "Play the save: with the addons it was made with. Launch anyway: the save is kept.".to_string()
+        } else {
+            "The save itself is kept; Inspect save shows what it needs.".to_string()
+        });
 
         let buttons = self.render_question(f, " Launch - [←→]Choose [Enter]Confirm [Esc]Cancel ", &text, LAUNCH_WARNING_WIDTH);
-        self.render_buttons(f, buttons, &LAUNCH_WARNING_BUTTONS, warning.button, ClickTarget::LaunchWarningButton);
+        let labels: Vec<&str> = warning.buttons().iter().map(|b| b.label()).collect();
+        self.render_buttons(f, buttons, &labels, warning.button, ClickTarget::LaunchWarningButton);
     }
 
     /// Save inspector: the report, a status line and the buttons.
