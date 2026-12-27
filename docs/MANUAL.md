@@ -72,7 +72,7 @@ that order and everything else is disabled.
 ## Launch history
 
 Every launch is recorded (engine, launch options, addons in load order, profile, when it started and
-ended). The **History** tab (`4` or `L`) lists them, newest first, with the savegames written during each one. They're found in the
+ended). The **History** tab (`3` or `L`) lists them, newest first, with the savegames written during each one. They're found in the
 engines' save folders, native and Flatpak, and in any `-savedir`. Select the launch a save came from and
 press `Enter` to get that setup back through the same preview as Import.
 
@@ -81,7 +81,7 @@ press `Enter` to get that setup back through the same preview as Import.
 ## Which addons does a save need?
 
 For saves made before the history existed (or by a game started some other way), the **Saves** tab
-(`5`) lists every savegame, newest first, with the name you gave it in the game and its level; `Enter` reads what
+(`4`) lists every savegame, newest first, with the name you gave it in the game and its level; `Enter` reads what
 it needs from the save itself. While the game runs, new
 saves show up in both tabs by themselves.
 

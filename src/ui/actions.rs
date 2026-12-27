@@ -978,8 +978,8 @@ impl App {
         }
         commands.extend([
             ("Profiles", "O   ", MenuAction::Profiles),
-            ("Launch History", "4 / L", MenuAction::History),
-            ("Saves", "5   ", MenuAction::Saves),
+            ("Launch History", "3 / L", MenuAction::History),
+            ("Saves", "4   ", MenuAction::Saves),
         ]);
         if matches!(self.current_tab, Tab::Addons | Tab::ScanPaths) {
             commands.extend([
@@ -1049,8 +1049,8 @@ impl App {
             (
                 "Saves",
                 vec![
-                    ("Launch History, Restore a Launch", "4 / L, Enter"),
-                    ("What a Save Needs, Play It", "5, Enter"),
+                    ("Launch History, Restore a Launch", "3 / L, Enter"),
+                    ("What a Save Needs, Play It", "4, Enter"),
                     ("Import a Command, Script or Game Log", "I"),
                 ],
             ),

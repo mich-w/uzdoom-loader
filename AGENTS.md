@@ -448,7 +448,7 @@ returned an error.
 
 | Context                       | Keys                                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------- |
-| Everywhere (no popup)         | `1`-`5` tab · `Tab` / `Shift+Tab` cycle Addons → Scan Paths → Console → History → Saves · `Enter`/`Esc` dismiss message · `Ctrl+C` quit |
+| Everywhere (no popup)         | `1`-`5` tab · `Tab` / `Shift+Tab` cycle Addons → Scan Paths → History → Saves → Console · `Enter`/`Esc` dismiss message · `Ctrl+C` quit |
 | Common (all tabs)             | `q` quit · `r` launch (Scan Paths: rescan) · `R` repeat last launch · `Ctrl+Z` undo · `n` save as new profile · `t` stop game · `h` help · `e` launch options · `o` profiles · `i` import · `l` History tab · `m` menu |
 | Addons                        | `↑↓`/`k j` move · `PgUp/PgDn` ±10 · `Home/End`/`g G` first/last · `←/→` collapse/expand · `p` add path |
 |                               | `Enter` expand folder / toggle addon · `Space` toggle addon / whole folder                        |

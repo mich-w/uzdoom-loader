@@ -639,14 +639,14 @@ pub struct AddSuggestion {
 pub enum Tab {
     Addons,
     ScanPaths,
-    Console,
     History,
     Saves,
+    Console,
 }
 
 impl Tab {
     /// In the order of the tab bar; the keys `1`, `2`, ... show them.
-    pub const ALL: [Tab; 5] = [Tab::Addons, Tab::ScanPaths, Tab::Console, Tab::History, Tab::Saves];
+    pub const ALL: [Tab; 5] = [Tab::Addons, Tab::ScanPaths, Tab::History, Tab::Saves, Tab::Console];
 
     fn index(self) -> usize {
         self as usize

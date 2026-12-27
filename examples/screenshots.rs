@@ -156,7 +156,7 @@ fn main() {
     press(&mut app, KeyCode::Char('l'));
     press(&mut app, KeyCode::Down);
     shot(&mut app, &out, "history");
-    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('4'));
     shot(&mut app, &out, "saves");
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);

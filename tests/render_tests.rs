@@ -270,19 +270,16 @@ fn test_no_panic_at_any_size() {
             press(a, KeyCode::Tab);
             press(a, KeyCode::Char('m'));
         }),
-        ("console", |a| {
-            press(a, KeyCode::Tab);
-            press(a, KeyCode::Tab);
-        }),
+        ("console", |a| press(a, KeyCode::Char('5'))),
         ("missing report", |a| open_menu_entry(a, "Check Missing Files")),
         ("launch error", |a| a.show_launch_error("UZDoom exited with exit status: 1".to_string())),
         ("import input", |a| press(a, KeyCode::Char('i'))),
         ("history empty", |a| press(a, KeyCode::Char('l'))),
-        ("saves empty", |a| press(a, KeyCode::Char('5'))),
+        ("saves empty", |a| press(a, KeyCode::Char('4'))),
         ("saves", |a| {
             let (app, _) = app_with_history("no-panic-saves");
             *a = app;
-            press(a, KeyCode::Char('5'));
+            press(a, KeyCode::Char('4'));
         }),
         ("history", |a| {
             press(a, KeyCode::Char('r'));
@@ -291,7 +288,7 @@ fn test_no_panic_at_any_size() {
         ("save inspector", |a| {
             let (app, _) = app_with_history("no-panic");
             *a = app;
-            press(a, KeyCode::Char('5'));
+            press(a, KeyCode::Char('4'));
             press(a, KeyCode::Enter);
         }),
         ("launch warning", |a| {
@@ -1065,12 +1062,12 @@ fn test_history_restores_a_launch_through_the_import_preview() {
 fn test_number_keys_switch_tabs() {
     let mut app = app(config());
     let screen = render(&mut app, 100, 30);
-    assert_shows(&screen, &[" [1]Addons | [2]Mod Folders | [3]Console | [4]History | [5]Saves "]);
+    assert_shows(&screen, &[" [1]Addons | [2]Mod Folders | [3]History | [4]Saves | [5]Console "]);
     for (key, title) in [
         ('2', "Mod Folders (0 folders)"),
-        ('3', "The game's output shows up here"),
-        ('4', "No launches recorded yet"),
-        ('5', "No savegames found"),
+        ('3', "No launches recorded yet"),
+        ('4', "No savegames found"),
+        ('5', "The game's output shows up here"),
         ('1', "Addons (load order"),
     ] {
         press(&mut app, KeyCode::Char(key));
@@ -1081,7 +1078,7 @@ fn test_number_keys_switch_tabs() {
         assert_shows(&render(&mut app, 100, 30), &["Addons (load order"]);
     }
     // Tab goes through all of them, both ways.
-    for title in ["No savegames found", "No launches recorded yet", "The game's output", "Mod Folders (0", "Addons (load"] {
+    for title in ["The game's output", "No savegames found", "No launches recorded yet", "Mod Folders (0", "Addons (load"] {
         press(&mut app, KeyCode::BackTab);
         assert_shows(&render(&mut app, 100, 30), &[title]);
     }
@@ -1091,8 +1088,8 @@ fn test_number_keys_switch_tabs() {
 
     // Where text is typed, a digit is text.
     press(&mut app, KeyCode::Char('/'));
-    press(&mut app, KeyCode::Char('4'));
-    assert_shows(&render(&mut app, 100, 30), &["filter: 4"]);
+    press(&mut app, KeyCode::Char('3'));
+    assert_shows(&render(&mut app, 100, 30), &["filter: 3"]);
 }
 
 #[test]
@@ -1100,19 +1097,19 @@ fn test_narrow_tab_bar_names_only_the_current_tab() {
     let mut app = app(config());
     let screen = render(&mut app, 50, 30);
     assert_shows(&screen, &[" [1]Addons | [2] | [3] | [4] | [5] "]);
-    let (x, y) = find(&screen, "| [4] |");
+    let (x, y) = find(&screen, "| [3] |");
     click_at(&mut app, x + 2, y);
-    assert_shows(&render(&mut app, 50, 30), &[" [1] | [2] | [3] | [4]History | [5] ", "No launches recorded yet"]);
+    assert_shows(&render(&mut app, 50, 30), &[" [1] | [2] | [3]History | [4] | [5] ", "No launches recorded yet"]);
 }
 
 #[test]
 fn test_history_tabs_keep_the_selection_and_show_new_saves() {
     let (mut app, dir) = app_with_history("refresh");
-    press(&mut app, KeyCode::Char('4'));
+    press(&mut app, KeyCode::Char('3'));
     press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Char('5'));
-    assert_shows(&render(&mut app, 130, 30), &["Saves (1 save, newest first)"]);
     press(&mut app, KeyCode::Char('4'));
+    assert_shows(&render(&mut app, 130, 30), &["Saves (1 save, newest first)"]);
+    press(&mut app, KeyCode::Char('3'));
     assert_shows(&render(&mut app, 130, 30), &["Saves made during it: save01.zds"]); // still the older launch
 
     // The newest save stays selected when it was; an older one stays itself.
@@ -1122,7 +1119,7 @@ fn test_history_tabs_keep_the_selection_and_show_new_saves() {
         common::set_mtime(&saves.join(name), time);
     };
     add_save("save02.zds", 1_800_000_700);
-    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('4'));
     let details = |app: &mut App| {
         let screen = render(app, 130, 30);
         screen.lines().find(|l| l.contains("/doom.id.doom2/")).unwrap_or_else(|| panic!("{}", screen)).to_string()
@@ -1130,7 +1127,7 @@ fn test_history_tabs_keep_the_selection_and_show_new_saves() {
     assert!(details(&mut app).contains("save02.zds"));
     press(&mut app, KeyCode::Down);
     add_save("save03.zds", 1_800_000_800);
-    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('4'));
     assert_shows(&render(&mut app, 130, 30), &["Saves (3 saves", "save03.zds"]);
     assert!(details(&mut app).contains("save01.zds"));
 
@@ -1139,7 +1136,7 @@ fn test_history_tabs_keep_the_selection_and_show_new_saves() {
     if render(&mut app, 130, 30).contains("[Launch anyway]") {
         press(&mut app, KeyCode::Enter);
     }
-    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('4'));
     add_save("save04.zds", 1_800_000_900);
     let start = std::time::Instant::now();
     while !render(&mut app, 130, 30).contains("save04.zds") && start.elapsed().as_secs() < 10 {
@@ -1163,12 +1160,12 @@ fn test_saves_are_listed_by_their_name_in_the_game() {
     write("save02.zds", "\\u001cGbefore \\u001c[Red]the boss", 1_800_000_700);
     std::fs::write(saves.join("old.zds"), b"not a zip").unwrap();
     common::set_mtime(&saves.join("old.zds"), 1_800_000_800);
-    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('4'));
     let screen = render(&mut app, 140, 30);
     assert_shows(&screen, &["before the boss   MAP05 - Ruins   save02.zds", "old.zds", "Its name can't be read"]);
     // Overwritten in the game with another name.
     write("save02.zds", "after the boss", 1_800_000_900);
-    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('4'));
     let screen = render(&mut app, 140, 30);
     assert_shows(&screen, &["after the boss   MAP05 - Ruins"]);
     assert!(!screen.contains("before the boss"), "{}", screen);
@@ -1178,7 +1175,7 @@ fn test_saves_are_listed_by_their_name_in_the_game() {
 #[test]
 fn test_menu_of_the_history_tabs() {
     let (mut app, dir) = app_with_history("menu");
-    press(&mut app, KeyCode::Char('4'));
+    press(&mut app, KeyCode::Char('3'));
     open_menu_entry(&mut app, "Restore Setup…");
     assert_shows(&render(&mut app, 130, 34), &["Import Setup", "Read from a launch on"]);
     press(&mut app, KeyCode::Esc);
@@ -1211,7 +1208,7 @@ fn test_launch_is_recorded_in_the_history() {
 fn test_saves_tab_and_save_inspector() {
     let (mut app, dir) = app_with_history("inspector");
     press(&mut app, KeyCode::Char('l'));
-    click_text(&mut app, 130, 34, "[5]Saves");
+    click_text(&mut app, 130, 34, "[4]Saves");
     assert_shows(&render(&mut app, 130, 34), &["test   MAP07 - Test   save01.zds", "doom.id.doom2", "launch ", "\"test\" · MAP07 - Test · Time: 00:01:00", "Made during the launch on"]);
     press(&mut app, KeyCode::Enter);
     let screen = render(&mut app, 124, 40);
@@ -1355,7 +1352,7 @@ fn test_play_save_from_the_launch_warning() {
     assert_eq!(enabled, ["core-1.0.pk3", "guns.pk3"]);
 
     // While it runs, the inspector says why the save can't be started.
-    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('4'));
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter);
     assert_shows(&render(&mut app, 130, 40), &["The game is already running"]);
@@ -1367,7 +1364,7 @@ fn test_play_save_from_the_launch_warning() {
 fn test_play_save_without_its_launch_uses_the_needed_files() {
     let (mut app, dir) = app_with_playable_save("no-launch");
     std::fs::remove_file(dir.join("launches.json")).unwrap();
-    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('4'));
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter); // Play this save
     assert_shows(&render(&mut app, 200, 30), &["launched with 2 addons, loading save01.zds"]);
@@ -1376,7 +1373,7 @@ fn test_play_save_without_its_launch_uses_the_needed_files() {
     // Its version of core is gone: nothing would load the save, so there is no Play button.
     let (mut app, dir2) = app_with_playable_save("incomplete");
     std::fs::remove_file(dir2.join("mods/core-1.0.pk3")).unwrap();
-    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('4'));
     press(&mut app, KeyCode::Enter);
     let screen = render(&mut app, 130, 40);
     assert_shows(&screen, &["≠ CORE", "[Use these addons]"]);
@@ -1734,7 +1731,7 @@ fn test_clashing_addons_are_marked_in_the_tree() {
 #[test]
 fn test_empty_console_says_how_to_launch() {
     let mut app = app(config());
-    press(&mut app, KeyCode::Char('3'));
+    press(&mut app, KeyCode::Char('5'));
     assert_shows(&render(&mut app, 100, 24), &["Press [R] to launch it"]);
     press(&mut app, KeyCode::Char('r'));
     assert!(!render(&mut app, 100, 24).contains("Press [R] to launch it"));
