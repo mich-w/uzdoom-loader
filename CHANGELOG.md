@@ -15,6 +15,7 @@
   check of the last save before playing, looking for new addons at startup, path suggestions and the mouse.
 - `/` filters the *History* and *Saves* tabs too: by name, level, date, profile or an addon the launch had.
 - Without an IWAD in Launch Options, the top bar and Launch Options name the game the engine will run: the one last picked in it.
+- Messages show how to close them: `[Esc]Close [x]` in the corner.
 - The version is shown on the right of the top bar.
 - The number keys `1` to `5` switch tabs, and the tab bar shows them. On narrow terminals it names only the current tab.
 

@@ -317,11 +317,19 @@ impl App {
         if !self.message.is_empty() {
             self.add_click(chunks[1], ClickTarget::DismissMessage);
             let compact = chunks[1].height < MESSAGE_HEIGHT;
-            let text = if compact { format!(" {}", self.message) } else { self.message.clone() };
-            let msg = Paragraph::new(text)
-                .block(if compact { Block::default() } else { Block::default().borders(Borders::ALL).title(" Message ") })
-                .style(Style::reset().fg(COLOR_MESSAGE_TEXT));
-            f.render_widget(msg, chunks[1]);
+            // A click anywhere on the message closes it. Esc belongs to a text field while one is being typed in.
+            let typing = self.is_add_mode() || self.filter_cursor.is_some();
+            let close = Self::styled_title(if typing { " [x] " } else { " [Esc]Close [x] " });
+            let style = Style::reset().fg(COLOR_MESSAGE_TEXT);
+            if compact {
+                let close_width = (close.width() as u16).min(chunks[1].width);
+                let [text, corner] = Layout::horizontal([Constraint::Min(0), Constraint::Length(close_width)]).areas(chunks[1]);
+                f.render_widget(Paragraph::new(format!(" {}", self.message)).style(style), text);
+                f.render_widget(Paragraph::new(close), corner);
+                return;
+            }
+            let block = Block::default().borders(Borders::ALL).title(" Message ").title(close.right_aligned());
+            f.render_widget(Paragraph::new(self.message.clone()).block(block).style(style), chunks[1]);
         }
     }
 

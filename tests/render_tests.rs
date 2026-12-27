@@ -2517,3 +2517,19 @@ fn test_app_settings_after_launch_and_save_check() {
         assert_eq!(app.is_running(), runs_on, "{}", exec);
     }
 }
+
+#[test]
+fn test_message_shows_how_to_close_it() {
+    let mut app = app(config());
+    undo(&mut app); // "Nothing to undo."
+    for height in [30, 14] {
+        assert_shows(&render(&mut app, 100, height), &["Nothing to undo.", "[Esc]Close [x]"]);
+    }
+    // While typing, Esc is for the text field.
+    press(&mut app, KeyCode::Char('/'));
+    let screen = render(&mut app, 100, 30);
+    assert!(screen.contains(" [x]┐") && !screen.contains("[Esc]Close"), "{}", screen);
+    press(&mut app, KeyCode::Enter);
+    click_text(&mut app, 100, 30, "[Esc]Close [x]");
+    assert!(!render(&mut app, 100, 30).contains("Nothing to undo."));
+}
