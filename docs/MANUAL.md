@@ -83,9 +83,9 @@ press `Enter` to get that setup back through the same preview as Import.
 ## Which addons does a save need?
 
 For saves made before the history existed (or by a game started some other way), the **Saves** tab
-(`4`) lists every savegame, newest first, with the name you gave it in the game and its level; `Enter` reads what
-it needs from the save itself. While the game runs, new
-saves show up in both tabs by themselves.
+(`4`) lists every savegame, newest first, with the name you gave it in the game and its level. `R` plays the
+selected one with the addons it needs; `Enter` shows what those are, read from the save itself. While the game
+runs, new saves show up in both tabs by themselves.
 
 ![Saves tab: savegames with their names, levels and launches](screenshots/saves.png)
 
@@ -98,9 +98,10 @@ Import preview; **Restore its launch** does the same with the recorded launch, w
 The engine also refuses a save with weapons, monsters or items it doesn't know, so addons without ACS that
 define some of the save's objects are listed too. Others (sounds, textures, most HUDs) don't matter.
 
-**Play this save** does it in one step: it makes the save's setup the current one (its recorded launch,
-or else the files it needs) and starts the game right in the save. The button is there when everything
-the save needs was found. New saves go to the same folder as the played one. It works in UZDoom and in
+**Play this save** (or `R` in the list) does it in one step: it makes the save's setup the current one and starts
+the game right in the save. That setup is its recorded launch, else your current one if the save loads with
+it, else just the files the save needs; `Ctrl+Z` brings back the one you had. The button is there when everything
+the save needs was found; `R` opens the inspector when something is missing. New saves go to the same folder as the played one. It works in UZDoom and in
 GZDoom 4.11 or newer; older versions expect `-loadgame` in another form.
 
 ![Save inspector: the save's ACS modules, where each one is, and the files to load](screenshots/savegame.png)
@@ -121,7 +122,7 @@ launches. **Launch anyway** goes on; it won't ask again for the same addons unti
 | Everywhere      | `1`-`5` or `Tab` / `Shift+Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
 | Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details pane · `Shift+V` scroll in it · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove · `P` add path |
 | Mod Folders     | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current             |
-| History, Saves  | `↑↓` `PgUp/PgDn` `Home/End` select · `Enter` or double-click restore the launch / inspect the save |
+| History, Saves  | `↑↓` `PgUp/PgDn` `Home/End` select · `Enter` or double-click restore the launch / inspect the save · Saves: `R` play the selected save |
 | Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |
 
 `H` shows the full list.

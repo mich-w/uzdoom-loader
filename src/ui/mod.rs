@@ -739,6 +739,8 @@ pub enum MenuAction {
     DeselectAll,
     Delete,
     LaunchDoom,
+    /// Play the save selected on the Saves tab.
+    PlaySave,
     Relaunch,
     Details,
     Undo,
@@ -763,7 +765,11 @@ impl MenuAction {
     /// The group it is listed under in the command menu.
     pub fn group(self) -> &'static str {
         match self {
-            MenuAction::LaunchDoom | MenuAction::Relaunch | MenuAction::LaunchConfig | MenuAction::StopGame => "Play",
+            MenuAction::LaunchDoom
+            | MenuAction::PlaySave
+            | MenuAction::Relaunch
+            | MenuAction::LaunchConfig
+            | MenuAction::StopGame => "Play",
             MenuAction::ToggleSelection
             | MenuAction::MoveUp
             | MenuAction::MoveDown

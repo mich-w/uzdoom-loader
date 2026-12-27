@@ -21,6 +21,8 @@ pub(super) enum AfterReading {
     Launch,
     /// Open the inspector for the save selected on the Saves tab.
     InspectSave,
+    /// Play that save, or show in the inspector why it can't be.
+    PlaySave,
 }
 
 impl App {
@@ -51,7 +53,8 @@ impl App {
     fn go_on(&mut self, then: AfterReading) {
         match then {
             AfterReading::Launch => self.launch_or_warn_now(),
-            AfterReading::InspectSave => self.inspect_save_now(),
+            AfterReading::InspectSave => self.inspect_save_now(false),
+            AfterReading::PlaySave => self.inspect_save_now(true),
         }
     }
 
@@ -85,7 +88,7 @@ impl App {
         };
         let what = match checking.then {
             AfterReading::Launch => "Checking whether your last save loads with these addons…",
-            AfterReading::InspectSave => "Checking which addons the save needs…",
+            AfterReading::InspectSave | AfterReading::PlaySave => "Checking which addons the save needs…",
         };
         let progress = format!("{} of {} addons read", checking.done.load(Ordering::SeqCst), checking.total);
         let rect = f.area().centered(Constraint::Length(CHECKING_WIDTH), Constraint::Length(4));

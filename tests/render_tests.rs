@@ -1178,7 +1178,7 @@ fn test_history_tabs_keep_the_selection_and_show_new_saves() {
     assert!(details(&mut app).contains("save01.zds"));
 
     // While the game runs, the list follows the folder by itself.
-    press(&mut app, KeyCode::Char('r'));
+    open_menu_entry(&mut app, "Play Current Setup");
     if render(&mut app, 130, 30).contains("[Launch anyway]") {
         press(&mut app, KeyCode::Enter);
     }
@@ -1432,6 +1432,56 @@ fn test_play_save_from_the_launch_warning() {
     press(&mut app, KeyCode::Enter);
     assert_shows(&render(&mut app, 130, 40), &["The game is already running"]);
     assert_eq!(app.launches().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_r_on_the_saves_tab_plays_the_selected_save() {
+    let (mut app, dir) = app_with_playable_save("r-key");
+    press(&mut app, KeyCode::Char('4'));
+    assert_shows(&render(&mut app, 130, 30), &["[R]Play this save", "R plays it with those addons"]);
+    press(&mut app, KeyCode::Char('r'));
+    assert_shows(
+        &render(&mut app, WIDE, 30),
+        &["launched with 2 addons, loading save01.zds", "Your addons were switched to the save's (Ctrl+Z: back)"],
+    );
+    press(&mut app, KeyCode::Char('4'));
+    press(&mut app, KeyCode::Char('r'));
+    assert_shows(&render(&mut app, 130, 30), &["The game is already running"]);
+    assert_eq!(app.launches().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Something is missing: the inspector says what, and nothing starts.
+    let (mut app, dir) = app_with_playable_save("r-key-missing");
+    std::fs::remove_file(dir.join("mods/core-1.0.pk3")).unwrap();
+    press(&mut app, KeyCode::Char('4'));
+    press(&mut app, KeyCode::Char('r'));
+    assert_shows(&render(&mut app, 130, 40), &["≠ CORE", "Can't be played yet: some of what it needs"]);
+    assert_eq!(app.launches().len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // The menu still has the current setup.
+    let (mut app, dir) = app_with_playable_save("r-key-menu");
+    press(&mut app, KeyCode::Char('4'));
+    open_menu_entry(&mut app, "Play Current Setup");
+    assert_shows(&render(&mut app, 130, 40), &["Your last save won't load"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_play_save_keeps_a_current_setup_that_loads_it() {
+    let (mut app, dir) = app_with_playable_save("keep");
+    std::fs::remove_file(dir.join("launches.json")).unwrap();
+    common::write_zip(&dir.join("mods/sounds.pk3"), &[("sounds/x.ogg", b"x", false)]);
+    open_menu_entry(&mut app, "Rescan Mod Folders");
+    open_menu_entry(&mut app, "Enable All");
+    let y = render(&mut app, 100, 30).lines().position(|l| l.contains("[x] core-1.1.pk3")).unwrap();
+    click_at(&mut app, 5, y as u16); // off: only the save's version of core
+    press(&mut app, KeyCode::Char('4'));
+    press(&mut app, KeyCode::Char('r'));
+    let screen = render(&mut app, WIDE, 30);
+    assert_shows(&screen, &["launched with 3 addons, loading save01.zds"]);
+    assert!(!screen.contains("were switched"), "{}", screen);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

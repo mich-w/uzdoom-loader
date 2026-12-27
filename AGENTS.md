@@ -325,7 +325,7 @@ savegame", checked with UZDoom 5.0.4), so files defining classes of `SaveGame::c
 (`addon_classes()`: ZScript/DECORATE definitions) are in `needed` too, listed in `classes`. Classes no file
 defines are taken for the engine's own. The Search button runs `search_libraries()` in a thread over `search_roots()` (each scan path's
 parent folder, unless that is `/`, home or a drive root) and re-inspects with what it found.
-"Play this save" (`SavePopup::play`, set by `App::play_setup`; no button when it is `None`) uses the recorded
+"Play this save" (also `r` on the Saves tab, `action_play_selected_save`; `SavePopup::play`, set by `App::play_setup`; no button when it is `None`) uses the recorded
 launch if its files still fit the save, else `needed` when `SaveReport::complete()`; it applies the setup and calls
 `start_game(Some(save))`. `LaunchCommand::build()` then adds `-savedir <folder> -loadgame <name>`: UZDoom and
 GZDoom 4.11+ look the name up in the save folder and don't take a path. Skill, warp and post args that
@@ -470,7 +470,7 @@ returned an error.
 | Profiles (`o`)                | `↑↓` select · `Enter` load · `n` new from current · `u` update · `r` rename · `Delete`×2 delete · `Esc` close |
 | Launch Error popup            | `↑↓`/`k j` `PgUp/PgDn` `g/G` scroll · wheel · `Enter`/`Esc` close                                |
 | Missing report                | `r` rescan · `c` clear missing · `i`/`Esc` ignore (both cancel a running scan first) · `←→` · `Enter` |
-| History, Saves                | `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` / double-click restore launch / inspect save    |
+| History, Saves                | `↑↓`/`k j` `PgUp/PgDn` `Home/End` select · `Enter` / double-click restore launch / inspect save · Saves: `r` play the save |
 | Save inspector                | `Tab`/`←→` button · `Enter` run · `↑↓` `PgUp/PgDn` `g` scroll · `Esc` stop search / back      |
 | Launch warning                | `←→`/`Tab` button · `Enter` run (Launch anyway / Inspect save / Cancel) · `Esc` cancel            |
 | Import (`i`)                  | type/paste a command or script/log path · `Enter` read · preview: type profile name · `Tab` button · `Enter` run · `↑↓` `PgUp/PgDn` scroll · `Esc` back |

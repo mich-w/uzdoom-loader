@@ -309,12 +309,18 @@ pub fn footer_history(saves: bool, count: usize, running: bool) -> Footer {
     } else {
         (plural(count, "launch", "launches"), "[Enter]Restore setup")
     };
+    let play = match (saves, count) {
+        _ if running => ("[T]Stop", 2),
+        (true, 1..) => ("[R]Play this save", 1),
+        (false, 1..) => ("[R]Play current setup", 3),
+        _ => ("[R]Play", 2),
+    };
     let mut hints = Vec::new();
     if count > 0 {
         hints.push((enter, 1));
     }
     hints.extend([
-        if running { ("[T]Stop", 2) } else { ("[R]Play", 2) },
+        play,
         ("[m]Menu", 0),
         ("[Tab]Switch", 3),
         ("[H]elp", 0),

@@ -814,6 +814,17 @@ pub fn load_problems(save: &SaveGame, enabled: &[PathBuf], launch: Option<&Launc
     lines
 }
 
+/// Whether the save of a `complete` report loads with the `enabled` addons (in load order): all it needs is among
+/// them, the ones with its modules in the order it has them, and nothing adds other modules.
+pub fn loads_with(report: &SaveReport, enabled: &[PathBuf]) -> bool {
+    let place = |file: &PathBuf| enabled.iter().position(|e| e == file);
+    let without_modules = |file: &PathBuf| addon_scripts(file).libraries().is_empty();
+    report.needed.iter().all(|file| place(file).is_some())
+        && report.needed.iter().filter(|file| !without_modules(file)).is_sorted_by_key(place)
+        && report.extra.is_empty()
+        && load_problems(&report.save, enabled, None, &[]).is_empty()
+}
+
 /// Progress of `search_libraries`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SearchEvent {

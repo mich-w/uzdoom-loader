@@ -64,6 +64,7 @@ impl App {
             MenuAction::DeselectAll => self.action_deselect_all(),
             MenuAction::Delete => self.action_delete(),
             MenuAction::LaunchDoom => self.action_launch_doom(),
+            MenuAction::PlaySave => self.action_play_selected_save(),
             MenuAction::Relaunch => self.action_relaunch(),
             MenuAction::Details => self.action_details(),
             MenuAction::Undo => self.action_undo(),
@@ -479,14 +480,27 @@ impl App {
 
     /// The save inspector for the save selected on the Saves tab, once the addons are read.
     pub(super) fn open_save_inspector(&mut self) {
+        self.read_for_selected_save(AfterReading::InspectSave);
+    }
+
+    /// Play the save selected on the Saves tab with the addons it needs; the inspector opens when some are missing.
+    pub(super) fn action_play_selected_save(&mut self) {
+        if self.game.is_some() || self.history_lists.selected_save().is_none() {
+            return self.action_launch_doom(); // says that it is running
+        }
+        self.read_for_selected_save(AfterReading::PlaySave);
+    }
+
+    fn read_for_selected_save(&mut self, then: AfterReading) {
         let Some((_, launch)) = self.history_lists.selected_save() else {
             return;
         };
         let made_with = launch.map(|i| self.history_lists.launches[i].addons.iter().map(PathBuf::from).collect());
-        self.after_reading(AfterReading::InspectSave, made_with.unwrap_or_default());
+        self.after_reading(then, made_with.unwrap_or_default());
     }
 
-    pub(super) fn inspect_save_now(&mut self) {
+    /// Open the inspector for the selected save, or start the game in the save (`play`) if its addons are all there.
+    pub(super) fn inspect_save_now(&mut self, play: bool) {
         let Some((save, launch)) = self.history_lists.selected_save() else {
             return;
         };
@@ -495,7 +509,7 @@ impl App {
             Ok(game) => {
                 let report = crate::savegame::inspect(game, &self.config, &[]);
                 self.save_view = ScrollText::default();
-                self.popup = Some(Popup::Save(Box::new(SavePopup {
+                let mut popup = Box::new(SavePopup {
                     play: self.play_setup(&report, launch.as_ref()),
                     report,
                     launch,
@@ -503,7 +517,14 @@ impl App {
                     search: None,
                     button: 0,
                     status: None,
-                })));
+                });
+                if play && popup.play.is_some() {
+                    return self.play_save(popup);
+                }
+                if play {
+                    popup.status = Some("Can't be played yet: some of what it needs isn't among your addons.".to_string());
+                }
+                self.popup = Some(Popup::Save(popup));
             }
             Err(e) => self.message = format!("Can't read the save: {}", e),
         }
@@ -521,7 +542,8 @@ impl App {
     }
 
     /// The setup to play a save with: the one of the launch it was made during if its addons are still
-    /// there and unchanged, else the files the save needs if all were found.
+    /// there and unchanged, else the current one if the save loads with it, else the files the save needs if
+    /// all were found.
     fn play_setup(
         &self,
         report: &crate::savegame::SaveReport,
@@ -535,7 +557,20 @@ impl App {
                 return Some(self.launch_setup(launch));
             }
         }
-        report.complete().then(|| crate::savegame::to_imported(report, &self.known_iwads()))
+        let needed = report.complete().then(|| crate::savegame::to_imported(report, &self.known_iwads()))?;
+        let enabled: Vec<PathBuf> = self.config.get_ordered_enabled().into_iter().map(|(_, p)| p).collect();
+        if crate::savegame::loads_with(report, &enabled) {
+            // Keep the addons that don't matter to the save (sounds, textures) and the launch options.
+            let mut setup = self.launch_setup(&crate::history::Launch {
+                executable: self.game_exec(),
+                settings: self.config.settings.clone(),
+                addons: enabled.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+                ..Default::default()
+            });
+            setup.iwad = needed.iwad.or(setup.iwad);
+            return Some(setup);
+        }
+        Some(needed)
     }
 
     /// "Play this save": make its setup the current one and start the game in it. When it can't start,
@@ -558,12 +593,16 @@ impl App {
             self.popup = Some(Popup::Save(popup));
             return;
         }
+        let before = self.config.get_ordered_enabled();
         if let Err(e) = self.load_setup(&setup, "load the save's setup") {
             popup.status = Some(format!("Not launched, can't use {}", e));
             self.popup = Some(Popup::Save(popup));
             return;
         }
         self.start_game(Some(&save));
+        if self.game.is_some() && self.config.get_ordered_enabled() != before {
+            self.message.push_str(". Your addons were switched to the save's (Ctrl+Z: back)");
+        }
     }
 
     /// Run a launch warning button.
@@ -959,11 +998,18 @@ impl App {
 
     /// Command menu for the current tab (the Scan Paths tab has its own folder menu).
     pub fn get_menu_commands(&self) -> Vec<(&'static str, &'static str, MenuAction)> {
-        let mut commands = vec![
-            ("Play", "R   ", MenuAction::LaunchDoom),
+        // On the Saves tab R plays the selected save.
+        let play_save = self.current_tab == Tab::Saves && self.history_lists.selected_save().is_some();
+        let mut commands = if play_save { vec![("Play This Save", "R   ", MenuAction::PlaySave)] } else { Vec::new() };
+        commands.extend([
+            if play_save {
+                ("Play Current Setup", "    ", MenuAction::LaunchDoom)
+            } else {
+                ("Play", "R   ", MenuAction::LaunchDoom)
+            },
             ("Repeat Last Launch", "Shift+R", MenuAction::Relaunch),
             ("Launch Options", "E   ", MenuAction::LaunchConfig),
-        ];
+        ]);
         if self.game.is_some() {
             commands.push(("Stop Game", "T   ", MenuAction::StopGame));
         }
@@ -1061,7 +1107,8 @@ impl App {
                 "Saves",
                 vec![
                     ("Launch History, Restore a Launch", "3 / L, Enter"),
-                    ("What a Save Needs, Play It", "4, Enter"),
+                    ("Play the Selected Save", "4, R"),
+                    ("What a Save Needs", "4, Enter"),
                     ("Import a Command, Script or Game Log", "I"),
                 ],
             ),

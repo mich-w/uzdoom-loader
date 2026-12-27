@@ -113,8 +113,11 @@ impl App {
         }
     }
 
-    /// History and Saves tabs: `Enter` restores a launch or inspects a save.
+    /// History and Saves tabs: `Enter` restores a launch or inspects a save, which `r` plays.
     pub(super) fn handle_history_key(&mut self, key: KeyCode) {
+        if key == KeyCode::Char('r') && self.current_tab == Tab::Saves {
+            return self.action_play_selected_save();
+        }
         let (count, state) = self.history_list();
         let row = state.selected().unwrap_or(0);
         let row = match key {
@@ -263,12 +266,12 @@ impl App {
         let details = lists.selected_save().map(|(s, launch)| {
             let launch = match launch {
                 Some(i) => format!(
-                    "Made during the launch on {} ({}): Enter shows what it needs, and can restore that launch.",
+                    "Made during the launch on {} ({}): R plays it with those addons, Enter shows what it needs.",
                     crate::history::format_time(lists.launches[i].started),
                     count_of(lists.launches[i].addons.len(), "addon")
                 ),
                 None => "No recorded launch (made before the history started, or by a game started elsewhere): \
-                         Enter reads which addons it needs from the save itself."
+                         R plays it with the addons it needs, which Enter shows. They are read from the save itself."
                     .to_string(),
             };
             let summary = match lists.summary(s) {

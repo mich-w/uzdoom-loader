@@ -6,6 +6,8 @@
 - The launch history and the savegames are tabs of their own, *History* and *Saves*, instead of a popup. *Console* stays the
   last tab. New saves show up in them while the game runs.
 - Saves are listed by their name in the game, with the level and the time played, not just by file name.
+- `R` on the *Saves* tab plays the selected save with the addons it needs (it used to start the current setup, whatever
+  was selected). When some are missing, the save inspector says which.
 - *Rescan Mod Folders* in the menu (`M`) of the addon list, to pick up new files without going to the *Mod Folders* tab.
 - The number keys `1` to `5` switch tabs, and the tab bar shows them. On narrow terminals it names only the current tab.
 
