@@ -374,5 +374,10 @@ pub const CHECKING_GRACE_MS: u64 = 100;
 /// Width of that popup.
 pub const CHECKING_WIDTH: u16 = 60;
 
+/// Width of the question before mod folders are removed.
+pub const REMOVE_WIDTH: u16 = 84;
+/// Folders named in it; the rest are counted.
+pub const REMOVE_MAX_FOLDERS: usize = 5;
+
 /// How often the save inspector's folder search reports progress.
 pub const SAVE_SEARCH_PROGRESS_MS: u128 = 100;

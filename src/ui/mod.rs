@@ -40,7 +40,7 @@ use crate::types::{
     DETAILS_BESIDE_MIN_WIDTH, DETAILS_LABEL_WIDTH, DETAILS_READING, IMPORT_POPUP_WIDTH, LAUNCH_CHECK_MAX_SAVES, LAUNCH_WARNING_MAX_PROBLEMS, LAUNCH_WARNING_WIDTH, MODIFIER_REVERSED, UNDO_MAX_STEPS, MOUSE_DOUBLE_CLICK_MS, TREE_ARROW_WIDTH, DRAG_SCROLL_MS, DROP_LINE_LABEL, TIP_ORDER, TITLE_ADDONS, FooterItem, TIP_NONE_ENABLED, longest_fitting, WELCOME_CHECK_MS, TREE_CHECKBOX, SCAN_CHECKBOX, PAGE_JUMP_ITEMS,
     AUTOSAVE_INTERVAL_MS, MOUSE_SCROLL_LINES, REPORT_HEIGHT_PERCENT, REPORT_WIDTH_PERCENT,
     TAB_BAR_HEIGHT, TITLE_PADDING, TUI_POLL_INTERVAL_MS, LAUNCH_ERROR_TAIL_LINES, HISTORY_REFRESH_MS,
-    HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS, CHECKING_GRACE_MS, CHECKING_WIDTH,
+    HISTORY_DETAILS_HEIGHT, SAVE_SEARCH_PROGRESS_MS, CHECKING_GRACE_MS, CHECKING_WIDTH, REMOVE_WIDTH, REMOVE_MAX_FOLDERS,
 };
 
 use tracing::info;
@@ -186,6 +186,8 @@ pub enum Popup {
     LaunchError,
     /// Clear Config confirmation with the selected option (see `CLEAR_OPTIONS`).
     ClearConfirm(usize),
+    /// Before removing whole mod folders from the list.
+    ConfirmRemove(ConfirmRemove),
     Profiles(ProfilesPopup),
     LaunchOptions(LaunchOptionsEdit),
     /// Add Addon/Folder (Addons tab) or Add Folder (Scan Paths, `folders_only`).
@@ -199,6 +201,17 @@ pub enum Popup {
     /// Reading the addons for a check against a save.
     Checking(Checking),
 }
+
+/// Mod folders about to be removed with their addons.
+#[derive(Debug, Clone)]
+pub struct ConfirmRemove {
+    pub folders: Vec<String>,
+    /// The selected button (`REMOVE_BUTTONS`).
+    pub button: usize,
+}
+
+pub const REMOVE_BUTTONS: [&str; 2] = ["Remove", "Cancel"];
+pub const REMOVE_CANCEL: usize = 1;
 
 /// The newest save and why it wouldn't load with what is about to be launched.
 #[derive(Debug, Clone)]
@@ -446,6 +459,8 @@ pub enum ClickTarget {
     LaunchArrow(usize, KeyCode),
     LaunchButton(usize),
     ClearOption(usize),
+    /// Button of the mod folder removal (index into `REMOVE_BUTTONS`).
+    RemoveButton(usize),
     ImportButton(usize),
     Scrollbar(ScrollTarget),
 }

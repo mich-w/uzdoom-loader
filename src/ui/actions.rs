@@ -256,6 +256,10 @@ impl App {
 
     pub(super) fn action_delete(&mut self) {
         match self.current_item() {
+            // A whole mod folder: ask first.
+            Some(TreeItem::Folder { name, .. }) if !self.is_filtering() && self.config.folders.contains_key(&name) => {
+                return self.ask_to_remove(vec![name]);
+            }
             Some(TreeItem::Folder { name, .. }) => self.remember(format!("delete {}", display_path(&name))),
             Some(TreeItem::File { label, .. }) => self.remember(format!("delete {}", label)),
             None => {}
@@ -271,13 +275,8 @@ impl App {
                 format!("Deleted {} matching addon{} from {} (Ctrl+Z undoes)", keys.len(), plural_s(keys.len()), name)
             }
             Some(TreeItem::Folder { name, .. }) => {
-                let was_scan_path = self.config.folders.contains_key(&name);
                 self.config.delete_folder(&name);
-                if was_scan_path {
-                    format!("Removed mod folder {} and its addons (Ctrl+Z undoes)", name)
-                } else {
-                    format!("Deleted folder {} (Ctrl+Z undoes)", name)
-                }
+                format!("Deleted folder {} (Ctrl+Z undoes)", name)
             }
             Some(TreeItem::File { name, .. }) => {
                 self.config.delete_addon(&name);

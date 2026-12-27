@@ -673,7 +673,7 @@ impl App {
         }
     }
 
-    /// Remove the checked scan paths, or the one under the cursor when none is checked.
+    /// Ask before removing the checked scan paths, or the one under the cursor when none is checked.
     pub(super) fn remove_scan_paths(&mut self) {
         let checked: Vec<String> = self
             .config
@@ -687,7 +687,21 @@ impl App {
         } else {
             checked
         };
-        if targets.is_empty() {
+        self.ask_to_remove(targets);
+    }
+
+    pub(super) fn ask_to_remove(&mut self, folders: Vec<String>) {
+        if !folders.is_empty() {
+            self.popup = Some(Popup::ConfirmRemove(ConfirmRemove { folders, button: REMOVE_CANCEL }));
+        }
+    }
+
+    /// Run a button of the question: remove the mod folders with their addons, or don't.
+    pub(super) fn confirm_remove_button(&mut self, button: usize) {
+        let Some(Popup::ConfirmRemove(ConfirmRemove { folders: targets, .. })) = self.popup.take() else {
+            return;
+        };
+        if button == REMOVE_CANCEL {
             return;
         }
         self.remember(match targets.as_slice() {
@@ -700,8 +714,8 @@ impl App {
         }
         let removed_addons = before - self.config.addons.len();
         self.message = match targets.as_slice() {
-            [one] => format!("Removed mod folder {} ({})", one, count_of(removed_addons, "addon")),
-            many => format!("Removed {} mod folders ({})", many.len(), count_of(removed_addons, "addon")),
+            [one] => format!("Removed mod folder {} ({}; Ctrl+Z undoes)", display_path(one), count_of(removed_addons, "addon")),
+            many => format!("Removed {} mod folders ({}; Ctrl+Z undoes)", many.len(), count_of(removed_addons, "addon")),
         };
         self.scan_selected = self.scan_selected.min(self.config.folders.len().saturating_sub(1));
     }

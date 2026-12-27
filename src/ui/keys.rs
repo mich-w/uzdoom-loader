@@ -52,6 +52,7 @@ impl App {
             Some(Popup::LaunchError) => return self.handle_launch_error_key(key),
             Some(Popup::LaunchOptions(_)) => return self.handle_launch_config_key(event),
             Some(Popup::ClearConfirm(selected)) => return self.handle_clear_confirm_key(key, *selected),
+            Some(Popup::ConfirmRemove(_)) => return self.handle_confirm_remove_key(key),
             Some(Popup::Profiles(_)) => return self.handle_profiles_key(event),
             Some(Popup::Help) => return self.handle_help_key(key),
             Some(Popup::MissingReport) => return self.handle_missing_report_key(key),
@@ -477,6 +478,25 @@ impl App {
         }
     }
 
+    /// `Delete` again removes, like the Remove button.
+    fn handle_confirm_remove_key(&mut self, key: KeyCode) {
+        let Some(Popup::ConfirmRemove(confirm)) = self.popup.as_mut() else {
+            return;
+        };
+        let count = REMOVE_BUTTONS.len();
+        match key {
+            KeyCode::Esc => self.popup = None,
+            KeyCode::Delete => self.confirm_remove_button(0),
+            KeyCode::Enter => {
+                let button = confirm.button;
+                self.confirm_remove_button(button);
+            }
+            KeyCode::Left | KeyCode::Up | KeyCode::BackTab => confirm.button = (confirm.button + count - 1) % count,
+            KeyCode::Right | KeyCode::Down | KeyCode::Tab => confirm.button = (confirm.button + 1) % count,
+            _ => {}
+        }
+    }
+
     fn handle_clear_confirm_key(&mut self, key: KeyCode, selected: usize) {
         let count = CLEAR_OPTIONS.len();
         match key {
@@ -876,6 +896,7 @@ impl App {
                 self.close_launch_config(button == 0);
             }
             ClickTarget::ClearOption(option) => self.clear_config(option),
+            ClickTarget::RemoveButton(button) => self.confirm_remove_button(button),
             ClickTarget::ImportButton(button) => {
                 if let Some(Popup::Import(popup)) = self.popup.as_mut() {
                     popup.button = button;

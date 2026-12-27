@@ -201,7 +201,7 @@ Things that are easy to get wrong:
   would launch (enabled keys in order + launch options) and drives the `*` in the header.
 - **Deleting.** `delete_addon` / `delete_folder` (tree) record files under a scan path in
   `excluded_paths`, so the next rescan doesn't re-add them. Deleting a tree folder that *is* a scan path
-  calls `remove_scan_path`, which drops every addon under it recursively. Adding a folder explicitly
+  asks first (`Popup::ConfirmRemove`, like the Scan Paths tab), then calls `remove_scan_path`, which drops every addon under it recursively. Adding a folder explicitly
   (`add_folders`) clears exclusions under it; adding a file (`add_files`) clears only that file's.
 - **File types.** `types::ADDON_EXTENSIONS`. A scan takes a `.zip` only if `contents::is_mod_zip()`; adding one by
   hand takes any. `PATCH_EXTENSIONS` (`.deh`, `.bex`) go after `-deh` instead of `-file`. `.pk7` (7z) can be loaded

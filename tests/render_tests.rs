@@ -275,6 +275,13 @@ fn test_no_panic_at_any_size() {
         ("launch options", |a| press(a, KeyCode::Char('e'))),
         ("profiles", |a| press(a, KeyCode::Char('o'))),
         ("clear confirm", |a| open_clear_confirm(a)),
+        ("remove folders", |a| {
+            let (app, _) = app_with_history("no-panic-remove");
+            *a = app;
+            press(a, KeyCode::Char('2'));
+            press(a, KeyCode::Delete);
+            assert_shows(&render(a, 100, 30), &["Remove this mod folder"]);
+        }),
         ("profile name", |a| {
             press(a, KeyCode::Char('o'));
             press(a, KeyCode::Char('n'));
@@ -1667,6 +1674,7 @@ fn test_undo_brings_back_each_change_in_turn() {
     // Removing a scan path takes its addons along; both come back.
     press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Delete);
+    press(&mut app, KeyCode::Delete); // asks first
     assert!(app.config().addons.is_empty() && app.config().folders.is_empty());
     undo(&mut app);
     assert_eq!(setup_of(&app), start);
@@ -1690,6 +1698,32 @@ fn test_undo_skips_changes_without_effect_and_restores_launch_options() {
     assert_eq!(app.config().settings.skill, Some(1));
     undo(&mut app);
     assert_eq!(app.config().settings.skill, None);
+}
+
+#[test]
+fn test_removing_a_mod_folder_asks_first() {
+    let mut config = config();
+    config.folders.insert("/doom/mods".to_string(), uzdoom_loader::config::FolderInfo { expanded: true, selected: false });
+    let mut app = app(config);
+    press(&mut app, KeyCode::Delete); // on the header of the mod folder
+    assert_shows(
+        &render(&mut app, 100, 30),
+        &["Remove this mod folder from the list?", "/doom/mods", "3 addons (2 enabled) will go with it. The files stay on the disk."],
+    );
+    press(&mut app, KeyCode::Enter); // Cancel is preselected
+    assert_eq!(app.config().addons.len(), 3);
+    press(&mut app, KeyCode::Delete);
+    press(&mut app, KeyCode::Delete); // again: remove
+    assert!(app.config().addons.is_empty() && app.config().folders.is_empty());
+    assert_shows(&render(&mut app, 120, 30), &["Removed mod folder /doom/mods (3 addons; Ctrl+Z undoes)"]);
+    undo(&mut app);
+    assert_eq!(app.config().addons.len(), 3);
+
+    // The Mod Folders tab asks too.
+    press(&mut app, KeyCode::Char('2'));
+    press(&mut app, KeyCode::Delete);
+    click_text(&mut app, 100, 30, "[Remove]");
+    assert!(app.config().folders.is_empty());
 }
 
 #[test]

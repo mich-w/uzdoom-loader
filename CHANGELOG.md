@@ -16,6 +16,7 @@
   `/media/games/doom/KETX/SOUNDS`), so they are easy to tell apart. The one under the cursor shows its full path.
 - Play and the save inspector no longer freeze the app while they read big addons: these are read once, several at a
   time, and a popup shows the progress if it takes a moment.
+- Removing a whole mod folder with `Delete` asks first (`Delete` again confirms).
 - After loading a setup from the *History* or *Saves* tab, the addon list is shown.
 
 ## 0.4.0 (2026-12-26)

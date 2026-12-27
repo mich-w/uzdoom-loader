@@ -154,6 +154,7 @@ impl App {
             Some(Popup::MissingReport) => self.render_missing_report_popup(f),
             Some(Popup::LaunchError) => self.render_error_popup(f),
             Some(Popup::ClearConfirm(_)) => self.render_clear_confirm(f),
+            Some(Popup::ConfirmRemove(_)) => self.render_confirm_remove(f),
             Some(Popup::Profiles(_)) => self.render_profiles_popup(f),
             Some(Popup::LaunchOptions(_)) => self.render_launch_config_popup(f),
             Some(Popup::AddPath(_)) => self.render_add_mode(f, &chunks),
@@ -972,6 +973,68 @@ impl App {
         f.render_widget(Paragraph::new(Line::from(spans)), rows[1]);
     }
 
+    /// A row of `[label]` buttons, the `selected` one highlighted; a click on one is `target` of its index.
+    fn render_buttons(&mut self, f: &mut Frame, area: Rect, labels: &[&str], selected: usize, target: fn(usize) -> ClickTarget) {
+        let mut spans = vec![Span::raw(" ")];
+        let mut x = area.x + 1;
+        for (i, label) in labels.iter().enumerate() {
+            let label = format!("[{}]", label);
+            let width = label.chars().count() as u16;
+            self.add_click(Rect { x, y: area.y, width, height: 1 }.intersection(area), target(i));
+            let style = if i == selected { Style::reset().add_modifier(MODIFIER_REVERSED) } else { Style::reset() };
+            spans.push(Span::styled(label, style));
+            spans.push(Span::raw("   "));
+            x = x.saturating_add(width + 3);
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), area);
+    }
+
+    /// A question as tall as its `text`, with room for buttons: returns their row.
+    fn render_question(&mut self, f: &mut Frame, title: &str, text: &[String], width: u16) -> Rect {
+        let width = f.area().width.min(width);
+        let rows = super::scroll_text::wrap_rows(text.iter().map(String::as_str), width.saturating_sub(4) as usize);
+        let rect = f.area().centered(Constraint::Length(width), Constraint::Length(rows.len() as u16 + 4));
+        f.render_widget(ClearRect::new(rect), rect);
+        self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
+        let title = Self::styled_title(title);
+        self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
+        let block = Block::default().borders(Borders::ALL).title(title).style(Style::reset().fg(COLOR_ERROR_BORDER));
+        let inner = block.inner(rect);
+        f.render_widget(block, rect);
+        let [text_area, _, buttons_area] =
+            Layout::vertical([Constraint::Min(1), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
+        let text_area = Rect { x: text_area.x.saturating_add(1), width: text_area.width.saturating_sub(2), ..text_area };
+        f.render_widget(Paragraph::new(rows).style(Style::reset()), text_area);
+        buttons_area
+    }
+
+    fn render_confirm_remove(&mut self, f: &mut Frame) {
+        let Some(Popup::ConfirmRemove(confirm)) = &self.popup else {
+            return;
+        };
+        let confirm = confirm.clone();
+        let inside = |path: &str| confirm.folders.iter().any(|folder| Path::new(path).starts_with(folder));
+        let addons: Vec<_> = self.config.addons.values().filter(|a| inside(&a.path)).collect();
+        let enabled = addons.iter().filter(|a| a.enabled).count();
+        let mut text = vec![match confirm.folders.as_slice() {
+            [_] => "Remove this mod folder from the list?".to_string(),
+            many => format!("Remove these {} mod folders from the list?", many.len()),
+        }];
+        text.extend(confirm.folders.iter().take(REMOVE_MAX_FOLDERS).map(|folder| format!("  {}", display_path(folder))));
+        if let Some(more) = confirm.folders.len().checked_sub(REMOVE_MAX_FOLDERS).filter(|n| *n > 0) {
+            text.push(format!("  and {} more", more));
+        }
+        text.push(String::new());
+        text.push(format!(
+            "{} ({} enabled) will go with {}. The files stay on the disk.",
+            count_of(addons.len(), "addon"),
+            enabled,
+            if confirm.folders.len() == 1 { "it" } else { "them" }
+        ));
+        let buttons = self.render_question(f, " Remove - [←→]Choose [Enter]Confirm [Del]Remove [Esc]Cancel ", &text, REMOVE_WIDTH);
+        self.render_buttons(f, buttons, &REMOVE_BUTTONS, confirm.button, ClickTarget::RemoveButton);
+    }
+
     pub(super) fn render_profiles_popup(&mut self, f: &mut Frame) {
         let profiles: Vec<(String, String)> = self
             .config
@@ -1214,35 +1277,8 @@ impl App {
         text.push(String::new());
         text.push("The save itself is kept; Inspect save shows what it needs.".to_string());
 
-        let width = f.area().width.min(LAUNCH_WARNING_WIDTH);
-        let rows = super::scroll_text::wrap_rows(text.iter().map(String::as_str), width.saturating_sub(4) as usize);
-        let height = rows.len() as u16 + 4;
-        let rect = f.area().centered(Constraint::Length(width), Constraint::Length(height));
-        f.render_widget(ClearRect::new(rect), rect);
-        self.add_click(f.area(), ClickTarget::Backdrop { closes: false });
-        let title = Self::styled_title(" Launch - [←→]Choose [Enter]Confirm [Esc]Cancel ");
-        self.add_hint_clicks(&title, rect.x + 1, rect.y, rect.right().saturating_sub(1));
-        let block = Block::default().borders(Borders::ALL).title(title).style(Style::reset().fg(COLOR_ERROR_BORDER));
-        let inner = block.inner(rect);
-        f.render_widget(block, rect);
-        let [text_area, _, buttons_area] =
-            Layout::vertical([Constraint::Min(1), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
-        let text_area = Rect { x: text_area.x.saturating_add(1), width: text_area.width.saturating_sub(2), ..text_area };
-        f.render_widget(Paragraph::new(rows).style(Style::reset()), text_area);
-
-        let mut spans = vec![Span::raw(" ")];
-        let mut x = buttons_area.x + 1;
-        for (i, label) in LAUNCH_WARNING_BUTTONS.iter().enumerate() {
-            let label = format!("[{}]", label);
-            let width = label.chars().count() as u16;
-            let area = Rect { x, y: buttons_area.y, width, height: 1 }.intersection(buttons_area);
-            self.add_click(area, ClickTarget::LaunchWarningButton(i));
-            let style = if i == warning.button { Style::reset().add_modifier(MODIFIER_REVERSED) } else { Style::reset() };
-            spans.push(Span::styled(label, style));
-            spans.push(Span::raw("   "));
-            x = x.saturating_add(width + 3);
-        }
-        f.render_widget(Paragraph::new(Line::from(spans)), buttons_area);
+        let buttons = self.render_question(f, " Launch - [←→]Choose [Enter]Confirm [Esc]Cancel ", &text, LAUNCH_WARNING_WIDTH);
+        self.render_buttons(f, buttons, &LAUNCH_WARNING_BUTTONS, warning.button, ClickTarget::LaunchWarningButton);
     }
 
     /// Save inspector: the report, a status line and the buttons.

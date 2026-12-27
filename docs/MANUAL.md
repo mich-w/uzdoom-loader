@@ -120,8 +120,8 @@ launches. **Launch anyway** goes on; it won't ask again for the same addons unti
 | Where           | Keys                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------- |
 | Everywhere      | `1`-`5` or `Tab` / `Shift+Tab` switch tab · `R` launch · `Shift+R` repeat the last launch · `Ctrl+Z` undo · `T` stop · `E` launch options · `O` profiles · `N` save as new profile · `I` import · `L` launch history · `M` menu · `H` help · `Q` quit |
-| Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details pane · `Shift+V` scroll in it · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove · `P` add path |
-| Mod Folders     | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current             |
+| Addons          | `↑↓` move · `Space` toggle · `Enter` toggle / expand · `V` details pane · `Shift+V` scroll in it · `W`/`S` reorder · `/` filter · `A`/`D` all / none · `Del` remove (asks for a whole mod folder) · `P` add path |
+| Mod Folders     | `P` add folder · `R` rescan · `Space` check · `Del` remove checked / current (asks first) |
 | History, Saves  | `↑↓` `PgUp/PgDn` `Home/End` select · `Enter` or double-click restore the launch / inspect the save · Saves: `R` play the selected save |
 | Console         | `↑↓` `PgUp/PgDn` scroll · `G` bottom (autoscroll) · `A` toggle autoscroll                  |
 
