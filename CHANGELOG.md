@@ -11,6 +11,7 @@
 - `R` on the *Saves* tab plays the selected save with the addons it needs (it used to start the current setup, whatever
   was selected). When some are missing, the save inspector says which.
 - *Rescan Mod Folders* in the menu (`M`) of the addon list, to pick up new files without going to the *Mod Folders* tab.
+- Without an IWAD in Launch Options, the top bar and Launch Options name the game the engine will run: the one last picked in it.
 - The number keys `1` to `5` switch tabs, and the tab bar shows them. On narrow terminals it names only the current tab.
 
 ### Changed

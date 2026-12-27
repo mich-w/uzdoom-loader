@@ -280,6 +280,8 @@ Launch options are stored in `Settings`: `iwad` (path, empty = engine default), 
 `warp` (passed after `-warp`), `pre_args`, and `post_args`. `iwad::is_iwad()` checks for an `IWAD` header
 (or `.ipk3` / a known IWAD `.pk3` name). Folder scans skip IWADs, so they never become addons. Scans count symlinked files (test
 `entry.path().is_file()`, not `file_type()`, which doesn't follow links) but don't enter symlinked dirs.
+`iwad::engine_default()` reads the game
+run without `-iwad` from the engine's ini (`defaultiwad`, in the `save_dirs`); shown in the header and Launch Options (`App::default_iwad`).
 `find_iwads()` looks directly inside `standard_iwad_dirs()` (`$DOOMWADDIR`, `$DOOMWADPATH`,
 `~/.config/{uzdoom,gzdoom}`, `/usr/share/games/doom`, …) and recursively under the scan paths.
 

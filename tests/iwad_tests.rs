@@ -85,3 +85,24 @@ fn test_short_names() {
     assert_eq!(short("doom2.wad"), "Doom II");
     assert_eq!(short("mine.wad"), "mine.wad");
 }
+
+#[test]
+fn test_engine_default_comes_from_the_newest_ini() {
+    let d = std::env::temp_dir().join(format!("uzdoom-loader-default-iwad-{}", std::process::id()));
+    let (old, new) = (d.join("old"), d.join("new"));
+    for dir in [&old, &new] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let dirs = [new.clone(), old.clone(), d.join("none")];
+    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom"), None, "never started");
+    std::fs::write(old.join("uzdoom.ini"), "[GlobalSettings]\ndefaultiwad=Freedoom: Phase 2\n").unwrap();
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(old.join("uzdoom.ini")).unwrap().set_modified(hour_ago).unwrap();
+    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom").as_deref(), Some("Freedoom 2"));
+    std::fs::write(new.join("uzdoom.ini"), "[GlobalSettings]\r\ndefaultiwad=DOOM 2: Hell on Earth\r\n").unwrap();
+    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom").as_deref(), Some("Doom II"));
+    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "GZDoom"), None);
+    std::fs::write(new.join("uzdoom.ini"), "defaultiwad=\n").unwrap();
+    assert_eq!(uzdoom_loader::iwad::engine_default(&dirs, "UZDoom"), None);
+    let _ = std::fs::remove_dir_all(&d);
+}

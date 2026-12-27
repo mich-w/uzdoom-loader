@@ -220,6 +220,8 @@ impl App {
         if !iwad.is_empty() {
             let title = crate::iwad::Iwad::short_name(Path::new(iwad));
             facts.push((format!("IWAD: {}", title), 2));
+        } else if let Some(title) = &self.default_iwad {
+            facts.push((format!("IWAD: {} (default)", title), 2));
         }
         let mut spans = Vec::new();
         if exec_available {
@@ -897,7 +899,10 @@ impl App {
             Self::render_custom_selector(f, rows[L::IWAD], &title, (&edit.custom_iwad, edit.iwad_cursor), iwad_focused)
         } else {
             let value = if settings.iwad.trim().is_empty() {
-                "(engine default: picks the first IWAD it finds)".to_string()
+                match &self.default_iwad {
+                    Some(title) => format!("(engine default: {}, the last one picked in the engine)", title),
+                    None => "(engine default: picks the first IWAD it finds)".to_string(),
+                }
             } else {
                 let iwad = crate::iwad::Iwad::from_path(Path::new(settings.iwad.trim()));
                 format!("{} - {}", iwad.title, display_path(settings.iwad.trim()))

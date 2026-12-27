@@ -20,6 +20,7 @@ impl App {
             default_exec: game_exec.to_string(),
             exec_override: None,
             exec_status: (String::new(), false, String::new()),
+            default_iwad: None,
             game: None,
             fake_launch,
             last_mouse_click: None,
@@ -104,6 +105,7 @@ impl App {
     }
 
     fn finish_launch(&mut self, exit: &str) {
+        self.check_default_iwad();
         let Some(started) = self.running_launch.take() else {
             return;
         };
@@ -138,6 +140,12 @@ impl App {
         }
     }
 
+    /// Read which game the engine runs by default: another one may have been picked in it.
+    pub(super) fn check_default_iwad(&mut self) {
+        let engine = crate::utils::engine_name(&self.game_exec());
+        self.default_iwad = crate::iwad::engine_default(&self.save_dirs, &engine);
+    }
+
     /// Whether `game_exec()` exists (native, Flatpak or Snap) and its label ("UZDoom (Flatpak)");
     /// re-checked only when the executable changes.
     pub(super) fn exec_available(&mut self) -> (bool, String) {
@@ -145,6 +153,7 @@ impl App {
         if self.exec_status.0 != exec {
             let found = crate::engine::locate(&exec).is_some();
             self.exec_status = (exec.clone(), found, crate::engine::engine_label(&exec));
+            self.check_default_iwad();
         }
         (self.exec_status.1, self.exec_status.2.clone())
     }

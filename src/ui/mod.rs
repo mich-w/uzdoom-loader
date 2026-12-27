@@ -104,6 +104,8 @@ pub struct App {
     exec_override: Option<String>,
     /// Last executable checked for the header: (exec, whether it exists, `engine::engine_label`).
     exec_status: (String, bool, String),
+    /// The game this executable runs without an IWAD in Launch Options (`iwad::engine_default`).
+    default_iwad: Option<String>,
     fake_launch: bool,
     folder_list_rect: Option<ratatui::layout::Rect>,
     folder_list_state: ListState,

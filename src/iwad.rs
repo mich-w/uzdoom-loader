@@ -33,14 +33,27 @@ const KNOWN_IWADS: &[(&str, &str)] = &[
 /// A game title cut down for lists and the header: `Final Doom: The Plutonia Experiment` → `Plutonia`.
 pub fn short_title(title: &str) -> &str {
     match title {
-        "The Ultimate Doom" => "Ultimate Doom",
-        "Final Doom: TNT Evilution" => "TNT",
-        "Final Doom: The Plutonia Experiment" => "Plutonia",
+        "The Ultimate Doom" | "The Ultimate DOOM" => "Ultimate Doom",
+        "DOOM 2: Hell on Earth" => "Doom II",
+        "Final Doom: TNT Evilution" | "Final Doom: TNT - Evilution" => "TNT",
+        "Final Doom: The Plutonia Experiment" | "Final Doom: Plutonia Experiment" => "Plutonia",
         "Freedoom: Phase 1" => "Freedoom 1",
         "Freedoom: Phase 2" => "Freedoom 2",
         "The Adventures of Square" => "Square",
         other => other,
     }
+}
+
+/// The game an engine runs without `-iwad`: the one last picked in its own dialog, which its ini remembers by title
+/// (`defaultiwad`). `dirs`: the engines' folders; the newest `<engine>.ini` in them counts.
+pub fn engine_default(dirs: &[PathBuf], engine: &str) -> Option<String> {
+    let file = format!("{}.ini", engine.to_lowercase());
+    let inis = dirs.iter().map(|d| d.join(&file));
+    let changed = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let (_, ini) = inis.filter_map(|p| changed(&p).map(|t| (t, p))).max()?;
+    let text = String::from_utf8_lossy(&std::fs::read(ini).ok()?).into_owned();
+    let title = text.lines().find_map(|l| l.trim().strip_prefix("defaultiwad="))?.trim().to_string();
+    (!title.is_empty()).then(|| short_title(&title).to_string())
 }
 
 /// Whether the file name is a known IWAD (no need for the file to exist).

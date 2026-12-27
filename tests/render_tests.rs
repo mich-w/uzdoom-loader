@@ -2392,3 +2392,15 @@ fn test_load_order_view_drag_disable_and_refusals() {
     press(&mut app, KeyCode::Char('f'));
     assert_shows(&render(&mut app, 100, 34), &["▼ a (3)", "[ ] a1.wad"]);
 }
+
+#[test]
+fn test_header_names_the_default_game() {
+    let dir = std::env::temp_dir().join(format!("uzdoom-render-default-iwad-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("uzdoom.ini"), "defaultiwad=DOOM 2: Hell on Earth\n").unwrap();
+    let mut app = app(config()).with_history(None, vec![dir.clone()]);
+    assert_shows(&render(&mut app, 120, 30), &["|  IWAD: Doom II (default)  |"]);
+    press(&mut app, KeyCode::Char('e'));
+    assert_shows(&render(&mut app, 120, 30), &["(engine default: Doom II, the last one picked in the engine)"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
