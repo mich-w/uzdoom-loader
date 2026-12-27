@@ -1,5 +1,5 @@
-# Builds the downloads. Pushing a tag like v0.4.0 publishes them as a GitHub release; started by hand from the
-# Actions tab, it only builds them (to try them: they are under "Artifacts" of the run).
+# Builds the downloads. Pushing a tag like v0.4.0 puts them in a draft of a GitHub release, to be looked at and published
+# by hand; started by hand from the Actions tab, it only builds them (to try them: they are under "Artifacts" of the run).
 name: release
 
 on:
@@ -42,7 +42,7 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
 
-  publish:
+  draft:
     if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
@@ -54,10 +54,10 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Publish the release with its section of the changelog
+      - name: Draft the release with its section of the changelog
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           awk -v heading="## ${GITHUB_REF_NAME#v} " 'index($0, "## ") == 1 { on = index($0 " ", heading) == 1; next } on' CHANGELOG.md |
             perl -0pe 's/\n  (?=\S)/ /g' > notes.md  # a release shows every line break, so join wrapped lines
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "uzdoom-loader ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "uzdoom-loader ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*
