@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-27)
 
 ### Added
 - The launch history and the savegames are tabs of their own, *History* and *Saves*, instead of a popup. *Console* stays the

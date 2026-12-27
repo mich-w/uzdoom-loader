@@ -32,6 +32,7 @@
 ## Done
 
 ### Docs and project
+- [x] Release 0.5.0
 - [x] Release 0.4.0: MIT license, Linux and Windows downloads
 - [x] Release 0.3.0
 - [x] `packaging/PKGBUILD` for `pacman`
